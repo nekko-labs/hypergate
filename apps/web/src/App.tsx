@@ -1,4 +1,5 @@
 import { CloudSetup } from './components/CloudSetup';
+import { CloudBridge } from './components/CloudBridge';
 import { Fragment, useEffect, useState, useCallback, useId, useRef, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type {
@@ -2890,6 +2891,8 @@ function SettingsView({ gateway, version, u, usageReports }: {
       </div>
 
       <TeamAccessSettings token={gateway?.token} />
+
+      <CloudBridge token={gateway?.token} />
 
       <div className="section-title">
         This daemon
