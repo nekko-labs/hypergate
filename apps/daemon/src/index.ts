@@ -2530,8 +2530,8 @@ if (STDIO_MODE) {
           scope.agent.lastUsed = new Date().toISOString();
           persistClients();
           builtins =
-            scope.agent.kind === 'person'
-              ? // A teammate gets the servers they were given and nothing that
+            scope.agent.kind === 'person' || scope.agent.kind === 'remote'
+              ? // A teammate (or a cloud-reached app) gets the servers they were given and nothing that
                 // reaches into this machine: no vault, no installs, no audit log.
                 []
               : [
