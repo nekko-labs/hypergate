@@ -103,12 +103,12 @@ New module `hypergate-bridge.ts`, registered beside `hypergate.ts`.
 - **Capacity:** *Builder's call for the staff preview:* keep the one machine and its cost, and switch `[http_service.concurrency]` to `type = "connections"` with limits sized for idle sockets (for example soft 400 / hard 500), so held bridge sockets cannot starve sign-in and sync. Before opening the bridge to Pro/Team, move it to its own Fly process group or app; that is a cost decision for later.
 - **OAuth authorization server** (hand-rolled on Fastify + `jose`, both already dependencies):
   - `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`
-  - `POST /oauth/register` (DCR), plus CIMD: a `client_id` that is an `https://` URL is fetched and validated as a client metadata document
+  - `POST /oauth/register` (DCR). *Amended while planning:* CIMD is deferred. Claude and ChatGPT both use DCR when CIMD isn't advertised, and fetching arbitrary client URLs adds an SSRF surface
   - `GET /oauth/authorize`: requires PKCE `S256`. This is new: the API has no sign-in pages today. *Builder's call:* one server-rendered page that does the email-code sign-in server-side (Supabase OTP send and verify from the API, the same calls `CloudSetup.tsx` makes in the browser). No cookie session: the user signs in on each authorize, which only happens when connecting an app. The page carries a short-lived signed state (`jose`) binding the OAuth request to the sign-in. It sets strict CSP and `frame-ancestors 'none'` and is rate-limited like the auth routes. It then shows a consent screen: "<client name> wants to use Hypergate on <machine label>", with the Mac's online state. Allow or Deny.
   - `POST /oauth/token`: authorization code and refresh token grants. Access tokens are short-lived and refresh tokens rotate, stored hashed (SHA-256), as `nk_` tokens are today.
   - New migration: `hypergate_oauth_clients`, `hypergate_oauth_grants` (account, client, created, last used, revoked), and hashed codes and tokens.
 - **Revoke:** revoking a grant (from the Mac via a `revoke` frame, or from the account page) invalidates its tokens.
-- **Gating:** a new `hypergate-bridge` feature switch. Staff and @nekkolabs.com accounts first, like `/v1/hypergate/setup`; opening it to Pro/Team the way `cloud-relay` is gated is a later product call.
+- **Gating:** *amended while planning:* the staff / @nekkolabs.com check `/v1/hypergate/setup` already uses is the switch for now (a feature flag comes with opening it up); opening it to Pro/Team the way `cloud-relay` is gated is a later product call.
 - **Privacy:** no body is logged or stored. Only metadata is kept: account, app, time, status, byte counts.
 - **The iOS app** calls `POST /mcp` with an `nk_` token it minted with purpose `hypergate-mcp` (first-party, no OAuth dance); the API treats that as an app named "Nekko Agent (iPhone)".
 
