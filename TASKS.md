@@ -997,3 +997,12 @@ Philip, the morning after v1.12.0: *"when clicking on about hypergate, it crashe
 ## v1.38.0: identify Nekko Labs servers (#137)
 
 - [x] Show the publisher chip on the two curated entries and on matching registry namespaces; wrap badges on narrow rows. Verify look-alike namespaces are not tagged.
+
+## Credential update and profiles
+
+Asked for after a landing session hit GitHub 401s: a fine-grained token and an imported one were both `GH_TOKEN`, and updating a key's value was not discoverable.
+
+- [x] **`cred update <id>` and a hidden prompt**: `cred set`/`cred update` ask for the value with echo off at a terminal (termios on Unix, console mode on Windows) and confirm with the masked hint; piped input is unchanged; no `--value` flag, argv is world-readable. `cred ls`/`cred guide` point at `cred update`; the UI says **Replace value**. · [spec](SPEC.md#310-credential-vault-shipped) · Added: 2026-11-29 · Done: 2026-11-29
+- [x] **Profiles**: a `profile` label on credentials, folder rules in `DaemonSettings.profileRules` (path prefix or git remote prefix), `packages/core/src/profiles.ts` for matching and collision detection, `/api/profiles`, `/api/profiles/rules`, `/api/credentials/:id/profile`, `run --profile`, `hypergate profile ls|rule`, a Profile field and chip in the manager. Resolve refuses an env var two credentials would set (409 `ambiguous_env`). · [spec](SPEC.md#310-credential-vault-shipped) · Added: 2026-11-29 · Done: 2026-11-29
+- [ ] **Show a token's real owner**: read the account behind a GitHub token (`GET /user`) so a row can say which account it is without a hand-typed label. Not built: it is a network call per service.
+- [ ] **Profile rules in the manager**: rules are CLI-only for now (`hypergate profile rule`).

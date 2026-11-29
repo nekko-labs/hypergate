@@ -128,6 +128,12 @@ export const api = {
       headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ value }),
     }),
+  setCredentialProfile: (id: string, profile: string | null, token: string) =>
+    j<CredentialInfo>(`/api/credentials/${encodeURIComponent(id)}/profile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ profile }),
+    }),
   deleteCredential: (id: string, token: string) =>
     j<DeleteCredentialResponse>(`/api/credentials/${encodeURIComponent(id)}`, {
       method: 'DELETE',

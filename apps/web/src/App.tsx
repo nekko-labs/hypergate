@@ -2025,7 +2025,47 @@ function CredentialPrograms({ c }: { c: CredentialInfo }) {
   );
 }
 
-/** How to get this credential, shown in the add flow and beside Roll. */
+/** Which account a credential belongs to; `hypergate run` picks by the folder's profile. */
+function CredentialProfile({ c, token, onChange }: { c: CredentialInfo; token?: string; onChange: () => void }) {
+  const [value, setValue] = useState(c.profile ?? '');
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const next = value.trim().toLowerCase();
+  const save = async () => {
+    if (!token) return;
+    setBusy(true);
+    try {
+      await api.setCredentialProfile(c.id, next || null, token);
+      toast.show(next ? `${c.name} is now in profile ${next}` : `${c.name} is shared by every profile`, 'success');
+      onChange();
+    } catch {
+      toast.show('Profile names are short lowercase words, like nekko-labs', 'error');
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <div className="row wrap-gap" style={{ gap: 8, alignItems: 'center' }}>
+        <input
+          className="mono"
+          style={{ width: 200 }}
+          placeholder="none: every folder"
+          aria-label={`Profile for ${c.name}`}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <button className="btn sm" disabled={!token || busy || next === (c.profile ?? '')} onClick={() => void save()}>
+          Save
+        </button>
+      </div>
+      <div className="small muted" style={{ marginTop: 6 }}>
+        Pick which folders use it with <span className="mono">hypergate profile rule github.com/&lt;owner&gt; &lt;profile&gt;</span> (or a path).
+      </div>
+    </>
+  );
+}
+
+/** How to get this credential, shown in the add flow and beside Replace value. */
 function GuideHint({ g }: { g: CredentialGuideInfo }) {
   const [, copy] = useCopy();
   return (
@@ -2074,14 +2114,14 @@ function CredentialRow({ c, guides, agents, token, authorize, highlight, onChang
       const r = await api.rollCredential(c.id, rollValue.trim(), token);
       toast.show(
         r.restarted.length
-          ? `Rolled ${c.name} — restarted ${r.restarted.join(', ')} onto the new value`
-          : `Rolled ${c.name}`,
+          ? `Replaced ${c.name}'s value, now ${r.hint ?? 'stored'}. Restarted ${r.restarted.join(', ')} onto it`
+          : `Replaced ${c.name}'s value, now ${r.hint ?? 'stored'}`,
         'success',
       );
       setRollValue('');
       onChange();
     } catch {
-      toast.show(`Could not roll ${c.name}`, 'error');
+      toast.show(`Could not replace ${c.name}'s value`, 'error');
     }
     setBusy(false);
   };
@@ -2100,6 +2140,7 @@ function CredentialRow({ c, guides, agents, token, authorize, highlight, onChang
           <span className="server-name">{c.name}</span>
           {c.envVar && <span className="chip mono">{c.envVar}</span>}
           {c.service && <span className="chip">{c.service}</span>}
+          {c.profile && <span className="chip" title="Profile: the account this credential belongs to">{c.profile}</span>}
           {c.hint && <span className="small muted mono" title="Masked hint — the value never leaves the vault">{c.hint}</span>}
           <span className="row-meta small muted">
             {agents.length > 0 && (
@@ -2152,17 +2193,17 @@ function CredentialRow({ c, guides, agents, token, authorize, highlight, onChang
                 onClick={() => setOpen(true)}
                 title={`Open ${c.name}'s provider page and replace its value`}
               >
-                ↻ Roll
+                ↻ Replace value
               </a>
             ) : (
-              <button className="btn sm" onClick={() => setOpen(true)} title={`Replace ${c.name}'s value`}>↻ Roll</button>
+              <button className="btn sm" onClick={() => setOpen(true)} title={`Replace ${c.name}'s value`}>↻ Replace value</button>
             )}
             <IconBtn icon="trash" label={`Delete ${c.name}`} tone="danger" onClick={() => setArmed(true)} />
           </>
         )
       }
     >
-      <Block label={<>Roll the value {guide && <span className="dl-note">rolling starts at the provider: revoke the old one there too</span>}</>}>
+      <Block label={<>Replace the value {guide && <span className="dl-note">make the new key at the provider first, then revoke the old one there</span>}</>}>
         <div className="row wrap-gap" style={{ gap: 8, alignItems: 'center' }}>
           {guide && <GuideHint g={{ ...guide, storedId: c.id }} />}
           <input
@@ -2175,12 +2216,16 @@ function CredentialRow({ c, guides, agents, token, authorize, highlight, onChang
             autoComplete="off"
           />
           <button className="btn sm btn-primary" disabled={!token || !rollValue.trim() || busy} onClick={() => void roll()}>
-            {busy ? 'Rolling…' : 'Roll'}
+            {busy ? 'Replacing…' : 'Replace'}
           </button>
         </div>
         <div className="small muted" style={{ marginTop: 6 }}>
-          Servers referencing this credential restart onto the new value; agents pick it up on their next fetch.
+          Same id, grants and references. Servers using it restart onto the new value; agents pick it up on their next fetch.
+          From a terminal: <span className="mono">hypergate cred update {c.id}</span>
         </div>
+      </Block>
+      <Block label={<>Profile <span className="dl-note">the account it belongs to, when you have more than one for a service</span></>}>
+        <CredentialProfile key={c.profile ?? ''} c={c} token={token} onChange={onChange} />
       </Block>
       <Block label={<>Reveal the value <span className="dl-note">asks the OS to confirm it is you</span></>}>
         <RevealValue c={c} token={token} authorize={authorize} />
@@ -2482,7 +2527,7 @@ function AddCredentialPanel({ guides, creds, token, onAdded }: {
                 if (stored && token) {
                   setBusy(true);
                   void api.rollCredential(stored.id, value.trim(), token)
-                    .then(() => { toast.show(`Rolled ${stored.name}`, 'success'); setValue(''); setOpenService(null); onAdded(); })
+                    .then(() => { toast.show(`Replaced ${stored.name}'s value`, 'success'); setValue(''); setOpenService(null); onAdded(); })
                     .catch(() => toast.show(`Could not roll ${stored.name}`, 'error'))
                     .finally(() => setBusy(false));
                   return;
@@ -2490,7 +2535,7 @@ function AddCredentialPanel({ guides, creds, token, onAdded }: {
                 void save({ name: g.name, service: g.service, envVar: g.envVar, kind: g.kind });
               }}
             >
-              {busy ? 'Storing…' : stored ? 'Roll' : 'Store'}
+              {busy ? 'Storing…' : stored ? 'Replace' : 'Store'}
             </button>
           </div>
         )}

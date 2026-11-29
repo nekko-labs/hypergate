@@ -13,7 +13,9 @@ use std::io::Read;
 use std::process::ExitCode;
 
 use crate::api::{self, RegistryEntry};
-use crate::{AutostartAction, Command, CredAction, LockdownAction, SecretAction, ServerAction, ShortcutAction};
+use crate::{
+    AutostartAction, Command, CredAction, LockdownAction, ProfileAction, SecretAction, ServerAction, ShortcutAction,
+};
 
 /// Parse only the small, safe subset of curated install instructions that can
 /// be executed without invoking a shell. URLs, prose, and shell syntax remain
@@ -259,56 +261,65 @@ pub fn cred_ls_human() -> Result<ExitCode, String> {
     }
     let id_w = width(rows.iter().filter_map(|v| v["id"].as_str()).map(str::len), 2);
     let env_w = width(rows.iter().filter_map(|v| v["envVar"].as_str()).map(str::len), 3);
+    let prof_w = width(rows.iter().filter_map(|v| v["profile"].as_str()).map(str::len), 7);
     println!(
-        "{:<id_w$}  {:<env_w$}  {:<12}  {:<8}  USED BY",
-        "ID",
-        "ENV",
-        "HINT",
-        "STORAGE",
-        id_w = id_w,
-        env_w = env_w
+        "{:<id_w$}  {:<env_w$}  {:<prof_w$}  {:<12}  {:<8}  USED BY",
+        "ID", "ENV", "PROFILE", "HINT", "STORAGE",
     );
     for row in rows {
         let servers = row["usedBy"]["servers"].as_array().map(Vec::len).unwrap_or(0);
         let agents = row["usedBy"]["agents"].as_array().map(Vec::len).unwrap_or(0);
         println!(
-            "{:<id_w$}  {:<env_w$}  {:<12}  {:<8}  {} server(s), {} agent(s)",
+            "{:<id_w$}  {:<env_w$}  {:<prof_w$}  {:<12}  {:<8}  {} server(s), {} agent(s)",
             row["id"].as_str().unwrap_or("?"),
             row["envVar"].as_str().unwrap_or("—"),
+            row["profile"].as_str().unwrap_or("—"),
             row["hint"].as_str().unwrap_or("—"),
             row["storage"].as_str().unwrap_or("?"),
             servers,
             agents,
-            id_w = id_w,
-            env_w = env_w
         );
     }
+    println!("\nReplace a value:   hypergate cred update <id>");
+    println!("Label an account:  hypergate cred profile <id> <profile>   (see `hypergate profile ls`)");
     Ok(ExitCode::SUCCESS)
 }
 
-/// Store a value from stdin. The key resolves in this order: an existing
-/// credential id (roll it in place), a guide service (create it with the
-/// guide's name and env var), else a new custom credential named by the key.
-pub fn cred_set(key: &str, env_override: Option<&str>) -> Result<ExitCode, String> {
-    let mut value = String::new();
-    std::io::stdin()
-        .read_to_string(&mut value)
-        .map_err(|e| format!("could not read the value from stdin: {e}"))?;
-    let value = value.trim();
-    if value.is_empty() {
-        return Err("no value on stdin — pipe the credential in, e.g. `pbpaste | hypergate cred set fly`".into());
-    }
-
+/// Store a value. The key resolves in this order: an existing credential id
+/// (replace it in place), a guide service (create it with the guide's name and
+/// env var), else a new custom credential named by the key. `update_only`
+/// (`cred update`) refuses anything but an existing id, so a typo cannot
+/// quietly create a second credential.
+pub fn cred_set(
+    key: &str,
+    env_override: Option<&str>,
+    profile: Option<&str>,
+    update_only: bool,
+) -> Result<ExitCode, String> {
+    // Look the key up before asking for the value, so the prompt can name what
+    // is being replaced and a wrong id fails before anyone pastes a secret.
     let existing = api::credentials()?
         .as_array()
         .and_then(|rows| rows.iter().find(|r| r["id"].as_str() == Some(key)).cloned());
+    if update_only && existing.is_none() {
+        return Err(unknown_update_target(key));
+    }
+    let value = read_value(&value_prompt(existing.as_ref(), key))?;
+
     if let Some(row) = existing {
-        let rolled = api::roll_credential(key, value)?;
+        let rolled = api::roll_credential(key, &value)?;
+        if let Some(p) = profile {
+            api::set_credential_profile(key, Some(p))?;
+        }
         let restarted = rolled["restarted"].as_array().map(Vec::len).unwrap_or(0);
         println!(
-            "Rolled {} ({} server(s) restarted onto the new value)",
-            row["name"].as_str().unwrap_or(key),
-            restarted
+            "{}",
+            updated_line(
+                row["name"].as_str().unwrap_or(key),
+                key,
+                rolled["hint"].as_str().unwrap_or("?"),
+                restarted
+            )
         );
         return Ok(ExitCode::SUCCESS);
     }
@@ -322,20 +333,220 @@ pub fn cred_set(key: &str, env_override: Option<&str>) -> Result<ExitCode, Strin
     let created = match &guide {
         Some(g) => api::add_credential(
             g["name"].as_str().unwrap_or(key),
-            value,
+            &value,
             g["service"].as_str(),
             env_override.or(g["envVar"].as_str()),
+            profile,
         )?,
-        None => api::add_credential(key, value, None, env_override)?,
+        None => api::add_credential(key, &value, None, env_override, profile)?,
     };
+    let id = created["id"].as_str().unwrap_or("?");
     println!(
-        "Stored {} as {} ({})",
+        "Stored {} as {id}: {} ({})",
         created["name"].as_str().unwrap_or(key),
-        created["id"].as_str().unwrap_or("?"),
+        created["hint"].as_str().unwrap_or("?"),
         created["storage"].as_str().unwrap_or("?"),
     );
     if let Some(env) = created["envVar"].as_str() {
         println!("Injected as {env} by `hypergate run` and credentialRefs.");
+    }
+    println!("Replace it later with `hypergate cred update {id}`.");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn unknown_update_target(key: &str) -> String {
+    format!("no credential `{key}`. `hypergate cred ls` lists the ids; `hypergate cred set {key}` adds a new one")
+}
+
+fn value_prompt(existing: Option<&Value>, key: &str) -> String {
+    match existing {
+        Some(row) => format!(
+            "New value for {} ({key}, now {}), input hidden: ",
+            row["name"].as_str().unwrap_or(key),
+            row["hint"].as_str().unwrap_or("?")
+        ),
+        None => format!("Value for {key}, input hidden: "),
+    }
+}
+
+fn updated_line(name: &str, id: &str, hint: &str, restarted: usize) -> String {
+    format!("Updated {name} ({id}): now {hint}. {restarted} server(s) restarted onto the new value.")
+}
+
+/// The value: asked for with echo off at a terminal, else read from the pipe.
+/// Never argv, which every process on the machine can read.
+fn read_value(prompt: &str) -> Result<String, String> {
+    use std::io::IsTerminal;
+    let raw = if std::io::stdin().is_terminal() {
+        eprint!("{prompt}");
+        let line = read_line_hidden().map_err(|e| format!("could not read the value: {e}"))?;
+        eprintln!();
+        line
+    } else {
+        let mut buf = String::new();
+        std::io::stdin()
+            .read_to_string(&mut buf)
+            .map_err(|e| format!("could not read the value from stdin: {e}"))?;
+        buf
+    };
+    let value = raw.trim();
+    if value.is_empty() {
+        return Err(
+            "no value given: type it at the prompt, or pipe it in, e.g. `pbpaste | hypergate cred set fly`".into(),
+        );
+    }
+    Ok(value.to_string())
+}
+
+// shortcut: a Ctrl-C mid-prompt kills us before echo is restored; zsh and
+// PowerShell reset the terminal on their next prompt, bash may need `reset`.
+// Upgrade to a signal handler if that bites.
+#[cfg(unix)]
+fn read_line_hidden() -> std::io::Result<String> {
+    // SAFETY: plain termios calls on stdin, which is a terminal (checked by the caller).
+    unsafe {
+        let mut term: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(libc::STDIN_FILENO, &mut term) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let saved = term;
+        term.c_lflag &= !libc::ECHO;
+        if libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut line = String::new();
+        let read = std::io::stdin().read_line(&mut line);
+        libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &saved);
+        read.map(|_| line)
+    }
+}
+
+#[cfg(windows)]
+fn read_line_hidden() -> std::io::Result<String> {
+    use windows::Win32::System::Console::{
+        CONSOLE_MODE, ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
+    };
+    let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.map_err(std::io::Error::other)?;
+    let mut mode = CONSOLE_MODE::default();
+    unsafe { GetConsoleMode(handle, &mut mode) }.map_err(std::io::Error::other)?;
+    unsafe { SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT) }.map_err(std::io::Error::other)?;
+    let mut line = String::new();
+    let read = std::io::stdin().read_line(&mut line);
+    let _ = unsafe { SetConsoleMode(handle, mode) };
+    read.map(|_| line)
+}
+
+/// `hypergate cred profile <id> [profile] [--none]`.
+pub fn cred_profile_human(id: &str, profile: Option<&str>, none: bool) -> Result<ExitCode, String> {
+    let row = if profile.is_some() || none {
+        api::set_credential_profile(id, profile)?
+    } else {
+        credential_row(id)?
+    };
+    match row["profile"].as_str() {
+        Some(p) => println!("{id} belongs to profile {p}"),
+        None => println!("{id} has no profile: every folder can use it"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The folder `hypergate run` would report: cwd plus its `origin` remote, when it has one.
+fn here() -> (Option<String>, Option<String>) {
+    let cwd = std::env::current_dir().ok();
+    let remote = cwd.as_ref().and_then(|dir| {
+        let out = std::process::Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .current_dir(dir)
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        let url = String::from_utf8(out.stdout).ok()?.trim().to_string();
+        (out.status.success() && !url.is_empty()).then_some(url)
+    });
+    (cwd.map(|c| c.to_string_lossy().into_owned()), remote)
+}
+
+/// A rule's pattern as the daemon should store it: `.` and other relative
+/// paths become absolute, since a rule outlives the shell it was typed in.
+fn rule_pattern(pattern: &str) -> String {
+    let looks_relative = pattern == "." || pattern == ".." || pattern.starts_with("./") || pattern.starts_with("../");
+    if looks_relative && let Ok(abs) = std::fs::canonicalize(pattern) {
+        return abs.to_string_lossy().into_owned();
+    }
+    pattern.trim_end_matches(['/', '\\']).to_string()
+}
+
+pub fn profile_json(action: &ProfileAction) -> Result<Value, String> {
+    match action {
+        ProfileAction::Ls => {
+            let (cwd, remote) = here();
+            api::profiles(cwd.as_deref(), remote.as_deref())
+        }
+        ProfileAction::Rule { pattern, profile, rm } => {
+            api::set_profile_rule(&rule_pattern(pattern), if *rm { None } else { profile.as_deref() })
+        }
+    }
+}
+
+pub fn profile_human(action: &ProfileAction) -> Result<ExitCode, String> {
+    if let ProfileAction::Rule { pattern, profile, rm } = action {
+        let pattern = rule_pattern(pattern);
+        api::set_profile_rule(&pattern, if *rm { None } else { profile.as_deref() })?;
+        match (rm, profile) {
+            (true, _) | (_, None) => println!("Removed the rule for {pattern}"),
+            (false, Some(p)) => println!("{pattern} now uses profile {p}"),
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let (cwd, remote) = here();
+    let info = api::profiles(cwd.as_deref(), remote.as_deref())?;
+    let creds = api::credentials()?;
+    let rows = creds.as_array().cloned().unwrap_or_default();
+    let ids_in = |p: Option<&str>| -> String {
+        let ids: Vec<&str> = rows
+            .iter()
+            .filter(|r| r["profile"].as_str() == p)
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        if ids.is_empty() { "—".into() } else { ids.join(", ") }
+    };
+    let names: Vec<&str> = info["profiles"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if names.is_empty() {
+        println!("No profiles yet. Label a credential: hypergate cred profile <id> <profile>");
+    } else {
+        let w = width(names.iter().map(|n| n.len()), 8);
+        println!("{:<w$}  CREDENTIALS", "PROFILE");
+        for n in &names {
+            println!("{n:<w$}  {}", ids_in(Some(n)));
+        }
+        println!("{:<w$}  {}", "(shared)", ids_in(None));
+    }
+    let rules = info["rules"].as_array().cloned().unwrap_or_default();
+    println!();
+    if rules.is_empty() {
+        println!("No rules. Add one: hypergate profile rule github.com/<owner> <profile>   (or a path, e.g. `.`)");
+    } else {
+        let w = width(rules.iter().filter_map(|r| r["pattern"].as_str()).map(str::len), 7);
+        println!("{:<w$}  PROFILE", "RULE");
+        for r in &rules {
+            println!(
+                "{:<w$}  {}",
+                r["pattern"].as_str().unwrap_or("?"),
+                r["profile"].as_str().unwrap_or("?")
+            );
+        }
+    }
+    println!();
+    let place = cwd.as_deref().unwrap_or("this folder");
+    match info["active"]["profile"].as_str() {
+        Some(p) => println!(
+            "Here ({place}): profile {p}, via {}",
+            info["active"]["via"].as_str().unwrap_or("?")
+        ),
+        None => println!("Here ({place}): no rule matches, so every credential is in play"),
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -488,7 +699,7 @@ pub fn cred_guide_human(service: Option<&str>) -> Result<ExitCode, String> {
             println!("  manage   {url}");
         }
         if let Some(id) = g["storedId"].as_str() {
-            println!("  stored   ✓ as {id}");
+            println!("  stored   ✓ as {id}  (replace: hypergate cred update {id})");
         } else {
             println!(
                 "  store    <paste> | hypergate cred set {}",
@@ -552,13 +763,27 @@ pub fn cred_json(action: &CredAction) -> Result<Value, String> {
         CredAction::Sweep { .. } => api::ambient()?,
         // Set reads stdin and prints its own confirmation; keep it human-only
         // rather than inventing a JSON stdin protocol nothing consumes yet.
-        CredAction::Set { .. } => return Err("`cred set` does not support --json".into()),
+        CredAction::Set { .. } | CredAction::Update { .. } => {
+            return Err("`cred set` and `cred update` do not support --json".into());
+        }
+        CredAction::Profile { id, profile, none } => {
+            if profile.is_some() || *none {
+                api::set_credential_profile(id, profile.as_deref())?
+            } else {
+                credential_row(id)?
+            }
+        }
     })
 }
 
 /// Run a command with vault credentials in its env. The values ride only in
 /// the child's environment: never argv, never printed, never logged.
-pub fn run_with_credentials(agent: Option<&str>, with: &[String], argv: &[String]) -> Result<ExitCode, String> {
+pub fn run_with_credentials(
+    agent: Option<&str>,
+    with: &[String],
+    profile: Option<&str>,
+    argv: &[String],
+) -> Result<ExitCode, String> {
     let (program, rest) = argv
         .split_first()
         .ok_or("nothing to run — pass the command after `--`")?;
@@ -573,11 +798,24 @@ pub fn run_with_credentials(agent: Option<&str>, with: &[String], argv: &[String
     )
     .ok_or_else(|| format!("could not find `{program}` on PATH"))?;
     let path_str = path.to_string_lossy().into_owned();
-    let resolved = api::resolve_credentials(agent, with, Some(&path_str), rest)?;
+    let (cwd, remote) = here();
+    let ctx = api::RunContext {
+        profile,
+        cwd: cwd.as_deref(),
+        remote: remote.as_deref(),
+    };
+    let resolved = api::resolve_credentials(agent, with, Some(&path_str), rest, &ctx)?;
     let env = resolved["env"].as_object().cloned().unwrap_or_default();
     let used = resolved["used"].as_array().map(Vec::len).unwrap_or(0);
-    // Name the count, never the contents: this line may end up in a CI log.
-    eprintln!("hypergate run: injecting {used} credential(s) into `{program}`");
+    let via = match resolved["profile"]["profile"].as_str() {
+        Some(p) => format!(
+            " (profile {p}, via {})",
+            resolved["profile"]["via"].as_str().unwrap_or("?")
+        ),
+        None => String::new(),
+    };
+    // Name the count and the profile, never the contents: this line may end up in a CI log.
+    eprintln!("hypergate run: injecting {used} credential(s) into `{program}`{via}");
     let mut child = std::process::Command::new(&path);
     child.args(rest);
     for (k, v) in &env {
@@ -2127,12 +2365,53 @@ mod tests {
             &["github".into()],
             Some("/usr/bin/gh"),
             &["repo".into(), "list".into()],
+            &api::RunContext::default(),
         );
         assert_eq!(
             body,
             json!({ "agent": "claude-code", "ids": ["github"], "program": "/usr/bin/gh", "args": ["repo", "list"] })
         );
-        assert_eq!(api::resolve_body(None, &[], None, &["x".into()]), json!({}));
+        assert_eq!(
+            api::resolve_body(None, &[], None, &["x".into()], &api::RunContext::default()),
+            json!({})
+        );
+    }
+
+    #[test]
+    fn resolve_body_carries_the_folder_for_profile_rules() {
+        let ctx = api::RunContext {
+            profile: Some("nekko-labs"),
+            cwd: Some("/code/app"),
+            remote: Some("git@github.com:nekko-labs/app.git"),
+        };
+        assert_eq!(
+            api::resolve_body(None, &[], None, &[], &ctx),
+            json!({ "profile": "nekko-labs", "cwd": "/code/app", "remote": "git@github.com:nekko-labs/app.git" })
+        );
+    }
+
+    #[test]
+    fn update_messages_name_the_credential_and_never_the_value() {
+        let row = json!({ "id": "gh-work", "name": "GitHub token", "hint": "ghp_…ab12" });
+        assert_eq!(
+            value_prompt(Some(&row), "gh-work"),
+            "New value for GitHub token (gh-work, now ghp_…ab12), input hidden: "
+        );
+        assert_eq!(value_prompt(None, "stripe"), "Value for stripe, input hidden: ");
+        assert_eq!(
+            updated_line("GitHub token", "gh-work", "ghp_…cd34", 1),
+            "Updated GitHub token (gh-work): now ghp_…cd34. 1 server(s) restarted onto the new value."
+        );
+        let err = unknown_update_target("gh-wrok");
+        assert!(err.contains("cred ls") && err.contains("cred set gh-wrok"), "{err}");
+    }
+
+    #[test]
+    fn rule_patterns_make_relative_paths_absolute() {
+        let abs = rule_pattern(".");
+        assert!(std::path::Path::new(&abs).is_absolute(), "{abs}");
+        assert_eq!(rule_pattern("github.com/nekko-labs/"), "github.com/nekko-labs");
+        assert_eq!(rule_pattern("~/code/acme"), "~/code/acme");
     }
 
     #[test]

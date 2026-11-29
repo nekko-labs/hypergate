@@ -1949,3 +1949,78 @@ export interface TestAlertResponse {
 }
 
 export * from './cloud-format.js';
+
+// ── credential profiles ──
+//
+// Several accounts for one service (two GitHub tokens, both `GH_TOKEN`) are
+// told apart by a profile: a label on the credential, picked per folder by a
+// rule. Unlabelled credentials belong to every profile.
+
+export interface CredentialMeta {
+  /** The account this credential belongs to (`nekko-labs`, `personal`). Absent means every profile. */
+  profile?: string;
+}
+
+/**
+ * Picks a profile for a folder. `pattern` is a path prefix (`~/code/acme`) or
+ * a git remote prefix (`github.com/nekko-labs`) matched against `origin`.
+ */
+export interface ProfileRule {
+  pattern: string;
+  profile: string;
+}
+
+export interface DaemonSettings {
+  profileRules?: ProfileRule[];
+}
+
+/** Which profile applies to a folder, and the rule (or flag) that chose it. */
+export interface ActiveProfile {
+  profile: string;
+  /** The rule's pattern, or `--profile` when it was named explicitly. */
+  via: string;
+}
+
+/** `GET /api/profiles[?cwd=&remote=]`. */
+export interface ProfilesInfo {
+  rules: ProfileRule[];
+  /** Every profile name in use, from credential labels and rules. */
+  profiles: string[];
+  /** The profile `cwd`/`remote` resolve to, when they were passed and a rule matched. */
+  active?: ActiveProfile;
+}
+
+/** `POST /api/profiles/rules`: add or replace a rule; `profile: null` removes it. */
+export interface SetProfileRuleRequest {
+  pattern: string;
+  profile: string | null;
+}
+
+export interface AgentCredentialListing {
+  /** The account this credential belongs to; pick the one matching the repo you are in. */
+  profile?: string;
+}
+
+export interface CreateCredentialRequest {
+  /** Label the new credential with this profile. */
+  profile?: string;
+}
+
+/** `POST /api/credentials/:id/profile`; `null` clears the label. */
+export interface SetCredentialProfileRequest {
+  profile: string | null;
+}
+
+export interface ResolveCredentialsRequest {
+  /** Use this profile instead of the folder's rule. */
+  profile?: string;
+  /** The caller's working directory, matched against path rules. */
+  cwd?: string;
+  /** The folder's `origin` remote URL, matched against remote rules. */
+  remote?: string;
+}
+
+export interface ResolveCredentialsResponse {
+  /** The profile that narrowed the credentials, when one applied. */
+  profile?: ActiveProfile;
+}
