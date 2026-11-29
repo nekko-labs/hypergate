@@ -37,7 +37,7 @@ import type {
   InstructionsStatusResponse,
   InstructionsWriteResponse,
 } from '@hypergate/shared';
-import type { LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings } from '@hypergate/shared';
+import type { LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
 
 // Dev proxies /api → daemon; in a packaged build set VITE_DAEMON_URL.
 const BASE = (import.meta.env.VITE_DAEMON_URL ?? '').replace(/\/$/, '');
@@ -47,6 +47,17 @@ const j = async <T>(path: string, init?: RequestInit): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
+// A master-token call that answers CloudBridgeInfo, throwing the daemon's error message.
+const cloudBridgeCall = (token: string, method: string, path: string, body?: unknown) =>
+  fetch(`${BASE}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }).then(async (r) => {
+    const out = (await r.json().catch(() => ({}))) as CloudBridgeInfo & { error?: string };
+    if (!r.ok) throw new Error(out.error ?? String(r.status));
+    return out;
+  });
 export const api = {
   health: () => j<{ ok: boolean; version: string; servers: number }>('/health'),
   servers: () => j<ServerStatus[]>('/api/servers'),
@@ -252,6 +263,13 @@ export const api = {
       if (!r.ok) throw new Error(body.error ?? String(r.status));
       return body;
     }),
+  // Nekko Cloud bridge. Every change takes the master token.
+  cloudBridge: () => j<CloudBridgeInfo>('/api/cloud-bridge'),
+  setCloudBridge: (token: string, patch: Partial<Pick<CloudBridgeSettings, 'enabled' | 'remoteDefault'>>) =>
+    cloudBridgeCall(token, 'PUT', '/api/cloud-bridge', patch),
+  cloudBridgeSignIn: (token: string, session: { token: string; email: string }) =>
+    cloudBridgeCall(token, 'POST', '/api/cloud-bridge/session', session),
+  cloudBridgeSignOut: (token: string) => cloudBridgeCall(token, 'DELETE', '/api/cloud-bridge/session'),
   // Connecting an agent to a harness: which clients this machine has, the
   // commands/snippets for one agent, and the one-click install itself.
   connectTargets: () => j<ConnectTargetsInfo>('/api/connect/targets'),

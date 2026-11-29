@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { startBridge, type BridgeOptions } from './cloud-bridge.js';
+import { bridgeEndpoint, startBridge, type BridgeOptions } from './cloud-bridge.js';
 
 class FakeWebSocket {
   static all: FakeWebSocket[] = [];
@@ -137,5 +137,12 @@ describe('cloud bridge client', () => {
     h.close();
     vi.advanceTimersByTime(60_000);
     expect(FakeWebSocket.all).toHaveLength(1);
+  });
+});
+
+describe('bridgeEndpoint', () => {
+  it('maps the bridge socket to the MCP URL on the same host', () => {
+    expect(bridgeEndpoint('wss://mcp.hypergate.app/v1/hypergate/bridge')).toBe('https://mcp.hypergate.app/mcp');
+    expect(bridgeEndpoint('ws://localhost:8787/v1/hypergate/bridge')).toBe('http://localhost:8787/mcp');
   });
 });

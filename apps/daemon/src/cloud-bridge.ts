@@ -93,3 +93,7 @@ export function startBridge(o: BridgeOptions): BridgeHandle {
     },
   };
 }
+
+/** The MCP URL apps use for this bridge: same host as the socket, `/mcp`, plain http only for a `ws://` bridge. */
+export const bridgeEndpoint = (bridgeUrl: string): string =>
+  `${bridgeUrl.startsWith('ws://') ? 'http' : 'https'}://${new URL(bridgeUrl).host}/mcp`;
