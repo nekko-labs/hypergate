@@ -35,7 +35,8 @@ JSON text frames over the bridge socket:
 | cloud → Mac | `{"t":"call","id":"<uuid>","app":{"key":"<app key>","name":"<app name>"},"protocol":"<mcp-protocol-version>"\|null,"body":"<raw JSON-RPC text>"}` |
 | Mac → cloud | `{"t":"result","id":"<uuid>","status":<http status>,"body":"<raw response text>"}` |
 | cloud → Mac | `{"t":"revoked","app":{"key":"<app key>"}}` |
-| Mac → cloud | `{"t":"revoke","app":{"key":"<app key>"}}` |
+| Mac → cloud | `{"t":"revoke","app":{"key":"<app key>"}}` (sent after `hello`; one deleted while the bridge is down waits in `cloud.json` `pendingRevokes`) |
+| cloud → Mac, every 25 s | `{"t":"ping"}` (no reply; the Mac reconnects through the normal backoff after 60 s with no frame of any kind) |
 
 Close codes: `4401` bad or revoked token (do not reconnect), `4403` account not allowed (do not reconnect), `4409` replaced by a newer connection for the same account (do not reconnect), anything else → reconnect with backoff `[1000, 2000, 5000, 10000, 30000]` ms, last value repeating.
 

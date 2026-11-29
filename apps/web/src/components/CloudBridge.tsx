@@ -4,6 +4,7 @@ import { api } from '../api';
 import { sendCode, verifyCode } from './cloud-auth';
 
 const STATE_LABEL = { off: 'Off', connecting: 'Connecting…', connected: 'Connected', error: 'Error' } as const;
+const LOAD_ERR = 'Could not load the cloud bridge settings.';
 
 export function CloudBridge({ token }: { token?: string }) {
   const [info, setInfo] = useState<CloudBridgeInfo | null>(null);
@@ -14,7 +15,8 @@ export function CloudBridge({ token }: { token?: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    const load = () => void api.cloudBridge().then(setInfo).catch(() => setErr('Could not load the cloud bridge settings.'));
+    // A good poll clears its own earlier failure, never an action's error.
+    const load = () => void api.cloudBridge().then((i) => { setInfo(i); setErr((e) => (e === LOAD_ERR ? null : e)); }).catch(() => setErr(LOAD_ERR));
     load();
     const t = setInterval(load, 4000);
     return () => clearInterval(t);
@@ -48,7 +50,7 @@ export function CloudBridge({ token }: { token?: string }) {
 
   return (
     <>
-      <div className="section-title">Cloud bridge</div>
+      <div className="section-title">Cloud bridge · Employee preview</div>
       <p className="small muted section-sub">
         Reach this Mac's connectors from Claude, ChatGPT and your phone. Off by default, and Hypergate works fully without it.
       </p>
@@ -85,7 +87,7 @@ export function CloudBridge({ token }: { token?: string }) {
               <div className="list-row">
                 <div className={`team-status ${info.state === 'connected' ? 'on' : ''}`}>
                   <span className="team-status-dot" aria-hidden="true" />
-                  <span>Connected as {info.email} · {STATE_LABEL[info.state]}</span>
+                  <span>Signed in as {info.email} · {STATE_LABEL[info.state]}</span>
                 </div>
               </div>
             )}

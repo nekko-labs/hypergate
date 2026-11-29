@@ -98,7 +98,7 @@ import * as shell from './shell.ts';
 import * as autostart from './autostart.ts';
 import { Updater } from './updater.ts';
 import { startBridge, bridgeEndpoint, type BridgeHandle } from './cloud-bridge.ts';
-import { agentForApp } from './remote-apps.ts';
+import { agentForApp, flushRevokes, refusedCall } from './remote-apps.ts';
 import { isAllowedHost, isAllowedMutationRequest } from './security.ts';
 import { presenceGate, programPathError, runReason } from './lockdown.ts';
 import {
@@ -3709,7 +3709,8 @@ if (STDIO_MODE) {
     if (clientM && req.method === 'DELETE') {
       const gone = clients.find((c) => c.id === clientM[1]);
       // Tell the cloud too, or the app would just be re-created on its next call.
-      if (gone?.kind === 'remote' && gone.remoteApp) bridge?.revoke(gone.remoteApp);
+      // Kept in cloud.json until it goes out, so a bridge that is off or reconnecting still sends it.
+      if (gone?.kind === 'remote' && gone.remoteApp) queueRevoke(gone.remoteApp);
       clients = clients.filter((c) => c.id !== clientM[1]);
       saveClients(clients);
       // Its pending requests go with it: approving one would grant access to an
@@ -4018,7 +4019,7 @@ if (STDIO_MODE) {
         }).catch(() => undefined);
       }
       deleteCloudToken();
-      cloud = { ...cloud, enabled: false };
+      cloud = { ...withoutEmail(cloud), enabled: false };
       saveCloud(cloud);
       return json(res, 200, cloudInfo());
     }
@@ -4099,25 +4100,30 @@ if (STDIO_MODE) {
   const CLOUD_PATH = join(DATA_DIR, 'cloud.json');
   const CLOUD_TOKEN_PATH = join(DATA_DIR, 'cloud-token');
   const CLOUD_TOKEN_KEY = 'cloud-bridge-token';
-  const loadCloud = (): CloudBridgeSettings => {
+  /** cloud.json: the settings, plus app keys deleted here whose revoke has not reached the cloud yet. */
+  type CloudFile = CloudBridgeSettings & { pendingRevokes?: string[] };
+  const loadCloud = (): CloudFile => {
     try {
-      const c = JSON.parse(readFileSync(CLOUD_PATH, 'utf8')) as Partial<CloudBridgeSettings>;
+      const c = JSON.parse(readFileSync(CLOUD_PATH, 'utf8')) as Partial<CloudFile>;
+      const pending = Array.isArray(c.pendingRevokes) ? c.pendingRevokes.filter((k): k is string => typeof k === 'string') : [];
       return {
         enabled: c.enabled === true,
         ...(typeof c.email === 'string' ? { email: c.email } : {}),
         remoteDefault: c.remoteDefault === 'none' ? 'none' : 'all',
+        ...(pending.length ? { pendingRevokes: pending } : {}),
       };
     } catch {
       return { enabled: false, remoteDefault: 'all' };
     }
   };
-  const saveCloud = (c: CloudBridgeSettings): void => {
+  const withoutEmail = ({ email: _email, ...rest }: CloudFile): CloudFile => rest;
+  const saveCloud = (c: CloudFile): void => {
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(CLOUD_PATH, JSON.stringify(c, null, 2));
   };
-  // Keychain when the shell is there, else a 0600 file, as with the gateway token.
+  // Keychain when it is usable (and not opted out), else a 0600 file, as with the gateway token.
   const loadCloudToken = (): string | undefined => {
-    if (shell.hasShell()) {
+    if (useKeychain()) {
       const t = shell.secretGet(CLOUD_TOKEN_KEY)?.trim();
       if (t) return t;
     }
@@ -4129,7 +4135,7 @@ if (STDIO_MODE) {
   };
   const saveCloudToken = (t: string): void => {
     cloudToken = t;
-    if (shell.hasShell() && shell.secretSet(CLOUD_TOKEN_KEY, t)) {
+    if (useKeychain() && shell.secretSet(CLOUD_TOKEN_KEY, t)) {
       rmSync(CLOUD_TOKEN_PATH, { force: true });
       return;
     }
@@ -4140,7 +4146,7 @@ if (STDIO_MODE) {
   };
   const deleteCloudToken = (): void => {
     cloudToken = undefined;
-    if (shell.hasShell()) shell.secretDelete(CLOUD_TOKEN_KEY);
+    if (useKeychain()) shell.secretDelete(CLOUD_TOKEN_KEY);
     rmSync(CLOUD_TOKEN_PATH, { force: true });
   };
   let cloud = loadCloud();
@@ -4150,13 +4156,32 @@ if (STDIO_MODE) {
   let bridgeError: string | undefined;
   const machine = hostname().replace(/\.local$/, '');
   const cloudInfo = (): CloudBridgeInfo => ({
-    ...cloud,
+    enabled: cloud.enabled,
+    ...(cloud.email ? { email: cloud.email } : {}),
+    remoteDefault: cloud.remoteDefault,
     signedIn: Boolean(cloudToken),
     state: bridgeState,
     ...(bridgeError ? { error: bridgeError } : {}),
     endpoint: bridgeEndpoint(BRIDGE_URL),
     machine,
   });
+  /** Send what is pending; whatever could not go out stays in cloud.json for the next hello. */
+  const flushPendingRevokes = (): void => {
+    const pending = cloud.pendingRevokes ?? [];
+    if (!pending.length) return;
+    const left = flushRevokes(pending, (key) => bridge?.revoke(key) ?? false);
+    if (left.length === pending.length) return;
+    const { pendingRevokes: _sent, ...rest } = cloud;
+    cloud = left.length ? { ...rest, pendingRevokes: left } : rest;
+    saveCloud(cloud);
+  };
+  const queueRevoke = (appKey: string): void => {
+    if (!cloud.pendingRevokes?.includes(appKey)) {
+      cloud = { ...cloud, pendingRevokes: [...(cloud.pendingRevokes ?? []), appKey] };
+      saveCloud(cloud);
+    }
+    flushPendingRevokes();
+  };
   /** Stop the bridge, then start it again if it should run. */
   const applyBridge = (): void => {
     bridge?.close();
@@ -4169,10 +4194,20 @@ if (STDIO_MODE) {
       onStatus: (s) => {
         bridgeState = s.state;
         bridgeError = s.error;
+        if (s.code === 4401) {
+          // The cloud no longer takes this token: forget it, so the card offers sign-in again.
+          bridge = undefined;
+          deleteCloudToken();
+          cloud = { ...withoutEmail(cloud), enabled: false };
+          saveCloud(cloud);
+          return;
+        }
         if (s.email && s.email !== cloud.email) {
           cloud = { ...cloud, email: s.email };
           saveCloud(cloud);
         }
+        // Right after hello, before any call on this socket is handled.
+        if (s.state === 'connected') flushPendingRevokes();
       },
       onRevoked: (key) => {
         const gone = clients.filter((c) => c.kind === 'remote' && c.remoteApp === key);
@@ -4186,6 +4221,8 @@ if (STDIO_MODE) {
         }
       },
       onCall: async (f) => {
+        const refused = refusedCall(f.app.key, cloud.pendingRevokes ?? [], process.env.HYPERGATE_NO_AUTH === '1');
+        if (refused) return refused;
         const { agent, created } = agentForApp(
           clients,
           f.app,
@@ -4203,6 +4240,8 @@ if (STDIO_MODE) {
             ...(f.protocol ? { 'mcp-protocol-version': f.protocol } : {}),
           },
           body: f.body,
+          // The cloud gives up after 120 s too.
+          signal: AbortSignal.timeout(120_000),
         });
         return { status: res.status, body: await res.text() };
       },

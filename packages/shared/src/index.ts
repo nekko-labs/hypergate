@@ -1961,7 +1961,8 @@ export type BridgeFrame =
   | { t: 'call'; id: string; app: { key: string; name: string }; protocol: string | null; body: string }
   | { t: 'result'; id: string; status: number; body: string }
   | { t: 'revoked'; app: { key: string } }
-  | { t: 'revoke'; app: { key: string } };
+  | { t: 'revoke'; app: { key: string } }
+  | { t: 'ping' };
 
 export type BridgeState = 'off' | 'connecting' | 'connected' | 'error';
 

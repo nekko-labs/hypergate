@@ -693,8 +693,9 @@ Reach this Mac's connectors from Claude, ChatGPT and the Nekko Agent iPhone app 
 
 - [x] **H1-H4** (this repo): secret guard redacts tool errors; `remote` agent kind; outbound bridge client; bridge settings, sign-in storage and call forwarding.
 - [x] **H5**: Settings → Cloud bridge card, email-code sign-in shared with Nekko Cloud setup, and these docs.
-- [ ] **C1-C5** (`nekko-agent`, `apps/nekko-agent-api`): token purpose, bridge socket, `/mcp` endpoint, OAuth authorization server, `mcp.hypergate.app` host and icon. Includes accepting `purpose: 'hypergate-bridge'` on `POST /v1/auth/session`.
-- [ ] **E1**: end-to-end check with a local API and daemon, then the real host in claude.ai and ChatGPT developer mode.
+- [x] **C1-C5** (`nekko-agent`, `apps/nekko-agent-api`): token purpose, bridge socket, `/mcp` endpoint, OAuth authorization server, `mcp.hypergate.app` host and icon. Includes accepting `purpose: 'hypergate-bridge'` on `POST /v1/auth/session`.
+- [x] **E1**: end-to-end check with a local API and daemon (`node scripts/smoke-bridge.mjs`).
+- [ ] **E1 live**: the real host in claude.ai and ChatGPT developer mode.
 
 ## Epic 69: the Midnight Gate design system (v1.29.0)
 
