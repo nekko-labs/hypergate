@@ -275,6 +275,11 @@ export interface ResolvedHarness {
   path: string;
   detected: boolean;
   note?: string;
+  /**
+   * The harness whose file this is, when it is not this harness's own. Its
+   * block names that harness's agent, so two rows never write rival blocks.
+   */
+  sharesWith?: string;
 }
 
 /** Where this harness's file is on this machine, whether the harness is here, and anything worth saying. */
@@ -284,6 +289,7 @@ export function resolveHarness(h: InstructionsHarness, ctx: InstructionsContext)
   let path = join(dir, h.file);
   const detected = ctx.exists(dir);
   let note: string | undefined;
+  let sharesWith: string | undefined;
 
   if (h.id === 'codex') {
     const override = ctx.read(join(dir, 'AGENTS.override.md'));
@@ -293,13 +299,15 @@ export function resolveHarness(h: InstructionsHarness, ctx: InstructionsContext)
   if (h.id === 'opencode' && !ctx.exists(path)) {
     // OpenCode falls back to Claude Code's file when it has none of its own.
     // Creating one would silently stop it reading the user's CLAUDE.md, so the
-    // block goes where OpenCode actually reads today.
+    // block goes where OpenCode actually reads today. That block is Claude
+    // Code's: a second, OpenCode-keyed one would overwrite it.
     const claude = resolveHarness(INSTRUCTION_HARNESSES[0], ctx).path;
     if (ctx.exists(claude)) {
       path = claude;
-      note = 'OpenCode has no AGENTS.md of its own and reads the Claude Code file, so the block lives there.';
+      sharesWith = 'claude-code';
+      note = "OpenCode has no AGENTS.md of its own and reads the Claude Code file, so it shares Claude Code's block.";
     }
   }
   if (h.id === 'gemini') note = 'One file serves both Gemini CLI and Antigravity.';
-  return { path, detected, note };
+  return { path, detected, note, ...(sharesWith ? { sharesWith } : {}) };
 }

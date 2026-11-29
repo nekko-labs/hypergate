@@ -204,4 +204,14 @@ describe('resolveHarness', () => {
     expect(resolveHarness(opencode, machine({ [claudeFile]: '# mine', [own]: 'x' })).path).toBe(own);
     expect(resolveHarness(opencode, machine({})).path).toBe(own);
   });
+
+  it("marks the fallback as sharing Claude Code's block, and only the fallback", () => {
+    const claudeFile = join('/home/u', '.claude', 'CLAUDE.md');
+    const own = join('/home/u', '.config', 'opencode', 'AGENTS.md');
+    const shared = resolveHarness(opencode, machine({ [claudeFile]: '# mine' }));
+    expect(shared.sharesWith).toBe('claude-code');
+    expect(shared.note).toMatch(/shares Claude Code's block/);
+    expect(resolveHarness(opencode, machine({ [claudeFile]: '# mine', [own]: 'x' })).sharesWith).toBeUndefined();
+    expect(resolveHarness(claude, machine({ [claudeFile]: '# mine' })).sharesWith).toBeUndefined();
+  });
 });
