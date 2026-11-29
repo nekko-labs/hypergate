@@ -76,12 +76,31 @@ describe('gateway secret guard', () => {
     // secret only on the way back: the guard checks arguments first, so use a
     // guard that knows a value the arguments do not contain verbatim.
     const g = createSecretGuard(() => [{ label: 'token', value: 'hello-secret-world' }]);
-    const split: SecretGuard = { findInArgs: () => undefined, redact: g.redact };
+    const split: SecretGuard = { ...g, findInArgs: () => undefined };
     const client = await connect({ guard: split });
     const res = (await client.callTool({ name: `echo${NS}echo`, arguments: { text: 'say hello-secret-world' } })) as {
       content: { text: string }[];
     };
     expect(res.content[0]!.text).toBe(`say ${REDACTED}`);
     await client.close();
+  });
+
+  it('redacts a vault value in a thrown tool error', async () => {
+    const g = createSecretGuard(() => [{ label: 'token', value: 'hello-secret-world' }]);
+    const client = await connect({ guard: g });
+    const real = supervisor.client.bind(supervisor);
+    supervisor.client = ((id: string) =>
+      id === 'echo'
+        ? ({ callTool: async () => { throw new Error('upstream said hello-secret-world'); } } as never)
+        : real(id)) as typeof supervisor.client;
+    try {
+      const err = await client.callTool({ name: `echo${NS}echo`, arguments: { text: 'x' } }).catch((e: Error) => e);
+      expect((err as Error).message).toContain(REDACTED);
+      expect((err as Error).message).not.toContain('hello-secret-world');
+      expect(JSON.stringify(recorded.at(-1))).not.toContain('hello-secret-world');
+    } finally {
+      supervisor.client = real;
+      await client.close();
+    }
   });
 });
