@@ -14,7 +14,8 @@
 //   node scripts/smoke-bridge.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,20 +31,45 @@ const CODE = '123456';
 const EMAIL = 'smoke@nekkolabs.com';
 const REDIRECT = 'http://localhost:9/cb';
 const OFFLINE = "Your Mac's Hypergate is offline. Open Hypergate on your Mac and try again.";
+const SHELL_STUB = '/usr/bin/false';
+
+// Checked before anything is spawned: without the stub the daemon would use the real keychain.
+if (!existsSync(SHELL_STUB)) {
+  console.error(`✗ ${SHELL_STUB} is missing; it stands in for the shell so the real keychain is never touched`);
+  process.exit(1);
+}
+const listening = (port) =>
+  new Promise((r) => {
+    const s = createConnection({ host: '127.0.0.1', port }, () => (s.destroy(), r(true)));
+    s.on('error', () => r(false));
+  });
+for (const port of [API_PORT, HG_PORT]) {
+  if (await listening(port)) {
+    console.error(`✗ something already listens on ${port}; stop it or set API_PORT / HG_PORT`);
+    process.exit(1);
+  }
+}
+
 const DIR = mkdtempSync(join(tmpdir(), 'hypergate-smoke-bridge-'));
 mkdirSync(join(DIR, 'home'));
 
 let api;
 let daemon;
-const teardown = async () => {
-  await shutdown(daemon, DIR);
-  await shutdown(api, DIR);
-};
+let stopping;
+// Idempotent: stops only the two children this script spawned, then removes DIR.
+const teardown = () =>
+  (stopping ??= (async () => {
+    await shutdown(daemon, DIR);
+    await shutdown(api, DIR);
+  })());
 const fail = async (msg) => {
   console.error(`✗ ${msg}`);
   await teardown();
   process.exit(1);
 };
+for (const event of ['uncaughtException', 'unhandledRejection', 'SIGINT', 'SIGTERM']) {
+  process.on(event, (e) => void fail(e instanceof Error ? e.stack : String(e)));
+}
 const ok = (msg) => console.log(`ok  ${msg}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (fn, tries = 50) => {
@@ -82,7 +108,7 @@ daemon = spawn(process.execPath, ['--experimental-strip-types', join(ROOT, 'apps
     HYPERGATE_BRIDGE_URL: `ws://127.0.0.1:${API_PORT}/v1/hypergate/bridge`,
     // A shell that fails every call: no keychain reads or writes (the gateway
     // and cloud tokens fall back to files in DIR), no login item, no prompts.
-    HYPERGATE_SHELL_BIN: '/usr/bin/false',
+    HYPERGATE_SHELL_BIN: SHELL_STUB,
     HYPERGATE_NO_KEYCHAIN: '1',
     HYPERGATE_NO_AUTHORIZE: '1',
     HYPERGATE_NO_NOTIFY: '1',
