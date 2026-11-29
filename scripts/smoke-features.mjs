@@ -597,6 +597,59 @@ const resolveAs = await (await fetch(`${BASE}/api/credentials/resolve`, {
 if (resolveAs.env?.SMOKE_TOKEN !== SECRET_VALUE) fail(`master resolving as the granted agent should get the env: ${JSON.stringify(resolveAs)}`);
 ok('resolve honours scope: master all, an ungranted agent 403, master-as-agent its allow-list');
 
+// ── credential profiles ─────────────────────────────────────────────────────
+// Two accounts for one service share an env var. Without a profile the
+// resolve refuses rather than letting the later key silently win; a folder
+// rule (path or git remote) or an explicit --profile / --with picks one.
+const mkCred = async (name, value, profile) => (await fetch(`${BASE}/api/credentials`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ name, value, envVar: 'SMOKE_GH', profile }),
+})).json();
+const ghWork = await mkCred('Smoke GH work', 'smoke_gh_work_0123456789', 'work');
+const ghHome = await mkCred('Smoke GH home', 'smoke_gh_home_0123456789');
+if (ghWork.profile !== 'work') fail(`create should label the profile: ${JSON.stringify(ghWork)}`);
+const resolveP = (body) => fetch(`${BASE}/api/credentials/resolve`, { method: 'POST', headers: credHeaders, body: JSON.stringify(body) });
+const clash = await resolveP({});
+const clashBody = await clash.json();
+if (clash.status !== 409 || clashBody.code !== 'ambiguous_env' || !clashBody.error.includes('SMOKE_GH'))
+  fail(`two keys for one var should 409 ambiguous_env, got ${clash.status} ${JSON.stringify(clashBody)}`);
+if (JSON.stringify(clashBody).includes('smoke_gh_')) fail('the ambiguity error leaked a value');
+const labelHome = await (await fetch(`${BASE}/api/credentials/${ghHome.id}/profile`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ profile: 'Home' }),
+})).json();
+if (labelHome.profile !== 'home') fail(`labelling should normalise the profile: ${JSON.stringify(labelHome)}`);
+const badLabel = await fetch(`${BASE}/api/credentials/${ghHome.id}/profile`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ profile: 'not a slug' }),
+});
+if (badLabel.status !== 400) fail(`a bad profile name should 400, got ${badLabel.status}`);
+const ruleNoToken = await fetch(`${BASE}/api/profiles/rules`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pattern: 'github.com/acme', profile: 'work' }),
+});
+if (ruleNoToken.status !== 401) fail(`adding a rule without the master token should 401, got ${ruleNoToken.status}`);
+const addRule = (pattern, profile) => fetch(`${BASE}/api/profiles/rules`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ pattern, profile }),
+});
+await addRule('github.com/acme', 'work');
+await addRule(join(DIR, 'home-repo'), 'home');
+const byRemote = await (await resolveP({ remote: 'git@github.com:acme/app.git', cwd: '/elsewhere' })).json();
+if (byRemote.env?.SMOKE_GH !== 'smoke_gh_work_0123456789' || byRemote.profile?.profile !== 'work')
+  fail(`a remote rule should pick the work key: ${JSON.stringify({ used: byRemote.used, profile: byRemote.profile })}`);
+if (byRemote.env?.SMOKE_TOKEN !== SECRET_VALUE) fail('an unlabelled credential should still be injected under a profile');
+const byPath = await (await resolveP({ remote: 'git@github.com:acme/app.git', cwd: join(DIR, 'home-repo', 'sub') })).json();
+if (byPath.env?.SMOKE_GH !== 'smoke_gh_home_0123456789') fail(`a path rule should beat a remote rule: ${JSON.stringify(byPath.used)}`);
+const byFlag = await (await resolveP({ profile: 'home', remote: 'git@github.com:acme/app.git' })).json();
+if (byFlag.env?.SMOKE_GH !== 'smoke_gh_home_0123456789' || byFlag.profile?.via !== '--profile')
+  fail(`--profile should override the folder: ${JSON.stringify(byFlag.profile)}`);
+const byWith = await (await resolveP({ ids: [ghHome.id], remote: 'git@github.com:acme/app.git' })).json();
+if (byWith.env?.SMOKE_GH !== 'smoke_gh_home_0123456789') fail('--with should override the profile');
+const profiles = await (await fetch(`${BASE}/api/profiles?remote=${encodeURIComponent('https://github.com/acme/x')}`)).json();
+if (!profiles.profiles.includes('work') || !profiles.profiles.includes('home') || profiles.active?.profile !== 'work')
+  fail(`GET /api/profiles: ${JSON.stringify(profiles)}`);
+await addRule('github.com/acme', null);
+if ((await (await fetch(`${BASE}/api/profiles`)).json()).rules.some((r) => r.pattern === 'github.com/acme'))
+  fail('a null profile should remove the rule');
+for (const c of [ghWork, ghHome]) await fetch(`${BASE}/api/credentials/${c.id}`, { method: 'DELETE', headers: credHeaders });
+ok('profiles: a shared env var refuses to guess; remote and path rules, --profile and --with each pick the right account');
+
 // ── credential lockdown ─────────────────────────────────────────────────────
 // This daemon runs with HYPERGATE_NO_AUTHORIZE, so every presence prompt
 // reports `unavailable` and falls back to the master token: what is checked

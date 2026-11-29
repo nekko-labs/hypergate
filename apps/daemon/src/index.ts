@@ -58,6 +58,12 @@ import {
   isCredentialAllowed,
   isValidEnvVar,
   setCredentialAllowed,
+  collisionMessage,
+  envCollisions,
+  inProfile,
+  matchProfile,
+  normaliseProfileName,
+  setProfileRule,
   type GatewayBuiltinTool,
   createSecretGuard,
   computeInsights,
@@ -117,6 +123,10 @@ import type {
   UsageEvent,
   LockdownStatus,
   SetCredentialProgramsRequest,
+  ActiveProfile,
+  ProfilesInfo,
+  SetCredentialProfileRequest,
+  SetProfileRuleRequest,
   SetLockdownRequest,
   SetLockdownResponse,
 } from '@hypergate/shared';
@@ -1161,6 +1171,7 @@ const credentialBuiltins = (
             kind: r.kind,
             service: r.service,
             envVar: r.envVar,
+            profile: r.profile,
             allowed,
             rotatedAt: r.rotatedAt,
             // No hint on an unpermitted row: a masked value is still four
@@ -3093,12 +3104,30 @@ if (STDIO_MODE) {
           credScope = scope.agent.credentials;
           caller = scope.agent.name;
         }
-        const allowedIds = vault.ids().filter((id) => credScope === '*' || isCredentialAllowed(credScope, id));
+        const permittedIds = vault.ids().filter((id) => credScope === '*' || isCredentialAllowed(credScope, id));
+        const explicit = Array.isArray(body.ids) && body.ids.length > 0;
+        // An explicit `--with` wins over any profile; otherwise the profile
+        // (named, or from the folder's rule) drops other accounts' keys.
+        let active: ActiveProfile | undefined;
+        if (typeof body.profile === 'string' && body.profile) {
+          const name = normaliseProfileName(body.profile);
+          if (!name) return json(res, 400, { error: 'profile must be a short lowercase name like nekko-labs' });
+          active = { profile: name, via: '--profile' };
+        } else {
+          active = matchProfile(loadSettings().profileRules ?? [], {
+            cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
+            remote: typeof body.remote === 'string' ? body.remote : undefined,
+            home: homedir(),
+          });
+        }
+        const allowedIds = explicit
+          ? permittedIds
+          : permittedIds.filter((id) => inProfile(vault.get(id)?.profile, active?.profile));
         let wanted = allowedIds;
-        if (Array.isArray(body.ids) && body.ids.length) {
-          const denied = body.ids.find((id) => !allowedIds.includes(id));
+        if (explicit) {
+          const denied = body.ids!.find((id) => !allowedIds.includes(id));
           if (denied !== undefined) return json(res, 403, { error: `not permitted: ${denied}` });
-          wanted = body.ids;
+          wanted = body.ids!;
         }
         if (lockdownOn()) {
           // Grants decided *which* keys this caller may have; lockdown decides
@@ -3138,6 +3167,16 @@ if (STDIO_MODE) {
             if (!gate.ok) return json(res, gate.status, gate.body);
           }
         }
+        // Two keys for one variable used to mean the later one silently won,
+        // which is how the wrong GitHub account ends up behind a 401.
+        const collisions = envCollisions(
+          wanted.flatMap((id) => {
+            const row = vault.get(id);
+            return row ? [{ id, vars: Object.keys(credentialEnv(row, 'x')) }] : [];
+          }),
+        );
+        if (collisions.length)
+          return json(res, 409, { error: collisionMessage(collisions, active), code: 'ambiguous_env', collisions });
         const { env, used } = vault.envFor(wanted);
         if (used.length) {
           supervisor.record({
@@ -3152,7 +3191,7 @@ if (STDIO_MODE) {
             bytesOut: 0,
           });
         }
-        return json(res, 200, { env, used });
+        return json(res, 200, { env, used, ...(active ? { profile: active } : {}) });
       } catch {
         return json(res, 400, { error: 'invalid_json' });
       }
@@ -3208,6 +3247,53 @@ if (STDIO_MODE) {
           if (!gate.ok) return json(res, gate.status, gate.body);
         }
         const meta = vault.setPrograms(id, programs);
+        if (!meta) return json(res, 404, { error: 'not_found' });
+        return json(res, 200, credentialInfo(meta));
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+    }
+
+    // Profiles: which account's credentials a folder gets. Labels and rules
+    // only choose among keys a caller is already granted, so neither widens
+    // access and neither needs a person under lockdown.
+    if (pathname === '/api/profiles' && req.method === 'GET') {
+      const rules = loadSettings().profileRules ?? [];
+      const cwd = url.searchParams.get('cwd') ?? undefined;
+      const remote = url.searchParams.get('remote') ?? undefined;
+      const names = new Set([...vault.list().flatMap((r) => (r.profile ? [r.profile] : [])), ...rules.map((r) => r.profile)]);
+      const info: ProfilesInfo = {
+        rules,
+        profiles: [...names].sort(),
+        active: cwd || remote ? matchProfile(rules, { cwd, remote, home: homedir() }) : undefined,
+      };
+      return json(res, 200, info);
+    }
+    if (pathname === '/api/profiles/rules' && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}') as SetProfileRuleRequest;
+        const pattern = typeof body.pattern === 'string' ? body.pattern.trim() : '';
+        if (!pattern || pattern.length > 512) return json(res, 400, { error: 'pattern must be a path or a git remote like github.com/acme' });
+        const profile = body.profile === null ? null : normaliseProfileName(String(body.profile ?? ''));
+        if (profile === undefined) return json(res, 400, { error: 'profile must be a short lowercase name like nekko-labs' });
+        const cur = loadSettings();
+        cur.profileRules = setProfileRule(cur.profileRules ?? [], pattern, profile);
+        saveSettings(cur);
+        return json(res, 200, { rules: cur.profileRules });
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+    }
+    const credProfileM = /^\/api\/credentials\/([^/]+)\/profile$/.exec(pathname);
+    if (credProfileM && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}') as SetCredentialProfileRequest;
+        const profile = body.profile === null ? undefined : normaliseProfileName(String(body.profile ?? ''));
+        if (body.profile !== null && profile === undefined)
+          return json(res, 400, { error: 'profile must be a short lowercase name like nekko-labs, or null' });
+        const meta = vault.setProfile(decodeURIComponent(credProfileM[1]), profile);
         if (!meta) return json(res, 404, { error: 'not_found' });
         return json(res, 200, credentialInfo(meta));
       } catch {

@@ -1,7 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CreateCredentialRequest, CredentialKind, CredentialMeta } from '@hypergate/shared';
-import { credentialEnv, credentialSlug, guideForService, isValidEnvVar, maskSecret } from '@hypergate/core';
+import {
+  credentialEnv,
+  credentialSlug,
+  guideForService,
+  isValidEnvVar,
+  maskSecret,
+  normaliseProfileName,
+} from '@hypergate/core';
 
 /**
  * The credential vault's stored half. Values go to the OS keychain (one entry
@@ -95,6 +102,8 @@ export class CredentialVault {
     if (envVar && !isValidEnvVar(envVar)) throw new Error('envVar must look like FLY_API_TOKEN (A-Z, 0-9, _)');
     const service = req.service?.trim().toLowerCase() || undefined;
     const kind: CredentialKind = req.kind === 'api-key' || req.kind === 'other' ? req.kind : 'token';
+    const profile = req.profile ? normaliseProfileName(req.profile) : undefined;
+    if (req.profile && !profile) throw new Error('profile must be a short lowercase name like nekko-labs');
 
     const rows = this.load();
     const stem = credentialSlug(name);
@@ -115,6 +124,7 @@ export class CredentialVault {
       createdAt: new Date().toISOString(),
       hint: maskSecret(value.trim()),
       note: req.note?.trim() || undefined,
+      profile,
     };
     this.writeValue(id, value.trim());
     rows.push(meta);
@@ -143,6 +153,16 @@ export class CredentialVault {
     if (!row) return undefined;
     if (programs === undefined) delete row.programs;
     else row.programs = [...programs];
+    this.save();
+    return { ...row };
+  }
+
+  /** Label a credential with the profile (account) it belongs to; `undefined` makes it shared by every profile. */
+  setProfile(id: string, profile: string | undefined): CredentialMeta | undefined {
+    const row = this.load().find((r) => r.id === id);
+    if (!row) return undefined;
+    if (profile === undefined) delete row.profile;
+    else row.profile = profile;
     this.save();
     return { ...row };
   }
