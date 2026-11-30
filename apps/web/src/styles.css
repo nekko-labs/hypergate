@@ -94,7 +94,6 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .dashboard-section > .panel { min-height: 0; overflow: visible; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .dashboard-section > .panel > .list { overflow: visible; gap: 4px; }
 .dashboard-section > .panel > .list > .list-row { border: 0; border-radius: var(--r-md); padding: 14px 10px; }
-.dashboard-section > .panel:has(> .catalog-search) { padding: 8px; border-radius: var(--r-lg); background: var(--sheen), var(--card); border: 1px solid var(--line); }
 /* A panel that holds no list (an add/edit form, the agent picker) scrolls whole,
    and holds on to more height than a list would: it is only on screen because
    it was asked for, so it is the thing being worked on. */
@@ -332,9 +331,6 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .pagehead-actions { align-items: center; margin-bottom: 30px; }
 .pagehead-actions h1 { font-size: 24px; margin-bottom: 4px; }
 .pagehead-actions .summary { white-space: normal; }
-.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.quick-actions .btn { padding: 8px 16px; font-size: 13px; }
-.quick-actions .btn span { font-weight: 700; margin-right: 2px; }
 
 /* ── per-tool permissions ───────────────────────────────────────────────── */
 .tool-perm { display: flex; flex-direction: column; gap: 10px; }
@@ -471,7 +467,6 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
   margin: 16px 0 8px; font-family: var(--font-m); font-size: 10.5px; font-weight: 500; letter-spacing: 1.4px;
   text-transform: uppercase; color: var(--ink-3);
 }
-.detected-row .row-ident { min-width: 0; }
 .instr-done code, .instr-setup code { color: var(--ice); }
 
 /* rows & text */
@@ -543,7 +538,7 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 
 /* ── pills & chips ──────────────────────────────────────────────────────── */
 .pill { font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; }
-.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill .dot, .agent-connection .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pill-ready { color: var(--success); background: color-mix(in srgb, var(--success) 16%, transparent); }
 .pill-starting { color: var(--warning); background: color-mix(in srgb, var(--warning) 16%, transparent); }
 .pill-errored { color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, transparent); }
@@ -662,7 +657,36 @@ pre.logs { max-height: 220px; }
 .catalog-search input { flex: 1; border: none; background: none; padding: 4px 2px; font-size: 13px; }
 .catalog-search input:focus { box-shadow: none; }
 
+.cli-search { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); margin-bottom: 6px; }
+.cli-search input { min-width: 0; }
+.cli-search:focus-within { border-color: var(--accent); }
+.cli-tool-info { flex: 1 1 200px; min-width: 0; }
+
 /* ── connected agents ───────────────────────────────────────────────────── */
+.agent-cards { display: grid; gap: 7px; }
+.agent-cards:empty { display: none; }
+.agent-cards > .agent-card { padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
+.agent-cards > .agent-card.open { border-color: var(--line-2); background: var(--sheen), var(--card-2); }
+.agent-card .row-top { padding: 8px 12px; }
+.agent-card .row-ident { column-gap: 8px; row-gap: 4px; }
+.agent-card .server-name { overflow-wrap: anywhere; }
+.agent-card .caret-btn { height: 24px; width: 24px; }
+.agent-connection { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 11px; font-weight: 650; color: var(--ink-2); }
+.agent-connection.is-connected { color: var(--success); }
+.agent-detail-reveal { display: grid; animation: agent-expand .26s cubic-bezier(.2, .75, .25, 1); }
+.agent-detail-clip { min-height: 0; }
+.agent-detail-reveal .row-detail { margin: 0; padding: 12px; border-top: 1px solid var(--line); animation: none; }
+.agent-detail-summary { margin-bottom: 12px; }
+@keyframes agent-expand {
+  from { grid-template-rows: 0fr; opacity: 0; }
+  to { grid-template-rows: 1fr; opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-detail-clip { animation: agent-clip .26s step-end; }
+  @keyframes agent-clip { from { overflow: hidden; } to { overflow: visible; } }
+}
+@media (prefers-reduced-motion: reduce) { .agent-detail-reveal { animation: none; } }
+
 .tok { font-family: var(--font-m); font-size: 12px; color: var(--ink-3); }
 .list-row.expandable:has(.agent-presence) .row-ident { gap: 8px 10px; }
 .list-row.expandable:has(.agent-presence) .row-actions { gap: 8px; }
@@ -702,8 +726,6 @@ pre.logs { max-height: 220px; }
 .agent-picker { text-align: left; }
 .agent-picker-row { padding: 16px; background: var(--paper-2); }
 .empty .agent-picker { margin-top: 16px; }
-.empty-pick { text-align: center; }
-.empty-pick .agent-picker .row { justify-content: center; text-align: center; }
 .ag-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 22px; margin-top: 13px; border-top: 1px solid var(--line); }
 .ag-card {
   min-width: 0; min-height: 76px; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto;
