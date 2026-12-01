@@ -587,6 +587,47 @@ export interface CliJob {
   endedAt?: number;
 }
 
+/**
+ * Sign in with GitHub: one OAuth login for the user's own account, so a single
+ * token reaches every org and repo the account can already see, instead of a
+ * fine-grained token per org. The daemon drives the user's installed `gh`
+ * (GitHub's own CLI and OAuth app) against a throwaway config folder, then
+ * keeps the token in the vault and nowhere else.
+ *
+ * - `waiting`: GitHub is showing `code` at `verificationUrl`; the person enters it there.
+ * - `storing`: the sign-in finished; the token is moving into the vault.
+ * - `done`: stored as `credentialId` (`replaced` when an existing GitHub credential took the new value).
+ * - `failed` / `cancelled`: nothing was stored and the throwaway folder is gone.
+ */
+export type GithubLoginState = 'idle' | 'waiting' | 'storing' | 'done' | 'failed' | 'cancelled';
+
+export interface GithubLoginStatus {
+  state: GithubLoginState;
+  /** The one-time code to enter on GitHub. Not a secret: it only works with the person's own approval. */
+  code?: string;
+  verificationUrl?: string;
+  /** The GitHub account that signed in. */
+  login?: string;
+  /** OAuth scopes the token was requested with. */
+  scopes: string[];
+  credentialId?: string;
+  /** True when an existing credential's value was replaced (its grants and references survive). */
+  replaced?: boolean;
+  /** Servers restarted onto the new token. */
+  restarted?: string[];
+  error?: string;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+/** Body of `POST /api/github/login`. */
+export interface StartGithubLoginRequest {
+  /** Replace this credential's value. Default: the stored GitHub credential, if there is one. */
+  into?: string;
+  /** Always store as a new credential, even when a GitHub one exists. */
+  asNew?: boolean;
+}
+
 /** Body of `POST /api/clis/jobs`: what to do, never how (the command is derived server-side). */
 export interface StartCliJobRequest {
   action: CliJobAction;

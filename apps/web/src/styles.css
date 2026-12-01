@@ -1145,3 +1145,8 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 .cloud-setup th,.cloud-setup td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 .cloud-setup input { max-width:100%; }
 .cloud-setup .btn { margin-block:4px; }
+
+/* Sign in with GitHub: the one-time code is the thing to read, so it gets the size. */
+.gh-login { padding: 14px 16px; }
+.gh-login-code { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
+.gh-login-digits { font-size: 20px; letter-spacing: 0.12em; color: var(--ink); margin-right: auto; }

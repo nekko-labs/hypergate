@@ -567,6 +567,26 @@ pub fn ambient_import(id: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&text).map_err(|e| format!("unexpected response from {path}: {e}"))
 }
 
+/// Start "Sign in with GitHub" (the daemon drives the person's own gh). Under
+/// lockdown this waits on the OS prompt, hence the long timeout.
+pub fn start_github_login(into: Option<&str>, as_new: bool) -> Result<serde_json::Value, String> {
+    let text = send(
+        "/api/github/login",
+        Some(&serde_json::json!({ "into": into, "asNew": as_new })),
+        PROMPT_TIMEOUT,
+    )?;
+    serde_json::from_str(&text).map_err(|e| format!("unexpected response from /api/github/login: {e}"))
+}
+
+/// Where the sign-in is: waiting on the code, storing, done, failed. Never carries the token.
+pub fn github_login_status() -> Result<serde_json::Value, String> {
+    get("/api/github/login")
+}
+
+pub fn cancel_github_login() -> Result<(), String> {
+    delete("/api/github/login")
+}
+
 pub fn credential_guides() -> Result<serde_json::Value, String> {
     get("/api/credentials/guides")
 }

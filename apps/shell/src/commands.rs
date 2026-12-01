@@ -714,6 +714,79 @@ pub fn cred_guide_human(service: Option<&str>) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `hypergate cred github-login`: sign in with GitHub through the person's own
+/// gh, show the one-time code, and wait until the token is in the vault.
+pub fn cred_github_login_human(into: Option<&str>, as_new: bool, cancel: bool) -> Result<ExitCode, String> {
+    if cancel {
+        api::cancel_github_login()?;
+        println!("GitHub sign-in cancelled. Nothing was stored.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    // A sign-in left running (say the terminal was closed) is picked up again
+    // rather than refused, so its code can still be entered.
+    match api::start_github_login(into, as_new) {
+        Ok(_) => {}
+        Err(e) if e.contains("already in progress") => println!("A GitHub sign-in is already waiting; picking it up."),
+        Err(e) => return Err(e),
+    }
+    let mut shown = false;
+    let status = loop {
+        let s = api::github_login_status()?;
+        let state = s["state"].as_str().unwrap_or("idle").to_string();
+        if !shown && let Some(code) = s["code"].as_str() {
+            let url = s["verificationUrl"]
+                .as_str()
+                .unwrap_or("https://github.com/login/device");
+            println!("Enter this one-time code on GitHub:  {code}");
+            println!("  {url}");
+            if open::that_detached(url).is_err() {
+                println!("(could not open a browser, so open the URL above)");
+            }
+            println!(
+                "Waiting for you to approve it (Ctrl-C leaves it waiting; `hypergate cred github-login --cancel` stops it)..."
+            );
+            shown = true;
+        }
+        if state != "waiting" && state != "storing" {
+            break s;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    };
+    match status["state"].as_str() {
+        Some("done") => {
+            let id = status["credentialId"].as_str().unwrap_or("?");
+            let who = status["login"].as_str().map(|l| format!(" as {l}")).unwrap_or_default();
+            println!("Signed in to GitHub{who}.");
+            if status["replaced"].as_bool().unwrap_or(false) {
+                println!("Replaced the value of {id}; its agent grants and server references carry over.");
+            } else {
+                println!("Stored as {id} (GH_TOKEN). Allow an agent with `hypergate cred allow <agent> {id}`.");
+            }
+            if let Some(r) = status["restarted"].as_array().filter(|r| !r.is_empty()) {
+                let names: Vec<&str> = r.iter().filter_map(Value::as_str).collect();
+                println!("Restarted onto the new token: {}", names.join(", "));
+            }
+            let scopes: Vec<&str> = status["scopes"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            println!(
+                "Scopes: {}. GitHub lists it under Settings > Applications > Authorized OAuth Apps > GitHub CLI.",
+                scopes.join(", ")
+            );
+            println!(
+                "An org that restricts OAuth apps must allow GitHub CLI; one with SAML SSO may ask you to authorize the app for it."
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("cancelled") => Err("GitHub sign-in cancelled; nothing was stored".into()),
+        _ => Err(format!(
+            "GitHub sign-in failed: {}",
+            status["error"].as_str().unwrap_or("unknown error")
+        )),
+    }
+}
+
 pub fn cred_json(action: &CredAction) -> Result<Value, String> {
     Ok(match action {
         CredAction::Ls => api::credentials()?,
@@ -761,6 +834,13 @@ pub fn cred_json(action: &CredAction) -> Result<Value, String> {
             json!({ "imported": results })
         }
         CredAction::Sweep { .. } => api::ambient()?,
+        // JSON mode never blocks: it starts (or cancels) and returns the status;
+        // a script polls `GET /api/github/login` for the outcome.
+        CredAction::GithubLogin { cancel: true, .. } => {
+            api::cancel_github_login()?;
+            api::github_login_status()?
+        }
+        CredAction::GithubLogin { into, new, .. } => api::start_github_login(into.as_deref(), *new)?,
         // Set reads stdin and prints its own confirmation; keep it human-only
         // rather than inventing a JSON stdin protocol nothing consumes yet.
         CredAction::Set { .. } | CredAction::Update { .. } => {
