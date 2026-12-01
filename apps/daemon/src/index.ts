@@ -711,8 +711,8 @@ const cliCatalog = async (): Promise<CliCatalogEntry[]> =>
  * browser so the UI, the CLI and any future surface read the same sentence, and
  * so `@hypergate/core` never has to be bundled into the web app.
  */
-const withAdvice = (entries: RegistryEntry[]): RegistryEntry[] =>
-  entries.map((entry) => ({ ...entry, advice: adviceForServer(entry) }));
+const withAdvice = (entries: RegistryEntry[], query = ''): RegistryEntry[] =>
+  entries.map((entry) => ({ ...entry, advice: adviceForServer(entry, query) }));
 
 // ── connecting agent harnesses (the "Connected agents" one-click) ───────────
 // Same PATH scan as above, over the clients we know how to wire up. For a `cli`
@@ -2690,7 +2690,7 @@ if (STDIO_MODE) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
       try {
-        return json(res, 200, withAdvice(await searchRegistry(q, { limit, signal: ctrl.signal })));
+        return json(res, 200, withAdvice(await searchRegistry(q, { limit, signal: ctrl.signal }), q));
       } catch (e) {
         process.stderr.write(`[registry] search failed: ${e instanceof Error ? e.message : String(e)}\n`);
         return json(res, 200, []);
