@@ -1357,9 +1357,9 @@ export type ConnectShell = 'powershell' | 'cmd' | 'bash';
  * forward, applies the entry to its own live state, and confirms with the
  * user. No file to write behind a running app's back, no CLI to have installed.
  */
-export type ConnectMethod = 'cli' | 'config' | 'manual' | 'deeplink';
+export type ConnectMethod = 'cli' | 'config' | 'manual' | 'deeplink' | 'guide';
 
-/** An agent harness the gateway can be connected to. Pure data. */
+/** An agent picker entry. A `guide` points to another harness and is not a client. */
 export interface ConnectTarget {
   id: string;
   name: string;
@@ -1379,7 +1379,7 @@ export interface ConnectTarget {
 
 /** A target plus what this machine actually has. */
 export interface ConnectTargetStatus extends ConnectTarget {
-  /** `cli`: the command is on PATH. `config`/`manual`: always true (nothing to detect). */
+  /** `cli`: the command is on PATH. Otherwise true (nothing to detect). */
   found: boolean;
   /** Version of the detected CLI, best-effort. */
   version?: string;

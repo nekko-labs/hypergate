@@ -81,6 +81,21 @@ describe('connect targets', () => {
     expect(configPathFor('devin', 'linux')).toBeUndefined();
   });
 
+  it.each(['deepseek-harness', 'orca'])('provides scoped HTTP setup for %s without running a CLI', (id) => {
+    const target = connectTarget(id)!;
+    expect(target).toMatchObject({ method: 'manual', homepage: expect.stringMatching(/^https:\/\//) });
+    expect(agentConnectTarget({ ...target, found: true }, ctx)).toMatchObject({ token: ctx.token });
+    expect(connectArgv(id, ctx)).toBeUndefined();
+    expect(configPathFor(id, 'win32')).toBeUndefined();
+  });
+
+  it('lists Herdr as a guide, not a connectable client', () => {
+    const guide = CONNECT_TARGETS.find((target) => target.id === 'herdr')!;
+    expect(guide).toMatchObject({ name: 'Herdr', method: 'guide' });
+    expect(connectTarget(guide.id)).toBeUndefined();
+    expect(agentConnectTarget({ ...guide, found: true }, ctx).token).toBeUndefined();
+  });
+
   it('resolves known ids only', () => {
     expect(connectTarget('claude-code')?.name).toBe('Claude Code');
     expect(connectTarget('rm -rf')).toBeUndefined();

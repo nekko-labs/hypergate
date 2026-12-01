@@ -922,6 +922,7 @@ export function App() {
                 <a href={`/fonts/${file}`} target="_blank" rel="noreferrer">{name}</a>
               </Fragment>
             ))}
+            {' · '}<a href="/marks/NOTICE.txt" target="_blank" rel="noreferrer">Agent icon licenses</a>
           </span>
           <a
             className="foot-gh"
@@ -3682,6 +3683,7 @@ function AddCatalog({ curated, onPick, onPrefer }: {
 const METHOD_LABEL: Record<string, string> = {
   config: 'Config file',
   manual: 'In-app setup',
+  guide: 'Setup guide',
 };
 
 /**
@@ -3734,6 +3736,9 @@ const AGENT_BRAND: Record<string, BrandMark> = {
   // and it is an engraving, not a shape, so ship the artwork; see styles.css
   // for how it survives a dark tile.
   hermes: { box: '', img: '/marks/hermes.png' },
+  'deepseek-harness': { box: '', img: '/marks/deepseek-harness.svg' },
+  herdr: { box: '', img: '/marks/herdr.svg' },
+  orca: { box: '', img: '/marks/orca.svg' },
   // The OpenClaw lobster: body (eyes punched out), both claws, both antennae.
   openclaw: {
     box: '0 0 120 120',
@@ -3775,12 +3780,14 @@ const AGENT_ID_BY_NAME: Record<string, string> = {
   'Claude Code': 'claude-code',
   Antigravity: 'antigravity',
   Cursor: 'cursor',
+  'DeepSeek Harness': 'deepseek-harness',
   Devin: 'devin',
   'Gemini CLI': 'gemini-cli',
   Hermes: 'hermes',
   '.mcp.json': 'mcp-json',
   Odysseus: 'odysseus',
   OpenClaw: 'openclaw',
+  Orca: 'orca',
   'VS Code': 'vscode',
   Warp: 'warp',
 };
@@ -3827,20 +3834,39 @@ function AgentPicker({
   onCustom: () => void;
   onClose?: () => void;
 }) {
+  const [guide, setGuide] = useState<ConnectTargetStatus | null>(null);
+  const guideCard = useRef<HTMLButtonElement>(null);
+  const returningFromGuide = useRef(false);
+  useEffect(() => {
+    if (!guide && returningFromGuide.current) {
+      guideCard.current?.focus();
+      returningFromGuide.current = false;
+    }
+  }, [guide]);
   return (
     <div className="agent-picker">
       <div className="row between">
         <div>
           <b>Which agent are you connecting?</b>
           <div className="small muted" style={{ marginTop: 3 }}>
-            It gets its own token — scoped to every server to start with, and revocable on its own.
+            Each connected agent gets its own token — scoped to every server to start with, and revocable on its own.
           </div>
         </div>
         {onClose && <button className="btn sm btn-ghost" onClick={onClose}>✕</button>}
       </div>
-      <div className="ag-grid">
+      {guide ? (
+        <section className="connect-panel" aria-label={`${guide.name} setup guide`}>
+          <div className="conn-head">
+            <AgentMark id={guide.id} small />
+            <span className="conn-title">Connect an agent in {guide.name}</span>
+            {guide.homepage && <a className="small muted conn-docs" href={guide.homepage} target="_blank" rel="noreferrer">{guide.name} docs ↗</a>}
+          </div>
+          <div className="conn-body small muted">{guide.hint}</div>
+          <button className="btn sm" style={{ marginTop: 10 }} autoFocus onClick={() => { returningFromGuide.current = true; setGuide(null); }}>Back to agents</button>
+        </section>
+      ) : <div className="ag-grid">
         {targets.map((t) => {
-          const added = agents.some((a) => a.target === t.id || (!a.target && a.name === t.name));
+          const added = t.method !== 'guide' && agents.some((a) => a.target === t.id || (!a.target && a.name === t.name));
           const detected = t.method === 'cli' && t.found;
           const loading = busy === t.id;
           const state = loading
@@ -3859,7 +3885,8 @@ function AgentPicker({
               className={`ag-card ${detected ? 'ag-found' : ''} ${added ? 'ag-added' : ''}`}
               disabled={loading}
               title={added ? `${t.name} is already connected — opens its instructions again` : t.hint}
-              onClick={() => onPick(t)}
+              ref={t.method === 'guide' ? guideCard : undefined}
+              onClick={() => t.method === 'guide' ? setGuide(t) : onPick(t)}
             >
               <AgentMark id={t.id} />
               <span className="ag-copy">
@@ -3884,7 +3911,7 @@ function AgentPicker({
           </span>
           <span className="ag-go" aria-hidden="true">›</span>
         </button>
-      </div>
+      </div>}
       {error && <div className="small" style={{ color: 'var(--danger)', marginTop: 10 }}>{error}</div>}
     </div>
   );
