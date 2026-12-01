@@ -81,6 +81,7 @@ const SERVER_SECTIONS: { id: ServerSection; label: string }[] = [
   { id: 'cli', label: 'CLI tools' },
   { id: 'credentials', label: 'Credentials' },
 ];
+const VIEW_LABELS: Record<View, string> = { servers: 'Servers', people: 'Team', analytics: 'Analytics', settings: 'Settings' };
 const ANALYTICS_SECTIONS: { id: AnalyticsSection; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'usage-by-server', label: 'Usage by server' },
@@ -503,8 +504,6 @@ export function App() {
   const people = agents.filter((a) => a.kind === 'person');
   const machineAgents = agents.filter((a) => a.kind !== 'person');
   /** Bumped by the header's actions; each section opens its own adder when it changes. */
-  const [pickSignal, setPickSignal] = useState(0);
-  const [inviteSignal, setInviteSignal] = useState(0);
 
   // One-click OAuth remains for providers that support it. Token-auth entries
   // take the small credential dialog instead, because the token never belongs
@@ -672,12 +671,12 @@ export function App() {
               <div className="nav-group" key={item}>
                 <button
                   className={view === item ? 'active' : ''}
-                  aria-label={item[0].toUpperCase() + item.slice(1)}
+                  aria-label={VIEW_LABELS[item]}
                   aria-current={view === item ? 'page' : undefined}
-                  onClick={() => { if (item === 'people') setInviteSignal(0); openView(item); }}
+                  onClick={() => openView(item)}
                 >
                   <NavIcon view={item} />
-                  <span className="nav-label">{item === 'servers' ? 'Servers' : item[0].toUpperCase() + item.slice(1)}</span>
+                  <span className="nav-label">{VIEW_LABELS[item]}</span>
                   {item === 'analytics' && stats && stats.totalCalls > 0 && <span className="n-badge">{fmtNum(stats.totalCalls)}</span>}
                   {item === 'people' && people.length > 0 && <span className="n-badge">{people.length}</span>}
                 </button>
@@ -741,9 +740,6 @@ export function App() {
             <ErrorBoundary key={view} surface={`${view} view`}>
               {view === 'servers' ? (
                 <>
-                {/* The user already has Hypergate: the header is what they can do
-                    here, not a pitch. Each action scrolls to its section and
-                    opens the adder there. */}
                 <div className="pagehead pagehead-actions">
                   <div className="pagehead-copy">
                     <h1>Gateway</h1>
@@ -753,17 +749,6 @@ export function App() {
                       <b>{running}</b> server{running === 1 ? '' : 's'} running<span className="sep">·</span>
                       <b>{tools}</b> tools
                     </div>
-                    <div className="quick-actions">
-                      <button className="btn btn-primary" onClick={() => { scrollToSection('agents'); setPickSignal((n) => n + 1); }}>
-                        <span aria-hidden="true">+</span> Connect an agent
-                      </button>
-                      <button className="btn btn-accent" onClick={() => { setShowCatalog(true); setAdding(null); scrollToSection('mcp-servers'); }}>
-                        <span aria-hidden="true">+</span> Add a server
-                      </button>
-                      <button className="btn" onClick={() => { setInviteSignal((n) => n + 1); openView('people'); }}>
-                        <span aria-hidden="true">+</span> Invite a person
-                      </button>
-                    </div>
                   </div>
                   <div className="pagehead-meta">
                     {gateway && <GatewayBar gateway={gateway} />}
@@ -771,7 +756,7 @@ export function App() {
                 </div>
 
                 <section id="agents" className="dashboard-section">
-                  <ConnectedAgents agents={machineAgents} servers={servers ?? []} onChange={refreshAgents} openSignal={pickSignal} />
+                  <ConnectedAgents agents={machineAgents} servers={servers ?? []} onChange={refreshAgents} />
                 </section>
 
                 <section id="mcp-servers" className="dashboard-section">
@@ -903,11 +888,11 @@ export function App() {
                 <>
                   <div className="pagehead">
                     <div>
-                      <h1>People</h1>
+                      <h1>Team</h1>
                       <p>Teammates who reach this gateway over team access, each with their own token scoped to the servers and tools you choose.</p>
                     </div>
                   </div>
-                  <PeopleSection people={people} servers={servers ?? []} onChange={refreshAgents} openSignal={inviteSignal} onOpenSettings={() => openView('settings')} />
+                  <PeopleSection people={people} servers={servers ?? []} onChange={refreshAgents} onOpenSettings={() => openView('settings')} />
                 </>
               ) : view === 'analytics' ? (
                 <AnalyticsView stats={stats} servers={servers ?? []} registry={registry} />
@@ -1439,7 +1424,7 @@ function Caret({ open }: { open: boolean }) {
  * and for assistive tech; clicking the head is the mouse's shortcut to it.
  */
 function ExpandRow({
-  open, onToggle, label, head, sub, actions, className, children,
+  open, onToggle, label, head, sub, actions, className, animated = false, children,
 }: {
   open: boolean;
   onToggle: () => void;
@@ -1450,7 +1435,8 @@ function ExpandRow({
   /** Anything that stays under the head in both states (a note, the last log line). */
   sub?: ReactNode;
   /** The controls, kept out of the click target. */
-  actions: ReactNode;
+  actions?: ReactNode;
+  animated?: boolean;
   /** Extra classes on the row, e.g. a transient highlight from a deep link. */
   className?: string;
   children: ReactNode;
@@ -1473,11 +1459,15 @@ function ExpandRow({
             {head}
           </div>
           {/* Clicks on a control are about the thing, not about the row. */}
-          <div className="row row-actions" onClick={(e) => e.stopPropagation()}>{actions}</div>
+          {actions && <div className="row row-actions" onClick={(e) => e.stopPropagation()}>{actions}</div>}
         </div>
         {sub}
       </div>
-      {open && <RowDetail id={panelId}>{children}</RowDetail>}
+      {open && (animated ? (
+        <div className="agent-detail-reveal"><div className="agent-detail-clip">
+          <RowDetail id={panelId}>{children}</RowDetail>
+        </div></div>
+      ) : <RowDetail id={panelId}>{children}</RowDetail>)}
     </div>
   );
 }
@@ -3907,11 +3897,9 @@ function AgentPicker({
  * `mcp add`, the exact command if you'd rather run it yourself, the snippet for
  * its config file, or the endpoint to paste into its settings.
  */
-function ConnectedAgents({ agents, servers, onChange, openSignal = 0 }: { agents: AgentClientInfo[]; servers: ServerStatus[]; onChange: () => void; openSignal?: number }) {
+function ConnectedAgents({ agents, servers, onChange }: { agents: AgentClientInfo[]; servers: ServerStatus[]; onChange: () => void }) {
   /** The catalog is open (from "+ Add agent"), or the custom-agent form is. */
   const [picking, setPicking] = useState(false);
-  // The page header's "Connect an agent" opens the picker from outside.
-  useEffect(() => { if (openSignal > 0) { setPicking(true); } }, [openSignal]);
   const [custom, setCustom] = useState<AgentClientInfo | 'new' | null>(null);
   /** Agent whose Connect panel is open, which client it opened on, and whether to install straight away. */
   const [connect, setConnect] = useState<{ id: string; target?: string; run?: boolean } | null>(null);
@@ -3979,71 +3967,31 @@ function ConnectedAgents({ agents, servers, onChange, openSignal = 0 }: { agents
         </span>
       </div>
       <InstructionsFirstOffer ins={ins} />
-      {agents.length === 0 && !picking && !custom ? (
-        <div className="panel"><div className="empty empty-pick">
-          <div className="cat">🔌</div>
-          <b>No agents connected yet.</b>
-          {picker()}
-        </div></div>
-      ) : (
-        <>
-          {agents.length > 0 && (
-            <div className="panel"><div className="list">
-              {agents.map((a) => (
-                <AgentRow
-                  key={a.id}
-                  agent={a}
-                  servers={servers}
-                  connect={connect?.id === a.id ? connect : null}
-                  onConnect={() => setConnect(connect?.id === a.id ? null : { id: a.id })}
-                  onChange={onChange}
-                  ins={ins}
-                />
-              ))}
-              {picking && <PickerRow>{picker()}</PickerRow>}
-            </div></div>
-          )}
-        </>
+      {agents.length === 0 && detected.length === 0 && !picking && !custom && (
+        <EmptyState glyph="🔌" title="No agents connected yet.">
+          Add an agent to give it access to the gateway.
+        </EmptyState>
       )}
-      {detected.length > 0 && (
-        <>
-          <div className="subsection-title">Detected, not connected</div>
-          <div className="panel"><div className="list">
-            {detected.map((d) => (
-              <div key={d.key} className="list-row detected-row">
-                <div className="list-head between">
-                  <div className="row wrap-gap row-ident">
-                    <AgentMark id={d.target?.id} name={d.name} small />
-                    <span className="server-name">{d.name}</span>
-                    <span className="small muted">{d.found}</span>
-                    {d.harness && d.harness.installed && <InstructionsChip h={d.harness} />}
-                  </div>
-                  <div className="row row-actions">
-                    {d.harness && !d.harness.current && !d.harness.damaged && (
-                      <button
-                        className="btn sm"
-                        disabled={ins.busy !== null}
-                        title={`Add the Hypergate block to ${d.harness.path}`}
-                        onClick={() => void ins.write(d.harness!.id, false)}
-                      >
-                        {ins.busy === d.harness.id ? 'Writing…' : d.harness.installed ? 'Update instructions' : 'Add instructions'}
-                      </button>
-                    )}
-                    <button
-                      className="btn sm btn-accent"
-                      disabled={adding === d.key}
-                      onClick={() => void (d.target ? addKnown(d.target) : addNamed(d.name, d.key))}
-                    >
-                      {adding === d.key || (d.target && adding === d.target.id) ? 'Connecting…' : 'Connect'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div></div>
-        </>
-      )}
-      {err && !picking && agents.length > 0 && <div className="small" style={{ color: 'var(--danger)', marginTop: 8 }}>{err}</div>}
+      <div className="agent-cards">
+        {agents.map((a) => (
+          <AgentRow
+            key={a.id}
+            agent={a}
+            servers={servers}
+            connect={connect?.id === a.id ? connect : null}
+            onConnect={() => setConnect(connect?.id === a.id ? null : { id: a.id })}
+            onChange={onChange}
+            ins={ins}
+          />
+        ))}
+        {detected.map((d) => (
+          <DetectedAgentCard key={d.key} detected={d} ins={ins} busy={adding !== null}
+            connecting={adding !== null && (adding === d.key || adding === d.target?.id)}
+            onConnect={() => void (d.target ? addKnown(d.target) : addNamed(d.name, d.key))} />
+        ))}
+      </div>
+      {picking && <PickerRow>{picker()}</PickerRow>}
+      {err && !picking && <div role="alert" className="small" style={{ color: 'var(--danger)', marginTop: 8 }}>{err}</div>}
       {custom && (
         <AgentEditor
           agent={custom === 'new' ? null : custom}
@@ -4070,6 +4018,34 @@ interface DetectedAgent {
   target?: ConnectTargetStatus;
   /** Its global instruction file, when it has one. */
   harness?: InstructionsHarnessInfo;
+}
+
+/** Connection setup state is separate from recent MCP activity. */
+function AgentConnectionStatus({ connected }: { connected: boolean }) {
+  return <span className={`agent-connection ${connected ? 'is-connected' : ''}`}
+    title={connected ? 'A gateway connection is configured; this does not indicate recent activity.' : undefined}><span className="dot" aria-hidden="true" />
+    {connected ? 'Connected' : 'Detected, not connected'}
+  </span>;
+}
+
+function DetectedAgentCard({ detected: d, ins, busy, connecting, onConnect }: {
+  detected: DetectedAgent; ins: Instructions; busy: boolean; connecting: boolean; onConnect: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const h = d.harness;
+  return (
+    <ExpandRow open={open} onToggle={() => setOpen((v) => !v)} label={d.name} className="agent-card" animated
+      head={<><AgentMark id={d.target?.id} name={d.name} small /><span className="server-name">{d.name}</span>
+        <AgentConnectionStatus connected={false} /></>}>
+      <Block label="Connect">
+        <div className="row wrap-gap">
+          <span className="small muted">{d.found}</span>
+          <button className="btn sm btn-accent" disabled={busy} onClick={onConnect}>{connecting ? 'Connecting…' : 'Connect'}</button>
+        </div>
+      </Block>
+      {h && <Block label="Instructions"><AgentInstructionsBlock h={h} ins={ins} /></Block>}
+    </ExpandRow>
+  );
 }
 
 /**
@@ -4251,50 +4227,44 @@ function AgentRow({
     if (connect) { onConnect(); setOpened(false); return; }
     setOpened((v) => !v);
   };
+  const reach = all ? (
+    <span className="chip chip-accent" title="Including any server added later">all servers</span>
+  ) : servers.length === 0 ? (
+    <span className="small muted">no servers configured yet</span>
+  ) : allowed === 0 ? (
+    <span className="chip" style={{ color: 'var(--danger)' }}>blocked, no servers</span>
+  ) : (
+    <span className="small muted">can use {allowed}/{servers.length} servers</span>
+  );
+  const activity = <><AgentPresenceBadge lastUsed={agent.lastUsed} />
+    <span className="small muted agent-last-used">{agent.lastUsed ? `used ${fmtRel(agent.lastUsed)}` : 'never used'}</span></>;
+  const remove = <IconBtn icon="trash" label={`Remove ${agent.name}`} tone="danger" onClick={() => { void api.removeClient(agent.id).then(onChange); }} />;
   return (
     <ExpandRow
       open={open}
       onToggle={toggle}
       label={agent.name}
-      head={
+      className={person ? undefined : 'agent-card'}
+      animated={!person}
+      head={person ? (
         <>
-          {person ? (
-            <span className="ag-mark small person-mark" aria-hidden="true">
-              {agent.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')}
-            </span>
-          ) : (
-            <AgentMark id={agent.target} name={agent.name} small />
-          )}
-          {agent.target ? (
-            <>
-              <span className="server-name">{agent.name}</span>
-              <span className="chip" title="Added from the agent catalog, so it carries that product's name">official</span>
-            </>
-          ) : (
-            <AgentName agent={agent} onChange={onChange} />
-          )}
-          {/* What it may reach, as a fact. The chips that change it are inside. */}
-          {all ? (
-            <span className="chip chip-accent" title="Including any server added later">all servers</span>
-          ) : servers.length === 0 ? (
-            <span className="small muted">no servers configured yet</span>
-          ) : allowed === 0 ? (
-            <span className="chip" style={{ color: 'var(--danger)' }}>blocked, no servers</span>
-          ) : (
-            <span className="small muted">can use {allowed}/{servers.length} servers</span>
-          )}
-          {/* Only worth a chip while something is left to do. */}
-          {harness && !harness.current && <InstructionsChip h={harness} />}
+          <span className="ag-mark small person-mark" aria-hidden="true">
+            {agent.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')}
+          </span>
+          <AgentName agent={agent} onChange={onChange} />{reach}
         </>
-      }
-      actions={
-        <>
-          <AgentPresenceBadge lastUsed={agent.lastUsed} />
-          <span className="small muted agent-last-used">{agent.lastUsed ? `used ${fmtRel(agent.lastUsed)}` : 'never used'}</span>
-          <IconBtn icon="trash" label={`Remove ${agent.name}`} tone="danger" onClick={() => { void api.removeClient(agent.id).then(onChange); }} />
-        </>
-      }
+      ) : (
+        <><AgentMark id={agent.target} name={agent.name} small /><span className="server-name">{agent.name}</span>
+          <AgentConnectionStatus connected /></>
+      )}
+      actions={person ? <>{activity}{remove}</> : undefined}
     >
+      {!person && <div className="agent-detail-summary row wrap-gap">
+        {agent.target ? <span className="chip" title="Added from the agent catalog">official</span> : <AgentName agent={agent} onChange={onChange} />}
+        {reach}{activity}
+        {harness && !harness.current && <InstructionsChip h={harness} />}
+        {remove}
+      </div>}
       <Block label="Token">
         <div className="row wrap-gap">
           <span className="tok mono">{show ? agent.token : '••••••••••••••••'}</span>
@@ -4497,12 +4467,11 @@ function ToolPermissions({ agent, servers, onChange }: { agent: AgentClientInfo;
  * is on. Their token is refused for the vault, installs and the audit log.
  */
 function PeopleSection({
-  people, servers, onChange, openSignal = 0, onOpenSettings,
+  people, servers, onChange, onOpenSettings,
 }: {
   people: AgentClientInfo[];
   servers: ServerStatus[];
   onChange: () => void;
-  openSignal?: number;
   onOpenSettings: () => void;
 }) {
   const [adding, setAdding] = useState(false);
@@ -4511,7 +4480,6 @@ function PeopleSection({
   const [err, setErr] = useState<string | null>(null);
   const [team, setTeam] = useState<TeamInfo | null>(null);
   useEffect(() => { void api.team().then(setTeam).catch(() => {}); }, [people.length]);
-  useEffect(() => { if (openSignal > 0) setAdding(true); }, [openSignal]);
   const add = async () => {
     const n = name.trim();
     if (!n) return;
@@ -4528,7 +4496,7 @@ function PeopleSection({
   return (
     <>
       <div className="section-title">
-        People
+        Team members
         <span className="rt">
           <button className={`btn sm ${adding ? '' : 'btn-accent'}`} onClick={() => { setAdding((v) => !v); setErr(null); }}>
             {adding ? 'Close' : '+ Invite a person'}
@@ -4616,7 +4584,7 @@ function TeamAccessSettings({ token }: { token?: string }) {
       <div className="section-title">Team access</div>
       <p className="small muted section-sub">
         Share this gateway with teammates. When on, Hypergate also listens on one network address you pick, and that
-        address answers only the MCP gateway and only to the tokens of people you add under People. Your
+        address answers only the MCP gateway and only to the tokens of people you add under Team. Your
         agents' tokens, the vault and this manager stay on this machine.
       </p>
       <div className="panel">
@@ -5096,17 +5064,18 @@ function CliSection({ token, requests, onRequestsChange }: {
         </span>
       </div>
       {open && (
-        <div className="panel">
+        <>
           {requests.length > 0 && (
-            <div className="list" style={{ marginBottom: 10 }}>
+            <div className="panel"><div className="list">
               {requests.map((r) => (
                 <CliRequestRow key={r.id} r={r} token={token} onAnswered={onRequestsChange} onJobDone={onJobDone} />
               ))}
-            </div>
+            </div></div>
           )}
-          <div className="catalog-search">
-            <span className="cs-ic">🔎</span>
+          <div className="catalog-search cli-search">
+            <span className="cs-ic" aria-hidden="true">🔎</span>
             <input
+              aria-label="Find or check a CLI tool"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Find a tool to install, or check one you have (playwright, docker, jq…)"
@@ -5114,7 +5083,7 @@ function CliSection({ token, requests, onRequestsChange }: {
             {searching && <span className="small muted">searching…</span>}
             {q && <button className="btn sm btn-ghost" onClick={() => setQ('')}>Clear</button>}
           </div>
-          <div className="list">
+          <div className="panel"><div className="list">
             {!clis ? (
               <div className="list-row small muted">Detecting installed tools…</div>
             ) : (
@@ -5126,7 +5095,7 @@ function CliSection({ token, requests, onRequestsChange }: {
                 {!query && filtered.length === 0 && <div className="list-row small muted">No known tools detected on your PATH yet.</div>}
               </>
             )}
-          </div>
+          </div></div>
           {query && (
             <div style={{ marginTop: 12 }}>
               <div className="small muted" style={{ marginBottom: 6 }}>
@@ -5163,7 +5132,7 @@ function CliSection({ token, requests, onRequestsChange }: {
               )}
             </div>
           )}
-        </div>
+        </>
       )}
     </>
   );
@@ -5521,9 +5490,9 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
   };
 
   return (
-    <div className="list-row">
-      <div className="row between wrap-gap">
-        <div style={{ flex: 1, minWidth: 200 }}>
+    <div className="list-row cli-tool-row">
+      <div className="list-head between wrap-gap">
+        <div className="cli-tool-info">
           <div className="row wrap-gap" style={{ gap: 8 }}>
             <span className="pill pill-ready"><span className="dot" />installed</span>
             <span className="server-name">{c.name}</span>
