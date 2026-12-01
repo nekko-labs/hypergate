@@ -305,7 +305,7 @@ export const api = {
   shutdown: (token: string) =>
     j<ShutdownResponse>('/api/shutdown', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }),
   // Updates. `update()` is the cached answer and never touches the network;
-  // `checkUpdate()` asks the daemon to look (it caches for a day, so calling it
+  // `checkUpdate()` asks the daemon to look (it caches for six hours, so calling it
   // when the manager opens costs nothing), and `force` skips that cache.
   update: () => j<UpdateInfo>('/api/update'),
   checkUpdate: (force = false) => j<UpdateInfo>(`/api/update/check${force ? '?force=1' : ''}`, { method: 'POST' }),

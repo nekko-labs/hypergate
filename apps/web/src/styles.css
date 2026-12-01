@@ -109,7 +109,7 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 
 /* ── header ─────────────────────────────────────────────────────────────── */
 .topbar {
-  flex: none; z-index: 10;
+  position: relative; flex: none; z-index: 10;
   /* Transparent so the canvas's light and stars run up into the title bar. */
   background: transparent;
 }
@@ -210,45 +210,55 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .section-nav button.active { color: var(--ink); font-weight: 650; }
 .section-nav button.active::before { content: ''; position: absolute; left: -9px; top: 50%; width: 5px; height: 5px; border-radius: 50%; background: var(--grad); transform: translateY(-50%); }
 
-/* Version + the whole update flow, in the slot the version was already in.
-   Hovering the version turns it into the check; checking turns it into a
-   spinner; an answer turns it into the offer; taking the offer turns it into a
-   progress bar. One element, so the topbar never grows a second control and
-   nothing around it moves when the state changes. */
-.verbox { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 24px; white-space: nowrap; }
-.verbox-offer {
-  flex: none; gap: 2px; padding: 3px; border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
-  border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 7%, var(--paper-2));
+/* The version is the only titlebar control for updates. */
+.verbox { display: inline-flex; align-items: center; white-space: nowrap; }
+.verbox button:focus-visible, .vb-notes:focus-visible, .vb-release-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.verbox .vb-ver, .verbox .vb-trigger { min-width: 112px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-family: inherit; }
+.verbox .vb-ver:hover, .verbox .vb-trigger:hover { color: var(--ink); border-color: var(--ink-3); }
+.vb-check, .vb-ver:hover .vb-current, .vb-ver:focus-visible .vb-current { display: none; }
+.vb-ver:hover .vb-check, .vb-ver:focus-visible .vb-check { display: inline; }
+.verbox .vb-trigger {
+  gap: 6px; height: 28px; padding: 0 6px; color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper-2));
 }
-/* The version, which is also the check button. The min-width is the width of
-   "Check for updates": the label swaps on hover, and the nav beside it must not
-   twitch when it does. */
-.verbox .vb-ver {
-  cursor: pointer; font-family: inherit; border: 1px solid var(--line);
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 112px; transition: color .12s, border-color .12s, background .12s;
-}
-.verbox .vb-ver:hover { color: var(--ink); border-color: var(--ink-3); background: var(--card-2); }
-.verbox button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
-.verbox .vb-latest { opacity: .65; }
-.verbox .chip-update {
-  height: 28px; padding: 0 8px 0 3px; display: inline-flex; align-items: center; gap: 6px;
-  font-family: inherit; font-weight: 550; color: var(--ink); background: transparent;
-  border: 0; border-radius: 7px; white-space: nowrap;
-}
-.verbox .vb-update-icon {
-  width: 21px; height: 21px; display: inline-grid; place-items: center; border-radius: 6px;
+.vb-update-icon {
+  width: 19px; height: 19px; display: inline-grid; place-items: center; border-radius: 5px;
   background: var(--grad); color: var(--on-accent); font-size: 13px; font-weight: 750; line-height: 1;
 }
-.verbox .vb-update-label { color: var(--ink-2); }
-.verbox .vb-update-version { color: var(--ink); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.vb-trigger-label { font-weight: 550; }
+@media (max-width: 740px) { .vb-trigger-label { display: none; } }
+.vb-chevron { color: var(--ink-2); font-size: 14px; line-height: 1; }
 .verbox .chip-done { cursor: pointer; font-family: inherit; font-weight: 600; color: var(--success); border-color: color-mix(in srgb, var(--success) 32%, transparent); background: color-mix(in srgb, var(--success) 13%, var(--card-2)); }
-.verbox .chip-bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 32%, transparent); background: color-mix(in srgb, var(--danger) 12%, var(--card-2)); }
-/* The offer's buttons. Small, because they sit in the chrome, not in the page. */
-.verbox .vb-act { min-height: 28px; padding: 0 9px; border-radius: 7px; font-size: 11.5px; white-space: nowrap; }
-.verbox .vb-busy { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); }
-.verbox .vb-progress { min-width: 236px; }
-.verbox .vb-pct { font-variant-numeric: tabular-nums; font-size: 10.5px; min-width: 34px; text-align: right; }
+.verbox .chip-bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 32%, transparent); }
+.vb-panel {
+  position: absolute; right: 16px; top: calc(100% + 4px); z-index: 1;
+  width: min(400px, calc(100% - 32px)); max-height: calc(100dvh - 78px);
+  min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px;
+  overflow: auto; overscroll-behavior: contain; white-space: normal; user-select: text;
+  border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--shadow);
+}
+.vb-panel[hidden] { display: none; }
+.vb-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.vb-panel-head h2 { margin: 3px 0 0; font-size: 16px; color: var(--ink); }
+.vb-kicker { color: var(--ink-2); font-size: 11px; font-weight: 650; }
+.vb-panel .vb-close { font-size: 19px; min-width: 28px; padding: 0; }
+.vb-notes {
+  min-height: 48px; max-height: 238px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper-2);
+  font-size: 12px; line-height: 1.5; color: var(--ink-2);
+}
+.vb-notes h3, .vb-notes h4 { color: var(--ink); margin: 0; font-size: 12px; }
+.vb-notes h4 { margin-top: 9px; }
+.vb-notes p { margin: 4px 0 0; }
+.vb-notes .vb-note-bullet { position: relative; padding-left: 12px; }
+.vb-note-bullet::before { content: '•'; position: absolute; left: 0; color: var(--accent); }
+.vb-release-link { font-size: 11px; color: var(--ink-2); align-self: flex-start; }
+.vb-release-link:hover { color: var(--ink); }
+.vb-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.vb-busy { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); }
+.vb-job { font-size: 11px; }
+.vb-error { margin: 0; color: var(--danger); font-size: 12px; }
 
 /* The bar: real while bytes arrive, indeterminate once the install starts and
    the thing reporting progress is the thing being replaced. */
@@ -663,15 +673,16 @@ pre.logs { max-height: 220px; }
 .cli-tool-info { flex: 1 1 200px; min-width: 0; }
 
 /* ── connected agents ───────────────────────────────────────────────────── */
-.agent-cards { display: grid; gap: 7px; }
+.agent-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px; align-items: start; }
 .agent-cards:empty { display: none; }
-.agent-cards > .agent-card { padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
-.agent-cards > .agent-card.open { border-color: var(--line-2); background: var(--sheen), var(--card-2); }
-.agent-card .row-top { padding: 8px 12px; }
-.agent-card .row-ident { column-gap: 8px; row-gap: 4px; }
+.agent-cards > .agent-card { min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
+.agent-cards > .agent-card.open { grid-column: 1 / -1; border-color: var(--line-2); background: var(--sheen), var(--card-2); }
+.agent-card .row-top { min-height: 58px; padding: 8px 12px; }
+.agent-card .row-ident { flex-wrap: nowrap; column-gap: 8px; row-gap: 4px; }
+.agent-card .ag-mark { width: 32px; height: 32px; }
 .agent-card .server-name { overflow-wrap: anywhere; }
 .agent-card .caret-btn { height: 24px; width: 24px; }
-.agent-connection { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 11px; font-weight: 650; color: var(--ink-2); }
+.agent-connection { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 650; color: var(--ink-2); }
 .agent-connection.is-connected { color: var(--success); }
 .agent-detail-reveal { display: grid; animation: agent-expand .26s cubic-bezier(.2, .75, .25, 1); }
 .agent-detail-clip { min-height: 0; }
@@ -748,47 +759,29 @@ pre.logs { max-height: 220px; }
 .ag-go { color: var(--ink-3); font-size: 23px; font-weight: 300; line-height: 1; transform: translateX(-3px); transition: color .14s ease, transform .14s ease; }
 .ag-card:hover .ag-go, .ag-card:focus-visible .ag-go { color: var(--ink); transform: translateX(0); }
 .ag-mark {
-  width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: var(--r-md);
-  color: var(--ink-2); background: color-mix(in srgb, var(--ink) 7%, var(--card));
+  width: 42px; height: 42px; flex: none; display: grid; place-items: center;
+  color: var(--ink-2);
 }
-.ag-mark svg { width: 21px; height: 21px; overflow: visible; }
+.ag-mark svg, .ag-mark img { width: 72%; height: 72%; display: block; object-fit: contain; overflow: visible; }
 .ag-mark svg path { fill: currentColor; }
-/* Parts a logo draws as a line rather than a shape, such as OpenClaw's
-   antennae. A class, not a `fill="none"` attribute, because the rule above
-   is CSS and would win over the attribute. */
-.ag-mark svg path.ag-stroke { fill: none; stroke: currentColor; stroke-linecap: round; }
-.ag-mark-custom svg path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ag-glyph { font-size: 16px; font-weight: 750; letter-spacing: -0.5px; }
-.ag-mark.small { width: 24px; height: 24px; border-radius: 7px; }
-.ag-mark.small svg { width: 13px; height: 13px; }
-.ag-mark.small .ag-glyph { font-size: 10px; }
-/* Nekko Agent's own app tile: white mark on its plum gradient. */
-.ag-mark-nekko-agent { color: #fff; background: linear-gradient(90deg, #190019, #3a1438); }
-.ag-mark-claude-code { color: #df7956; background: color-mix(in srgb, #df7956 15%, var(--card)); }
-.ag-mark-antigravity { color: #3186ff; background: color-mix(in srgb, #3186ff 15%, var(--card)); }
-.ag-mark-cursor { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, var(--card)); }
-.ag-mark-devin { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, var(--card)); }
-.ag-mark-gemini-cli { color: #8b7cff; background: color-mix(in srgb, #8b7cff 15%, var(--card)); }
-.ag-mark-mcp-json { color: var(--ink-2); background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); }
-.ag-mark-odysseus { color: #22d3ee; background: color-mix(in srgb, #22d3ee 14%, var(--card)); }
-.ag-mark-openclaw { color: #ed6b66; background: color-mix(in srgb, #ed6b66 14%, var(--card)); }
-.ag-mark-vscode { color: #32a7ed; background: color-mix(in srgb, #32a7ed 15%, var(--card)); }
-.ag-mark-warp { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, var(--card)); }
-/* Hermes' logo is Nous Research's engraved portrait: artwork, not a silhouette,
-   so it fills the tile like an app icon instead of sitting in it as a glyph.
-   It is pure black on white, which only works on the light theme; everywhere
-   else it is inverted rather than left glowing like a sticker. */
-.ag-mark-hermes { overflow: hidden; }
-.ag-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ag-mark-deepseek-harness { background: #edf0ff; }
-.ag-mark-orca { background: #183956; }
-.ag-mark-deepseek-harness img, .ag-mark-orca img { width: 72%; height: 72%; object-fit: contain; }
-.ag-mark-herdr { overflow: hidden; }
-/* Scaled just past the tile to crop the frame the source artwork is drawn in,
-   which would otherwise read as a border the other marks don't have. */
-.ag-mark-hermes img { filter: invert(1); transform: scale(1.08); }
+.ag-mark svg path.ag-stroke, .ag-mark-custom svg path { fill: none; stroke: currentColor; stroke-linecap: round; }
+.ag-mark-custom svg path { stroke-width: 1.8; stroke-linejoin: round; }
+.ag-glyph { font-size: 20px; font-weight: 750; letter-spacing: -0.5px; }
+.ag-mark.small { width: 24px; height: 24px; }
+.ag-mark.small .ag-glyph { font-size: 12px; }
+.ag-mark-nekko-agent .ag-nekko-light, :root[data-theme='light'] .ag-mark-nekko-agent .ag-nekko-dark { display: none; }
+:root[data-theme='light'] .ag-mark-nekko-agent .ag-nekko-light { display: block; }
+.ag-mark-claude-code { color: light-dark(#ad4e2f, #df7956); }
+.ag-mark-antigravity { color: light-dark(#205cc0, #3186ff); }
+.ag-mark-cursor, .ag-mark-devin, .ag-mark-warp { color: var(--ink); }
+.ag-mark-gemini-cli { color: light-dark(#6250d1, #8b7cff); }
+.ag-mark-odysseus { color: light-dark(#16748c, #22d3ee); }
+.ag-mark-openclaw { color: light-dark(#b6403b, #ed6b66); }
+.ag-mark-vscode { color: light-dark(#116fa5, #32a7ed); }
+/* Hermes is a signed portrait shape, not a monochrome app tile. */
+.ag-mark-hermes img, :root[data-theme='light'] .ag-mark-orca img { filter: invert(1); }
 :root[data-theme='light'] .ag-mark-hermes img { filter: none; }
-.ag-added .ag-mark { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--success) 58%, transparent); }
+:root:not([data-theme='light']) .ag-mark-herdr img { filter: invert(1); }
 
 /* A custom agent's name is edited where it is shown; there is no Edit button. */
 .agent-name-input {
@@ -1137,7 +1130,6 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
   .pagehead-meta { align-items: stretch; }
   .pagehead-meta .summary { align-self: flex-end; }
   .ag-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .verbox-offer .vb-update-label { display: none; }
 }
 
 @media (max-width: 760px) {
@@ -1146,7 +1138,6 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
   .nav > .nav-group > button { justify-content: center; padding: 10px; }
   .nav-label, .nav .n-badge, .section-nav { display: none; }
   .wrap { padding: 0 18px; }
-  .verbox-offer .vb-secondary { display: none; }
 }
 
 @media (max-width: 640px) {
@@ -1161,7 +1152,6 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
      stays in its compact rail, so it can remain one line at the shell minimum. */
   .topbar-in { padding: 10px 16px; }
   .wordmark { display: none; }
-  .verbox-offer .vb-tertiary { display: none; }
   .footer > span { display: none; }
 }
 

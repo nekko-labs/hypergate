@@ -47,6 +47,7 @@ import type {
 } from '@hypergate/shared';
 import {
   CREDENTIAL_CATEGORIES,
+  UPDATE_CHECK_INTERVAL_MS,
   looksSecret,
   mergeCatalogSearch,
   registryConnections,
@@ -252,6 +253,11 @@ function useUpdater(gateway: GatewayInfo | null): Updater {
   const [checking, setChecking] = useState(false);
   const [installed, setInstalled] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!installed) return;
+    const timer = window.setTimeout(() => setInstalled(null), 60_000);
+    return () => window.clearTimeout(timer);
+  }, [installed]);
   // A skip pressed a moment ago, so the offer goes away before the daemon has
   // finished writing the setting down.
   const [skippedNow, setSkippedNow] = useState<string | null>(null);
@@ -341,7 +347,9 @@ function useUpdater(gateway: GatewayInfo | null): Updater {
     setError(null);
     try {
       await fn(token);
-      setProgress(await api.updateProgress().catch(() => null));
+      const next = await api.updateProgress().catch(() => null);
+      setProgress(next);
+      if (next?.stage === 'staged') void api.update().then(setInfo).catch(() => {});
     } catch {
       setError('The daemon refused the request. Check ~/.hypergate/update.log for what it saw.');
     }
@@ -493,10 +501,15 @@ export function App() {
     void api.gateway().then(setGateway).catch(() => {});
     // The daemon knows its version; a hardcoded chip goes stale every release.
     void api.health().then((h) => setVersion(h.version)).catch(() => {});
-    void checkUpdate();
     const t = setInterval(refresh, 2000);
     return () => clearInterval(t);
-  }, [refresh, checkUpdate]);
+  }, [refresh]);
+
+  useEffect(() => {
+    void checkUpdate();
+    const timer = window.setInterval(() => void checkUpdate(), UPDATE_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [checkUpdate]);
 
   const running = servers?.filter((s) => s.state === 'ready').length ?? 0;
   const tools = servers?.reduce((n, s) => n + s.tools.length, 0) ?? 0;
@@ -1077,154 +1090,114 @@ function GitHubMark() {
   );
 }
 
-/**
- * The version, and everything the update flow ever needs to say, in the one
- * element that was already showing the version.
- *
- * This is deliberately not a chip plus a button plus a settings page: the whole
- * conversation ("what am I running" → "is there more" → "get it" → "installing")
- * happens in place, in the slot you were already looking at. Hovering the version
- * turns it into **Check for updates**, checking turns it into a spinner, a result
- * turns it into the offer, and taking the offer turns it into a progress bar.
- * Nothing moves, nothing opens, and the topbar never grows a second control.
- */
+/** Keep the version slot compact; notes and actions belong in the disclosure. */
 function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater; onOpenUpdates: () => void }) {
-  const [hover, setHover] = useState(false);
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const titleId = useId();
   const { info, stage, progress } = u;
-  if (!version) return null;
+  const ready = stage === 'staged';
+  const offered = stage === 'available' || ready;
+  const busy = stage === 'downloading' || stage === 'installing';
+  const failed = stage === 'failed';
+  const canOpen = offered || busy || failed;
+  const expanded = canOpen && open;
+  const latest = info?.latest ?? progress?.version;
+  const label = ready ? 'Ready to install' : offered ? 'Update available' : failed ? 'Update failed'
+    : stage === 'installing' ? 'Installing' : 'Downloading';
 
-  const latest = info?.latest ?? progress?.version ?? '';
-  const wrap = (children: ReactNode, extra = ''): ReactNode => (
-    <span
-      className={`verbox ${extra}`}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-    >
-      {children}
-    </span>
-  );
-
-  if (stage === 'checking') {
-    return wrap(
-      <span className="chip vb-busy" role="status" aria-live="polite">
-        <Spinner /> Checking…
-      </span>,
-    );
-  }
-
-  if (stage === 'downloading') {
-    const pct = progress?.fraction != null ? Math.round(progress.fraction * 100) : undefined;
-    return wrap(
-      <span className="chip vb-busy vb-progress" role="status" aria-live="polite">
-        <Spinner /> Downloading v{latest}
-        <ProgressBar fraction={progress?.fraction} />
-        <b className="vb-pct">{pct != null ? `${pct}%` : fmtBytes(progress?.received ?? 0)}</b>
-      </span>,
-    );
-  }
-
-  if (stage === 'installing') {
-    return wrap(
-      <span className="chip vb-busy vb-progress" role="status" aria-live="polite">
-        <Spinner /> Installing v{latest}
-        <ProgressBar />
-        <span className="vb-pct muted">restarting</span>
-      </span>,
-    );
-  }
-
-  if (stage === 'installed') {
-    return wrap(
-      <button className="chip chip-done" onClick={() => u.dismissResult()} title="Dismiss">
-        ✓ Updated to v{version}
-      </button>,
-    );
-  }
-
-  if (stage === 'failed') {
-    return wrap(
-      <>
-        <span className="chip chip-bad" title={u.error ?? 'The update failed'}>Update failed</span>
-        <button className="btn sm vb-act" onClick={() => void u.install()}>Retry</button>
-        <button className="btn sm btn-ghost vb-act" onClick={onOpenUpdates}>Details</button>
-      </>,
-    );
-  }
-
-  // The offer. A staged version has already been downloaded, so it asks for one
-  // decision (install it) rather than the three an un-downloaded one does.
-  if (stage === 'available' || stage === 'staged') {
-    const ready = stage === 'staged';
-    const chip = (
-      <span
-        className="chip chip-update"
-        role="status"
-        aria-label={`${ready ? 'Ready to install' : 'Update available'} v${latest}`}
-        title={info?.releaseUrl ? `Release notes: ${info.releaseUrl}` : undefined}
-      >
-        <span className="vb-update-icon" aria-hidden="true">↑</span>
-        <span className="vb-update-label">{ready ? 'Ready to install' : 'Update available'}</span>
-        <b className="vb-update-version">v{latest}</b>
-      </span>
-    );
-    // A channel we must not replace in place (an unsigned Windows installer, a
-    // system package, a checkout) gets instructions instead of a button
-    // that would refuse. Offering it here and refusing it in Settings would be
-    // the same lie told twice.
-    if (!info?.canApply) {
-      return wrap(
-        <>
-          {chip}
-          <button className="btn sm btn-accent vb-act" onClick={onOpenUpdates} title={info?.note ?? 'How to update this install'}>
-            How to update
-          </button>
-          <button className="btn sm btn-ghost vb-act vb-tertiary" onClick={() => void u.skip()} title={`Stop offering v${latest}`}>
-            Skip
-          </button>
-        </>,
-        'verbox-offer',
-      );
+  useEffect(() => {
+    if (!canOpen) setOpen(false);
+  }, [canOpen]);
+  useEffect(() => {
+    if (!expanded) return;
+    function outside(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
-    return wrap(
-      <>
-        {chip}
-        {ready ? (
-          <button className="btn sm btn-primary vb-act" onClick={() => void u.install()}>Install &amp; restart</button>
-        ) : (
-          <>
-            <button className="btn sm btn-primary vb-act" onClick={() => void u.install()}>
-              Download &amp; install
-            </button>
-            <button className="btn sm vb-act vb-secondary" onClick={() => void u.download()} disabled={!info.canDownload}
-              title={info.canDownload
-                ? `Fetch it now${info.downloadSize ? ` (${fmtBytes(info.downloadSize)})` : ''} and install it later`
-                : 'This release has no downloadable package for this platform'}>
-              Download only
-            </button>
-          </>
-        )}
-        <button className="btn sm btn-ghost vb-act vb-tertiary" onClick={() => void u.skip()} title={`Stop offering v${latest}`}>
-          Skip
-        </button>
-      </>,
-      'verbox-offer',
-    );
-  }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setOpen(false);
+      if (root.current?.contains(document.activeElement)) trigger.current?.focus();
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [expanded]);
 
-  // Nothing to offer: the version, which becomes the check when you reach for
-  // it. "latest" stays visible after a check, because silence reads as
-  // "hasn't looked" rather than "you're current".
-  const checked = info?.latest && !info.updateAvailable;
-  return wrap(
-    <button
-      className="chip vb-ver"
-      onClick={() => void u.check(true)}
-      title={info?.checkedAt ? `Last checked ${fmtRel(info.checkedAt)}. Click to check again` : 'Check for updates'}
-    >
-      {hover ? 'Check for updates' : <>v{version}{checked && <span className="vb-latest"> · latest</span>}</>}
-    </button>,
-    'verbox-idle',
+  if (!version) return null;
+  const pct = progress?.fraction != null ? Math.round(progress.fraction * 100) : undefined;
+  const buttonTitle = latest ? `${label} v${latest}` : label;
+  return (
+    <div className="verbox" ref={root}>
+      {canOpen ? (
+        <button ref={trigger} type="button" className={`chip vb-trigger${failed ? ' chip-bad' : ''}`}
+          aria-label={buttonTitle} aria-expanded={expanded} aria-controls={panelId} title={buttonTitle}
+          onClick={() => setOpen((v) => !v)}>
+          <span className="vb-update-icon" aria-hidden="true">{busy ? <Spinner /> : failed ? '!' : '↑'}</span>
+          {latest && <b>v{latest}</b>}<span className={latest ? "vb-trigger-label" : undefined}>{label}</span>
+          <span aria-hidden="true" className="vb-chevron">⌄</span>
+        </button>
+      ) : stage === 'installed' ? (
+        <button className="chip chip-done" onClick={u.dismissResult} title="Dismiss">✓ Updated to v{version}</button>
+      ) : stage === 'checking' ? (
+        <span className="chip vb-busy" role="status"><Spinner /> Checking…</span>
+      ) : (
+        <button className="chip vb-ver" onClick={() => void u.check(true)} aria-label="Check for updates"
+          title={info?.checkedAt ? `v${version} · Last checked ${fmtRel(info.checkedAt)}` : `v${version}`}>
+          <span className="vb-current">v{version}</span><span className="vb-check">Check for updates</span>
+        </button>
+      )}
+      {canOpen && (
+        <section id={panelId} className="vb-panel no-drag" aria-labelledby={titleId} hidden={!expanded}>
+          <header className="vb-panel-head">
+            <div><div className="vb-kicker">Hypergate updates</div><h2 id={titleId}>{label}{latest ? ` · v${latest}` : ''}</h2></div>
+            <button type="button" className="btn sm btn-ghost vb-close" aria-label="Close update dropdown"
+              onClick={() => { setOpen(false); trigger.current?.focus(); }}>×</button>
+          </header>
+          {busy && <div className="vb-busy vb-job" role="status">
+            <ProgressBar fraction={stage === 'downloading' ? progress?.fraction : undefined} />
+            <span>{stage === 'installing' ? 'Restarting' : pct != null ? `${pct}%` : fmtBytes(progress?.received ?? 0)}</span>
+          </div>}
+          {failed && <p className="vb-error" role="alert">{u.error ?? 'The update failed.'}</p>}
+          {latest && <>
+            <div className="vb-notes" role="region" aria-label="What’s new" tabIndex={0}>
+              <h3>What’s new</h3>
+              {info?.releaseNotes ? <ReleaseNotes text={info.releaseNotes} /> : <p>Release notes aren’t available here for this version.</p>}
+            </div>
+            {info?.releaseUrl && <a className="vb-release-link" href={info.releaseUrl} target="_blank" rel="noreferrer">View full release on GitHub ↗</a>}
+          </>}
+          {!busy && <footer className="vb-actions">
+            {failed ? <>
+              {info?.canApply && <button className="btn sm btn-primary" onClick={() => void u.install()}>Retry</button>}
+              <button className="btn sm" onClick={() => { setOpen(false); onOpenUpdates(); }}>Details</button>
+            </> : <>
+              {!info?.canApply ? <button className="btn sm btn-accent" onClick={() => { setOpen(false); onOpenUpdates(); }}>How to update</button>
+                : <button className="btn sm btn-primary" onClick={() => void u.install()}>{ready ? 'Install & restart' : 'Download & install'}</button>}
+              {info?.canApply && !ready && <button className="btn sm" disabled={!info.canDownload}
+                title={info.downloadSize ? fmtBytes(info.downloadSize) : undefined} onClick={() => void u.download()}>Download only</button>}
+              <button className="btn sm btn-ghost" onClick={() => void u.skip()}>Skip</button>
+            </>}
+          </footer>}
+        </section>
+      )}
+    </div>
   );
+}
+
+/** Render the release format as text; never turn a remote feed into HTML. */
+function ReleaseNotes({ text }: { text: string }) {
+  return text.trim().split(/\r?\n/).map((line, i) => {
+    const heading = /^#{1,6}\s+(.+)$/.exec(line);
+    if (heading) return <h4 key={i}>{heading[1]}</h4>;
+    const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+    if (bullet) return <p className="vb-note-bullet" key={i}>{bullet[1]}</p>;
+    return line.trim() ? <p key={i}>{line}</p> : null;
+  });
 }
 
 /** A small indeterminate spinner, for the states that are genuinely waiting. */
@@ -3706,18 +3679,8 @@ type BrandMark = {
   img?: string;
 };
 
-const NEKKO_AGENT_HEAD =
-  'M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415L19.921,10.416C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357L4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z';
-
 const AGENT_BRAND: Record<string, BrandMark> = {
-  // The Nekko Agent cat head, verbatim from nekko-agent's apps/desktop/build/icon.svg,
-  // cropped to the glyph. The 0.5 stroke is the weight its website favicon adds so
-  // the outline survives small sizes.
-  'nekko-agent': {
-    box: '2.25 1.6 19.5 14.8',
-    fill: [NEKKO_AGENT_HEAD],
-    stroke: [{ d: NEKKO_AGENT_HEAD, width: 0.5 }],
-  },
+  'nekko-agent': { box: '', img: '/marks/nekko-agent-mark-white.svg' },
   // Antigravity's arch, lifted out of its wordmark lockup.
   antigravity: {
     box: '9 18 93 80',
@@ -3796,6 +3759,12 @@ function AgentMark({ id, name, small = false }: { id?: string; name?: string; sm
   const resolved = id ?? AGENT_ID_BY_NAME[name ?? ''];
   const className = `ag-mark ag-mark-${resolved ?? 'custom'} ${small ? 'small' : ''}`;
   const brand = resolved ? AGENT_BRAND[resolved] : undefined;
+  if (resolved === 'nekko-agent') return (
+    <span className={className} aria-hidden="true">
+      <img className="ag-nekko-dark" src={brand?.img} alt="" />
+      <img className="ag-nekko-light" src="/marks/nekko-agent-mark-plum.svg" alt="" />
+    </span>
+  );
   if (brand?.img) return <span className={className} aria-hidden="true"><img src={brand.img} alt="" /></span>;
   if (brand) {
     return (
@@ -4062,8 +4031,8 @@ function DetectedAgentCard({ detected: d, ins, busy, connecting, onConnect }: {
   const h = d.harness;
   return (
     <ExpandRow open={open} onToggle={() => setOpen((v) => !v)} label={d.name} className="agent-card" animated
-      head={<><AgentMark id={d.target?.id} name={d.name} small /><span className="server-name">{d.name}</span>
-        <AgentConnectionStatus connected={false} /></>}>
+      head={<><AgentMark id={d.target?.id} name={d.name} /><span className="ag-copy"><span className="server-name">{d.name}</span>
+        <AgentConnectionStatus connected={false} /></span></>}>
       <Block label="Connect">
         <div className="row wrap-gap">
           <span className="small muted">{d.found}</span>
@@ -4281,8 +4250,8 @@ function AgentRow({
           <AgentName agent={agent} onChange={onChange} />{reach}
         </>
       ) : (
-        <><AgentMark id={agent.target} name={agent.name} small /><span className="server-name">{agent.name}</span>
-          <AgentConnectionStatus connected /></>
+        <><AgentMark id={agent.target} name={agent.name} /><span className="ag-copy"><span className="server-name">{agent.name}</span>
+          <AgentConnectionStatus connected /></span></>
       )}
       actions={person ? <>{activity}{remove}</> : undefined}
     >

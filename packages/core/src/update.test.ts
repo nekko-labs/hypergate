@@ -6,6 +6,7 @@ import {
   detectInstallChannel,
   isNewerVersion,
   latestFromGithub,
+  releaseNotesFromGithub,
   downloadableUrl,
   latestFromNpm,
   macosInstallerFromGithub,
@@ -286,5 +287,17 @@ describe('resolving what an update would download', () => {
         'x64',
       ),
     ).toEqual([]);
+  });
+});
+
+
+describe('releaseNotesFromGithub', () => {
+  it('uses the body only from the selected release', () => {
+    const release = { tag_name: 'v1.39.0', body: '  ## Changes\n- An update  ' };
+    expect(releaseNotesFromGithub(release, '1.39.0')).toBe('## Changes\n- An update');
+    expect(releaseNotesFromGithub(release, '1.38.2')).toBeUndefined();
+    expect(releaseNotesFromGithub({ ...release, draft: true }, '1.39.0')).toBeUndefined();
+    expect(releaseNotesFromGithub({ ...release, body: [] }, '1.39.0')).toBeUndefined();
+    expect(releaseNotesFromGithub(undefined, '1.39.0')).toBeUndefined();
   });
 });
