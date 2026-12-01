@@ -147,6 +147,7 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .win-btn:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 /* The one button with consequences gets the one colour that says so. */
 .win-btn-close:hover { background: #e0474c; color: #fff; }
+.win-btn-close .close-icon { width: 20px; height: 20px; }
 /* The gate mark: the hero shader's hollow ring, rebuilt for 28px. The conic
    gradient moves colour around an open portal instead of filling its center, and
    the mask's alpha ramps let both edges fall off into light rather than ending on
@@ -218,7 +219,7 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .vb-check, .vb-ver:hover .vb-current, .vb-ver:focus-visible .vb-current { display: none; }
 .vb-ver:hover .vb-check, .vb-ver:focus-visible .vb-check { display: inline; }
 .verbox .vb-trigger {
-  gap: 6px; height: 28px; padding: 0 6px; color: var(--ink);
+  gap: 6px; height: 28px; padding: 0 8px 0 6px; color: var(--ink);
   border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
   background: color-mix(in srgb, var(--accent) 7%, var(--paper-2));
 }
@@ -228,7 +229,11 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 }
 .vb-trigger-label { font-weight: 550; }
 @media (max-width: 740px) { .vb-trigger-label { display: none; } }
-.vb-chevron { color: var(--ink-2); font-size: 14px; line-height: 1; }
+.vb-chevron { display: block; flex: none; color: var(--ink-2); width: 12px; height: 12px; margin-inline-start: 2px; }
+.vb-trigger[aria-expanded="true"] .vb-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .vb-chevron { transition: transform .16s ease-out; }
+}
 .verbox .chip-done { cursor: pointer; font-family: inherit; font-weight: 600; color: var(--success); border-color: color-mix(in srgb, var(--success) 32%, transparent); background: color-mix(in srgb, var(--success) 13%, var(--card-2)); }
 .verbox .chip-bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 32%, transparent); }
 .vb-panel {
@@ -242,7 +247,6 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .vb-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .vb-panel-head h2 { margin: 3px 0 0; font-size: 16px; color: var(--ink); }
 .vb-kicker { color: var(--ink-2); font-size: 11px; font-weight: 650; }
-.vb-panel .vb-close { font-size: 19px; min-width: 28px; padding: 0; }
 .vb-notes {
   min-height: 48px; max-height: 238px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
   padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper-2);
@@ -540,6 +544,12 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 /* `.btn.sm` outranks `.btn-icon`, and its text padding squeezed the glyph to
    a few pixels inside the 30px circle; an icon button has no padding. */
 .btn.sm.btn-icon { width: 30px; height: 30px; padding: 0; }
+.btn.close-button { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; }
+.close-icon { display: block; width: 24px; height: 24px; }
+@media (prefers-reduced-motion: no-preference) {
+  .close-icon { transition: transform .16s ease-out; }
+  :is(.close-button, .win-btn-close):is(:hover, :focus-visible) .close-icon { transform: scale(1.12); }
+}
 .btn-icon svg { display: block; flex: none; }
 .btn-icon:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); border-color: transparent; }
 .btn-icon.btn-warn:hover { color: var(--warning); }
@@ -1020,7 +1030,6 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 @keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(.985) } to { opacity: 1; transform: none } }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .modal-title { display: flex; align-items: center; gap: 10px; font-family: var(--font-d); font-size: 19px; font-weight: 700; letter-spacing: -0.015em; margin: 0; }
-.modal-x { flex: none; }
 .modal-desc { margin: 8px 0 0; }
 .modal-body { margin-top: 12px; }
 .modal-body .panel { box-shadow: none; }

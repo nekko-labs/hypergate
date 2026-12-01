@@ -58,6 +58,7 @@ import { api } from './api';
 import { AdviceNote } from './components/AdviceNote';
 import { NekkoLabsChip } from './components/NekkoLabsChip';
 import { Dialog } from './components/Dialog';
+import { CloseButton, DropdownChevron } from './components/DismissIcons';
 import { EmptyState } from './components/EmptyState';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LogConsole } from './components/LogConsole';
@@ -936,6 +937,7 @@ export function App() {
               </Fragment>
             ))}
             {' · '}<a href="/marks/NOTICE.txt" target="_blank" rel="noreferrer">Agent icon licenses</a>
+            {' · '}<a href="/icons/Gentleface-MIT.txt" target="_blank" rel="noreferrer">Toolbar icon license</a>
           </span>
           <a
             className="foot-gh"
@@ -1140,7 +1142,7 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
           onClick={() => setOpen((v) => !v)}>
           <span className="vb-update-icon" aria-hidden="true">{busy ? <Spinner /> : failed ? '!' : '↑'}</span>
           {latest && <b>v{latest}</b>}<span className={latest ? "vb-trigger-label" : undefined}>{label}</span>
-          <span aria-hidden="true" className="vb-chevron">⌄</span>
+          <DropdownChevron />
         </button>
       ) : stage === 'installed' ? (
         <button className="chip chip-done" onClick={u.dismissResult} title="Dismiss">✓ Updated to v{version}</button>
@@ -1156,8 +1158,7 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
         <section id={panelId} className="vb-panel no-drag" aria-labelledby={titleId} hidden={!expanded}>
           <header className="vb-panel-head">
             <div><div className="vb-kicker">Hypergate updates</div><h2 id={titleId}>{label}{latest ? ` · v${latest}` : ''}</h2></div>
-            <button type="button" className="btn sm btn-ghost vb-close" aria-label="Close update dropdown"
-              onClick={() => { setOpen(false); trigger.current?.focus(); }}>×</button>
+            <CloseButton label="Close update dropdown" onClick={() => { setOpen(false); trigger.current?.focus(); }} />
           </header>
           {busy && <div className="vb-busy vb-job" role="status">
             <ProgressBar fraction={stage === 'downloading' ? progress?.fraction : undefined} />
@@ -3385,7 +3386,7 @@ function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | 
     <section className="panel panel-scroll" style={{ marginTop: 14, padding: 18 }} ref={reveal}>
       <div className="row between">
         <b>{entry ? `Add ${entry.name}` : 'Add a custom server'}</b>
-        <button className="btn sm btn-ghost" onClick={onClose}>✕</button>
+        <CloseButton label="Close server setup" onClick={onClose} />
       </div>
       {entry && <p className="small muted" style={{ margin: '6px 0 0' }}>{entry.description}</p>}
 
@@ -3821,7 +3822,7 @@ function AgentPicker({
             Each connected agent gets its own token — scoped to every server to start with, and revocable on its own.
           </div>
         </div>
-        {onClose && <button className="btn sm btn-ghost" onClick={onClose}>✕</button>}
+        {onClose && <CloseButton label="Close agent picker" onClick={onClose} />}
       </div>
       {guide ? (
         <section className="connect-panel" aria-label={`${guide.name} setup guide`}>
@@ -4907,7 +4908,7 @@ function AgentEditor({
     <section className="panel panel-scroll" style={{ marginTop: 14, padding: 18 }} ref={reveal}>
       <div className="row between">
         <b>{agent ? `Edit ${agent.name}` : 'Add a custom agent'}</b>
-        <button className="btn sm btn-ghost" onClick={onClose}>✕</button>
+        <CloseButton label="Close agent editor" onClick={onClose} />
       </div>
       <p className="small muted" style={{ margin: '6px 0 0' }}>
         For a client that isn't in the catalog. You name it, and you can rename it later from its row.

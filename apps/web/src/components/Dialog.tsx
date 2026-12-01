@@ -1,3 +1,4 @@
+import { CloseButton } from './DismissIcons';
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -101,7 +102,7 @@ export function Dialog({ title, onClose, children, width = 560, description }: D
       >
         <div className="modal-head">
           <h2 id={titleId} className="modal-title">{title}</h2>
-          <button className="btn sm btn-ghost modal-x" aria-label="Close dialog" onClick={onClose}>✕</button>
+          <CloseButton label="Close dialog" onClick={onClose} />
         </div>
         {description && <p id={descId} className="small muted modal-desc">{description}</p>}
         <div className="modal-body">{children}</div>

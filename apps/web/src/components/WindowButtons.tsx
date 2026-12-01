@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { shell, tellShell } from '../lib/shell';
+import { CloseIcon } from './DismissIcons';
 
 /**
  * Minimise, maximise and close, drawn by the page.
@@ -13,9 +14,8 @@ import { shell, tellShell } from '../lib/shell';
  * over a transparent title bar) or in a browser tab, so the same bundle serves
  * all three frames.
  *
- * The glyphs are the Windows convention — a bar, a square, an X, hairline
- * weight — because that is what a window's buttons are expected to look like
- * wherever we are drawing them ourselves.
+ * The bar and square follow the Windows convention; the close glyph is shared
+ * with the manager's dialogs and panels.
  */
 export function WindowButtons() {
   const [maximized, setMaximized] = useState(false);
@@ -66,9 +66,7 @@ export function WindowButtons() {
         aria-label="Close"
         title="Close"
       >
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M0 0l10 10M10 0L0 10" stroke="currentColor" strokeWidth="1" />
-        </svg>
+        <CloseIcon />
       </button>
     </div>
   );
