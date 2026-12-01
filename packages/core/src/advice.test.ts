@@ -162,6 +162,32 @@ describe('namespace verification vs first-party', () => {
     expect(wrapper.message).toContain('com.mcparmory');
   });
 
+  it('does not call a publisher that names itself Official for the service it wraps', () => {
+    // The report: searching "n8n" showed com.myclawn's server as n8n's official one.
+    const hit = searchHit({
+      name: 'MyClawn n8n Workflows',
+      description: 'Prepares an n8n workflow request from a plain-words description and returns the link.',
+      official: true,
+      publisher: 'com.myclawn',
+    });
+    const advice = adviceForServer(hit, 'n8n');
+    expect(advice.kind).toBe('verified');
+    expect(advice.message).toContain('com.myclawn');
+  });
+
+  it('still calls the service’s own server Official when searched by an alias', () => {
+    const jira = searchHit({ name: 'Atlassian Jira', description: 'Jira issues', official: true, publisher: 'com.atlassian' });
+    expect(adviceForServer(jira, 'jira').kind).toBe('official');
+    expect(adviceForServer(jira, 'jira mcp server').kind).toBe('official');
+    const linear = searchHit({ name: 'Linear', description: 'Linear issues', official: true, publisher: 'app.linear' });
+    expect(adviceForServer(linear, 'linear').kind).toBe('official');
+  });
+
+  it('does not call a verified publisher Official for a known service it is not', () => {
+    const advice = adviceForServer(searchHit({ name: 'Acme Figma tools', description: 'Figma files', official: true, publisher: 'com.acme' }));
+    expect(advice.kind).toBe('verified');
+  });
+
   it('does not read a github.com homepage or an io.github id as being about GitHub', () => {
     const advice = adviceForServer(searchHit({
       id: 'io-github-awkoy-notion-mcp-server',

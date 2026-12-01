@@ -186,10 +186,60 @@ export const officialAlternative = (text: string): AlternativeRule | undefined =
  * the reverse-DNS TLD) with what the entry says it is.
  */
 export function namespaceMatchesEntry(namespace: string, name: string, description = ''): boolean {
-  const org = namespace.split('.')[1]?.replace(/[^a-z0-9]/gi, '').toLowerCase();
-  if (!org || org.length < 3) return false;
-  return searchable(name, description).replace(/[^a-z0-9]/gi, '').toLowerCase().includes(org);
+  const org = namespaceOrg(namespace);
+  if (!org) return false;
+  return squash(searchable(name, description)).includes(org);
 }
+
+/** Lowercase letters and digits only, so `Fly.io`, `fly-io` and `flyio` compare equal. */
+const squash = (text: string): string => text.replace(/[^a-z0-9]/gi, '').toLowerCase();
+
+/** The organisation label of a reverse-DNS namespace (`com.myclawn` → `myclawn`). */
+const namespaceOrg = (namespace: string): string | undefined => {
+  const org = squash(namespace.split('.')[1] ?? '');
+  return org.length >= 3 ? org : undefined;
+};
+
+/**
+ * Does the namespace belong to *the service this entry is for*, and not just to
+ * whoever wrote it?
+ *
+ * `namespaceMatchesEntry` alone is fooled by a publisher that names itself in its
+ * own server: `com.myclawn` publishing "MyClawn n8n Workflows" mentions MyClawn,
+ * so it passed, and a search for n8n showed a third party's server as n8n's
+ * official one. That is the impersonation the badge exists to catch, so on top of
+ * "the publisher is named" this also requires that no *other* service is:
+ *
+ * - **The service the person searched for.** Searching "n8n" asks "which of these
+ *   is n8n's?". A result about n8n from a publisher that isn't n8n is a wrapper,
+ *   however verified its domain. Aliases come from `OFFICIAL_ALTERNATIVES`, so
+ *   `com.atlassian` still owns a search for "jira".
+ * - **A service we know has its own server**, named in the entry, that the
+ *   publisher isn't (`com.acme`'s "Acme Figma tools" is not Figma's).
+ */
+export function namespaceOwnsService(namespace: string, name: string, description = '', query = ''): boolean {
+  const org = namespaceOrg(namespace);
+  if (!org || !namespaceMatchesEntry(namespace, name, description)) return false;
+  const text = searchable(name, description);
+  const ownedBy = (rule: AlternativeRule): boolean => rule.match.test(org) || squash(rule.prefer.name).includes(org);
+
+  // A named service the publisher does not own.
+  if (OFFICIAL_ALTERNATIVES.some((rule) => rule.match.test(text) && !ownedBy(rule))) return false;
+
+  for (const term of query.toLowerCase().split(/\s+/).map(squash)) {
+    // Short or generic words ("mcp", "server") say nothing about whose it is.
+    if (term.length < 3 || GENERIC_QUERY_WORDS.has(term)) continue;
+    if (term.includes(org) || org.includes(term)) continue;
+    const rule = OFFICIAL_ALTERNATIVES.find((r) => r.match.test(term));
+    if (rule && ownedBy(rule)) continue;
+    // The entry is about the searched service, and the publisher isn't it.
+    if (squash(text).includes(term)) return false;
+  }
+  return true;
+}
+
+/** Search words that describe the kind of thing wanted, not whose it is. */
+const GENERIC_QUERY_WORDS = new Set(['mcp', 'server', 'servers', 'cli', 'tool', 'tools', 'api', 'official', 'remote', 'local']);
 
 /**
  * The replacement out of a maintainer's deprecation notice. npm's convention is
@@ -210,8 +260,13 @@ const oneLine = (text: string, max = 220): string => {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 
-/** The verdict for one MCP catalog row (curated or a live registry hit). */
-export function adviceForServer(entry: RegistryEntry): Advice {
+/**
+ * The verdict for one MCP catalog row (curated or a live registry hit).
+ * `query` is what the person searched for, when the row came from a search: it
+ * is the service they are asking about, and only that service's own server may
+ * be called Official in answer to it.
+ */
+export function adviceForServer(entry: RegistryEntry, query = ''): Advice {
   const vendor = entry.publisher;
   const haystack = searchable(entry.name, entry.description);
 
@@ -249,7 +304,7 @@ export function adviceForServer(entry: RegistryEntry): Advice {
 
   if (entry.official === true) {
     // The namespace check proves a domain, so say which claim it actually backs.
-    if (vendor && namespaceMatchesEntry(vendor, entry.name, entry.description)) {
+    if (vendor && namespaceOwnsService(vendor, entry.name, entry.description, query)) {
       return {
         kind: 'official',
         message: `Official. Published under the domain-verified namespace ${vendor}, which only that domain's owner can publish to.`,

@@ -1,0 +1,1 @@
+- Search results only say Official when the server comes from the service you searched for. A domain-verified third party that names itself in its server (for example, a company's "n8n Workflows" server in a search for n8n) now shows as a verified publisher, with a note that it isn't the service's own server.
