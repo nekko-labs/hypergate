@@ -58,6 +58,12 @@ import {
   isCredentialAllowed,
   isValidEnvVar,
   setCredentialAllowed,
+  collisionMessage,
+  envCollisions,
+  inProfile,
+  matchProfile,
+  normaliseProfileName,
+  setProfileRule,
   type GatewayBuiltinTool,
   createSecretGuard,
   computeInsights,
@@ -92,6 +98,7 @@ import { CredentialRequestStore } from './requests.ts';
 import { ServerInstallRequestStore } from './server-requests.ts';
 import { CliInstallRequestStore } from './cli-requests.ts';
 import { CliJobRunner } from './cli-jobs.ts';
+import { GithubLogin } from './github-login.ts';
 import { createAmbientService } from './ambient-service.ts';
 import { hostname, userInfo } from 'node:os';
 import * as shell from './shell.ts';
@@ -122,6 +129,10 @@ import type {
   UsageEvent,
   LockdownStatus,
   SetCredentialProgramsRequest,
+  ActiveProfile,
+  ProfilesInfo,
+  SetCredentialProfileRequest,
+  SetProfileRuleRequest,
   SetLockdownRequest,
   SetLockdownResponse,
 } from '@hypergate/shared';
@@ -160,6 +171,7 @@ import type {
   RevealCredentialResponse,
   ResolveCredentialsRequest,
   RollCredentialRequest,
+  StartGithubLoginRequest,
   SetAgentCredentialRequest,
   ShutdownResponse,
   UpdateInfo,
@@ -1168,6 +1180,7 @@ const credentialBuiltins = (
             kind: r.kind,
             service: r.service,
             envVar: r.envVar,
+            profile: r.profile,
             allowed,
             rotatedAt: r.rotatedAt,
             // No hint on an unpermitted row: a masked value is still four
@@ -1284,6 +1297,62 @@ const credentialBuiltins = (
 const cliJobs = new CliJobRunner(() => {
   cliMemo = undefined;
   connectMemo = undefined;
+});
+
+/**
+ * Restart every running server that references a credential, so a new value
+ * takes effect now instead of the old one failing at some later moment.
+ */
+const restartCredentialUsers = async (credentialId: string): Promise<string[]> => {
+  const restarted: string[] = [];
+  for (const cfg of servers) {
+    if (!Object.values(cfg.credentialRefs ?? {}).includes(credentialId)) continue;
+    if (supervisor.status(cfg.id)?.state === 'ready') {
+      await supervisor.restart(cfg);
+      restarted.push(cfg.id);
+    }
+  }
+  return restarted;
+};
+
+/** Where the person's own gh keeps its config (the same lookup the ambient sweep uses). */
+const realGhConfigDir = (): string =>
+  process.env.GH_CONFIG_DIR ||
+  (process.env.XDG_CONFIG_HOME
+    ? join(process.env.XDG_CONFIG_HOME, 'gh')
+    : WIN
+      ? join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'GitHub CLI')
+      : join(homedir(), '.config', 'gh'));
+
+/**
+ * Sign in with GitHub (github-login.ts). The target is chosen when the
+ * sign-in starts, so the route can show it and gate it under lockdown before
+ * any browser opens; `store` only applies that choice.
+ */
+let githubLoginTarget: { into?: string } = {};
+const githubLogin = new GithubLogin({
+  gh: () => {
+    const file = resolveOnPath('gh');
+    return file ? { file, args: [] } : undefined;
+  },
+  tmpRoot: join(DATA_DIR, 'tmp'),
+  realConfigDir: realGhConfigDir(),
+  store: async (token, login) => {
+    const into = githubLoginTarget.into ? vault.get(githubLoginTarget.into) : undefined;
+    if (into) {
+      const meta = vault.roll(into.id, token);
+      if (!meta) throw new Error(`the credential ${into.id} was deleted during sign-in`);
+      return { credentialId: meta.id, replaced: true, restarted: await restartCredentialUsers(meta.id) };
+    }
+    const meta = vault.create({
+      name: 'GitHub login',
+      value: token,
+      service: 'github',
+      kind: 'token',
+      note: `Signed in${login ? ` as ${login}` : ''} with GitHub CLI's OAuth app; reaches every org the account can see.`,
+    });
+    return { credentialId: meta.id, replaced: false, restarted: [] };
+  },
 });
 
 /** Pending agent install requests: same memory-not-file reasoning as requests.ts. */
@@ -3100,12 +3169,30 @@ if (STDIO_MODE) {
           credScope = scope.agent.credentials;
           caller = scope.agent.name;
         }
-        const allowedIds = vault.ids().filter((id) => credScope === '*' || isCredentialAllowed(credScope, id));
+        const permittedIds = vault.ids().filter((id) => credScope === '*' || isCredentialAllowed(credScope, id));
+        const explicit = Array.isArray(body.ids) && body.ids.length > 0;
+        // An explicit `--with` wins over any profile; otherwise the profile
+        // (named, or from the folder's rule) drops other accounts' keys.
+        let active: ActiveProfile | undefined;
+        if (typeof body.profile === 'string' && body.profile) {
+          const name = normaliseProfileName(body.profile);
+          if (!name) return json(res, 400, { error: 'profile must be a short lowercase name like nekko-labs' });
+          active = { profile: name, via: '--profile' };
+        } else {
+          active = matchProfile(loadSettings().profileRules ?? [], {
+            cwd: typeof body.cwd === 'string' ? body.cwd : undefined,
+            remote: typeof body.remote === 'string' ? body.remote : undefined,
+            home: homedir(),
+          });
+        }
+        const allowedIds = explicit
+          ? permittedIds
+          : permittedIds.filter((id) => inProfile(vault.get(id)?.profile, active?.profile));
         let wanted = allowedIds;
-        if (Array.isArray(body.ids) && body.ids.length) {
-          const denied = body.ids.find((id) => !allowedIds.includes(id));
+        if (explicit) {
+          const denied = body.ids!.find((id) => !allowedIds.includes(id));
           if (denied !== undefined) return json(res, 403, { error: `not permitted: ${denied}` });
-          wanted = body.ids;
+          wanted = body.ids!;
         }
         if (lockdownOn()) {
           // Grants decided *which* keys this caller may have; lockdown decides
@@ -3145,6 +3232,16 @@ if (STDIO_MODE) {
             if (!gate.ok) return json(res, gate.status, gate.body);
           }
         }
+        // Two keys for one variable used to mean the later one silently won,
+        // which is how the wrong GitHub account ends up behind a 401.
+        const collisions = envCollisions(
+          wanted.flatMap((id) => {
+            const row = vault.get(id);
+            return row ? [{ id, vars: Object.keys(credentialEnv(row, 'x')) }] : [];
+          }),
+        );
+        if (collisions.length)
+          return json(res, 409, { error: collisionMessage(collisions, active), code: 'ambiguous_env', collisions });
         const { env, used } = vault.envFor(wanted);
         if (used.length) {
           supervisor.record({
@@ -3159,7 +3256,7 @@ if (STDIO_MODE) {
             bytesOut: 0,
           });
         }
-        return json(res, 200, { env, used });
+        return json(res, 200, { env, used, ...(active ? { profile: active } : {}) });
       } catch {
         return json(res, 400, { error: 'invalid_json' });
       }
@@ -3222,6 +3319,97 @@ if (STDIO_MODE) {
       }
     }
 
+    // Profiles: which account's credentials a folder gets. Labels and rules
+    // only choose among keys a caller is already granted, so neither widens
+    // access and neither needs a person under lockdown.
+    if (pathname === '/api/profiles' && req.method === 'GET') {
+      const rules = loadSettings().profileRules ?? [];
+      const cwd = url.searchParams.get('cwd') ?? undefined;
+      const remote = url.searchParams.get('remote') ?? undefined;
+      const names = new Set([...vault.list().flatMap((r) => (r.profile ? [r.profile] : [])), ...rules.map((r) => r.profile)]);
+      const info: ProfilesInfo = {
+        rules,
+        profiles: [...names].sort(),
+        active: cwd || remote ? matchProfile(rules, { cwd, remote, home: homedir() }) : undefined,
+      };
+      return json(res, 200, info);
+    }
+    if (pathname === '/api/profiles/rules' && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}') as SetProfileRuleRequest;
+        const pattern = typeof body.pattern === 'string' ? body.pattern.trim() : '';
+        if (!pattern || pattern.length > 512) return json(res, 400, { error: 'pattern must be a path or a git remote like github.com/acme' });
+        const profile = body.profile === null ? null : normaliseProfileName(String(body.profile ?? ''));
+        if (profile === undefined) return json(res, 400, { error: 'profile must be a short lowercase name like nekko-labs' });
+        const cur = loadSettings();
+        cur.profileRules = setProfileRule(cur.profileRules ?? [], pattern, profile);
+        saveSettings(cur);
+        return json(res, 200, { rules: cur.profileRules });
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+    }
+    const credProfileM = /^\/api\/credentials\/([^/]+)\/profile$/.exec(pathname);
+    if (credProfileM && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      try {
+        const body = JSON.parse((await readBody(req)) || '{}') as SetCredentialProfileRequest;
+        const profile = body.profile === null ? undefined : normaliseProfileName(String(body.profile ?? ''));
+        if (body.profile !== null && profile === undefined)
+          return json(res, 400, { error: 'profile must be a short lowercase name like nekko-labs, or null' });
+        const meta = vault.setProfile(decodeURIComponent(credProfileM[1]), profile);
+        if (!meta) return json(res, 404, { error: 'not_found' });
+        return json(res, 200, credentialInfo(meta));
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+    }
+
+    // Sign in with GitHub through the person's own gh (github-login.ts).
+    // Master only, like every vault mutation; the status never carries the
+    // token, only the one-time code GitHub shows and where it was stored.
+    if (pathname === '/api/github/login') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      if (req.method === 'GET') return json(res, 200, githubLogin.snapshot());
+      if (req.method === 'DELETE') return json(res, 200, githubLogin.cancel());
+      if (req.method === 'POST') {
+        let body: StartGithubLoginRequest;
+        try {
+          body = JSON.parse((await readBody(req)) || '{}') as StartGithubLoginRequest;
+        } catch {
+          return json(res, 400, { error: 'invalid_json' });
+        }
+        if (githubLogin.busy()) return json(res, 409, { error: 'a GitHub sign-in is already in progress', status: githubLogin.snapshot() });
+        let into: string | undefined;
+        if (body.into) {
+          const named = vault.get(String(body.into));
+          if (!named) return json(res, 404, { error: `no credential named ${String(body.into)}` });
+          into = named.id;
+        } else if (!body.asNew) {
+          into = vault.forService('github')?.id;
+        }
+        if (lockdownOn()) {
+          const target = into ? vault.get(into) : undefined;
+          const gate = await requirePresence(
+            target
+              ? `sign in to GitHub and replace the value of the credential "${shell.consentSafeName(target.name)}"`
+              : 'sign in to GitHub and add the token to the vault',
+            'github_login',
+            'manager UI',
+          );
+          if (!gate.ok) return json(res, gate.status, gate.body);
+        }
+        githubLoginTarget = { into };
+        try {
+          return json(res, 200, githubLogin.start());
+        } catch (e) {
+          return json(res, 409, { error: e instanceof Error ? e.message : 'could not start the sign-in' });
+        }
+      }
+      return json(res, 405, { error: 'method not allowed' });
+    }
+
     const credRollM = /^\/api\/credentials\/([^/]+)\/roll$/.exec(pathname);
     if (credRollM && req.method === 'POST') {
       if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
@@ -3241,16 +3429,8 @@ if (STDIO_MODE) {
         const meta = vault.roll(rollId, body.value);
         if (!meta) return json(res, 404, { error: 'not_found' });
         // A roll should be complete in one step: every running server that
-        // references this credential restarts onto the new value now, instead
-        // of failing with the revoked one at some later, surprising moment.
-        const restarted: string[] = [];
-        for (const cfg of servers) {
-          if (!Object.values(cfg.credentialRefs ?? {}).includes(meta.id)) continue;
-          if (supervisor.status(cfg.id)?.state === 'ready') {
-            await supervisor.restart(cfg);
-            restarted.push(cfg.id);
-          }
-        }
+        // references this credential restarts onto the new value now.
+        const restarted = await restartCredentialUsers(meta.id);
         return json(res, 200, { ...credentialInfo(meta), restarted });
       } catch (e) {
         return json(res, 400, { error: e instanceof Error ? e.message : 'invalid_json' });

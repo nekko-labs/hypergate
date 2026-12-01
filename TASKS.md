@@ -1007,3 +1007,20 @@ Philip, the morning after v1.12.0: *"when clicking on about hypergate, it crashe
 ## v1.38.0: identify Nekko Labs servers (#137)
 
 - [x] Show the publisher chip on the two curated entries and on matching registry namespaces; wrap badges on narrow rows. Verify look-alike namespaces are not tagged.
+
+## Credential update and profiles
+
+Asked for after a landing session hit GitHub 401s: a fine-grained token and an imported one were both `GH_TOKEN`, and updating a key's value was not discoverable.
+
+- [x] **`cred update <id>` and a hidden prompt**: `cred set`/`cred update` ask for the value with echo off at a terminal (termios on Unix, console mode on Windows) and confirm with the masked hint; piped input is unchanged; no `--value` flag, argv is world-readable. `cred ls`/`cred guide` point at `cred update`; the UI says **Replace value**. · [spec](SPEC.md#310-credential-vault-shipped) · Added: 2026-11-29 · Done: 2026-11-29
+- [x] **Profiles**: a `profile` label on credentials, folder rules in `DaemonSettings.profileRules` (path prefix or git remote prefix), `packages/core/src/profiles.ts` for matching and collision detection, `/api/profiles`, `/api/profiles/rules`, `/api/credentials/:id/profile`, `run --profile`, `hypergate profile ls|rule`, a Profile field and chip in the manager. Resolve refuses an env var two credentials would set (409 `ambiguous_env`). · [spec](SPEC.md#310-credential-vault-shipped) · Added: 2026-11-29 · Done: 2026-11-29
+- [ ] **Show a token's real owner**: read the account behind a GitHub token (`GET /user`) so a row can say which account it is without a hand-typed label. Not built: it is a network call per service.
+- [ ] **Profile rules in the manager**: rules are CLI-only for now (`hypergate profile rule`).
+
+## Sign in with GitHub
+
+Philip wanted Hypergate to use his personal GitHub login instead of making a fine-grained token for each org he already has access to. He chose to ship a gh wrapper first, then add a native device flow, and asked that neither break any policy.
+
+- [x] **gh wrapper**: `apps/daemon/src/github-login.ts` drives the installed `gh` against a throwaway `GH_CONFIG_DIR` (`--insecure-storage --expiring=false`), reads the token with `gh auth token`, and stores it by replacing the GitHub credential's value (default), using `--into <id>`, or as a new credential (`--new`). The folder is deleted on every outcome. Endpoints: `GET/POST/DELETE /api/github/login` (master token, lockdown presence gate). CLI: `hypergate cred github-login [--into <id>\|--new\|--cancel]`. UI: the **Sign in with GitHub** panel in Credentials. Policy: documented gh flags only, and gh's OAuth client id is never copied into Hypergate. · [spec](SPEC.md#310-credential-vault-shipped) · Added: 2026-12-01 · Done: 2026-12-01
+- [ ] **Native device flow under Hypergate's own OAuth app**: register a "Hypergate" OAuth App under nekko-labs with Device Flow enabled (client id only, no secret shipped), then implement `POST https://github.com/login/device/code` + polling at the returned `interval` (respect `slow_down`, 15-minute expiry) in the daemon. The consent screen would then say Hypergate, and gh would no longer be needed. Tradeoffs to surface: every org with OAuth app restrictions must approve Hypergate once, GitHub keeps at most 10 tokens per user/app/scope, and this is the daemon's first outbound call made on its own (SPEC's local-first line needs the exception). Blocked on Philip registering the app.
+- [ ] **Live sign-in check**: complete one real sign-in (needs Philip at github.com) and confirm the stored token lists orgs with `hypergate run -- gh api user/orgs`.

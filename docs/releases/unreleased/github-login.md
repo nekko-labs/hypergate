@@ -1,0 +1,3 @@
+### Features
+
+- **Sign in with GitHub.** One login for your own GitHub account gives Hypergate a token that reaches every org and repo you can already see, so you no longer need a fine-grained token for each org. Use **Sign in with GitHub** in Credentials, or `hypergate cred github-login`. Hypergate runs your installed `gh` in a throwaway folder and keeps the token in the vault only, never in gh's keyring or config. The token replaces your stored GitHub credential, so agent grants carry over. GitHub lists the sign-in under the GitHub CLI app. An org that restricts OAuth apps has to allow GitHub CLI.

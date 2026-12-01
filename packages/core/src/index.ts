@@ -23,3 +23,4 @@ export * from './account.js';
 export * from './update.js';
 export * from './lockdown.js';
 export * from './ambient.js';
+export * from './profiles.js';

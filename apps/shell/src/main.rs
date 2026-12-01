@@ -270,9 +270,21 @@ enum Command {
         /// Inject only this credential id. Repeatable; default is every allowed one.
         #[arg(long = "with")]
         with: Vec<String>,
+        /// Use this profile's credentials instead of the folder's (see `hypergate profile`).
+        #[arg(long)]
+        profile: Option<String>,
         /// The command to run, after `--`.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
+    },
+    /// Profiles: which account's credentials a folder gets.
+    ///
+    /// Label credentials with `cred profile <id> <name>`, then add a rule
+    /// mapping a folder or a git remote to that name. `hypergate run` picks the
+    /// profile from where it runs; unlabelled credentials apply everywhere.
+    Profile {
+        #[command(subcommand)]
+        action: ProfileAction,
     },
     /// Ask the OS to confirm it is you, for the vault's reveal door.
     ///
@@ -412,15 +424,44 @@ enum AutostartAction {
 enum CredAction {
     /// List stored credentials: metadata and masked hints, never values.
     Ls,
-    /// Store a value, read from stdin (never argv, which is world-readable).
+    /// Add a credential, or replace one's value (asked for with hidden input).
     ///
-    /// KEY is a guide service (`fly`, `github`, …) to create from its guide, an
-    /// existing credential id to roll in place, or a name for a new credential.
+    /// At a terminal it asks for the value with no echo; a piped value
+    /// (`pbpaste | hypergate cred set fly`) works too. Never on the command
+    /// line, which every process on the machine can read.
+    ///
+    /// KEY is an existing credential id to replace in place (see `cred update`),
+    /// a guide service (`fly`, `github`, …) to create from its guide, or a name
+    /// for a new credential.
     Set {
         key: String,
         /// Env var for a new custom credential (e.g. STRIPE_API_KEY).
         #[arg(long)]
         env: Option<String>,
+        /// Label it with the account it belongs to (`nekko-labs`, `personal`).
+        #[arg(long)]
+        profile: Option<String>,
+    },
+    /// Replace an existing credential's value (same id, grants and references).
+    ///
+    /// Asks for the new value with hidden input, or reads it piped in. Servers
+    /// using it restart onto the new value. Refuses an id that does not exist,
+    /// so a typo never creates a second credential.
+    #[command(visible_alias = "roll")]
+    Update { id: String },
+    /// Label a credential with the account (profile) it belongs to.
+    ///
+    /// `hypergate run` then picks it in folders whose profile rule names that
+    /// account, and leaves it out elsewhere. Unlabelled credentials apply in
+    /// every folder.
+    /// With no profile and no flag, prints the current label.
+    Profile {
+        id: String,
+        /// Profile name, e.g. `nekko-labs`.
+        profile: Option<String>,
+        /// Clear the label: the credential is shared by every profile again.
+        #[arg(long, conflicts_with = "profile")]
+        none: bool,
     },
     /// Delete a credential everywhere: value, agent grants, server references.
     Rm { id: String },
@@ -448,6 +489,24 @@ enum CredAction {
         #[arg(long, conflicts_with_all = ["programs", "default"])]
         none: bool,
     },
+    /// Sign in with your GitHub account: one token for every org you can already see.
+    ///
+    /// Runs your installed `gh` against a throwaway config folder, shows the
+    /// one-time code, opens github.com/login/device, and keeps the token in the
+    /// vault only (never gh's keyring or config). GitHub lists it under the
+    /// GitHub CLI OAuth app. Replaces the stored GitHub credential's value when
+    /// there is one, so agent grants and server references carry over.
+    GithubLogin {
+        /// Replace this credential's value instead of the stored GitHub one.
+        #[arg(long, conflicts_with = "new")]
+        into: Option<String>,
+        /// Store a new credential even when a GitHub one exists.
+        #[arg(long)]
+        new: bool,
+        /// Stop a sign-in that is waiting for its code.
+        #[arg(long, conflicts_with_all = ["into", "new"])]
+        cancel: bool,
+    },
     /// Find logins tools keep outside the vault (rc files, CLI configs, keyrings).
     ///
     /// Lists what it finds, masked. `--import <id>` moves one into the vault
@@ -458,6 +517,26 @@ enum CredAction {
         import: Option<String>,
         #[arg(long)]
         all: bool,
+    },
+}
+
+#[derive(Clone, Subcommand)]
+enum ProfileAction {
+    /// Profiles, their credentials, the rules, and which one applies here.
+    Ls,
+    /// Map a folder or git remote to a profile, or remove that mapping.
+    ///
+    /// PATTERN is a path (`.`, `~/code/acme`), matching that folder and below,
+    /// or a git remote prefix (`github.com/nekko-labs`), matching every repo
+    /// whose `origin` is under it. A path rule beats a remote rule.
+    Rule {
+        pattern: String,
+        /// The profile to use there.
+        #[arg(required_unless_present = "rm")]
+        profile: Option<String>,
+        /// Remove the rule for PATTERN.
+        #[arg(long, conflicts_with = "profile")]
+        rm: bool,
     },
 }
 
@@ -614,6 +693,7 @@ fn dispatch_json(command: &Command) -> Result<ExitCode, String> {
         Command::Cli { action } => commands::cli_json(action)?,
         Command::Cred { action } => commands::cred_json(action)?,
         Command::Lockdown { action } => commands::lockdown_json(action)?,
+        Command::Profile { action } => commands::profile_json(action)?,
         Command::Instructions { action } => match action {
             InstructionsAction::Status => api::instructions_status()?,
             InstructionsAction::Install { harness, all } => {
@@ -994,7 +1074,11 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
 
         Command::Cred { action } => match action {
             CredAction::Ls => commands::cred_ls_human(),
-            CredAction::Set { key, env } => commands::cred_set(&key, env.as_deref()),
+            CredAction::Set { key, env, profile } => {
+                commands::cred_set(&key, env.as_deref(), profile.as_deref(), false)
+            }
+            CredAction::Update { id } => commands::cred_set(&id, None, None, true),
+            CredAction::Profile { id, profile, none } => commands::cred_profile_human(&id, profile.as_deref(), none),
             CredAction::Rm { id } => {
                 let v = api::delete_credential(&id)?;
                 let servers = v.get("servers").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
@@ -1020,6 +1104,9 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
                 none,
             } => commands::cred_programs_human(&id, &programs, default, none),
             CredAction::Sweep { import, all } => commands::cred_sweep_human(import.as_deref(), all),
+            CredAction::GithubLogin { into, new, cancel } => {
+                commands::cred_github_login_human(into.as_deref(), new, cancel)
+            }
         },
 
         Command::Lockdown { action } => commands::lockdown_human(&action),
@@ -1033,7 +1120,13 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             }
         },
 
-        Command::Run { agent, with, argv } => commands::run_with_credentials(agent.as_deref(), &with, &argv),
+        Command::Run {
+            agent,
+            with,
+            profile,
+            argv,
+        } => commands::run_with_credentials(agent.as_deref(), &with, profile.as_deref(), &argv),
+        Command::Profile { action } => commands::profile_human(&action),
 
         Command::Usage => commands::usage_human(),
         Command::Doctor => {
