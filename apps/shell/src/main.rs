@@ -489,6 +489,24 @@ enum CredAction {
         #[arg(long, conflicts_with_all = ["programs", "default"])]
         none: bool,
     },
+    /// Sign in with your GitHub account: one token for every org you can already see.
+    ///
+    /// Runs your installed `gh` against a throwaway config folder, shows the
+    /// one-time code, opens github.com/login/device, and keeps the token in the
+    /// vault only (never gh's keyring or config). GitHub lists it under the
+    /// GitHub CLI OAuth app. Replaces the stored GitHub credential's value when
+    /// there is one, so agent grants and server references carry over.
+    GithubLogin {
+        /// Replace this credential's value instead of the stored GitHub one.
+        #[arg(long, conflicts_with = "new")]
+        into: Option<String>,
+        /// Store a new credential even when a GitHub one exists.
+        #[arg(long)]
+        new: bool,
+        /// Stop a sign-in that is waiting for its code.
+        #[arg(long, conflicts_with_all = ["into", "new"])]
+        cancel: bool,
+    },
     /// Find logins tools keep outside the vault (rc files, CLI configs, keyrings).
     ///
     /// Lists what it finds, masked. `--import <id>` moves one into the vault
@@ -1086,6 +1104,9 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
                 none,
             } => commands::cred_programs_human(&id, &programs, default, none),
             CredAction::Sweep { import, all } => commands::cred_sweep_human(import.as_deref(), all),
+            CredAction::GithubLogin { into, new, cancel } => {
+                commands::cred_github_login_human(into.as_deref(), new, cancel)
+            }
         },
 
         Command::Lockdown { action } => commands::lockdown_human(&action),

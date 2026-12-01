@@ -37,7 +37,7 @@ import type {
   InstructionsStatusResponse,
   InstructionsWriteResponse,
 } from '@hypergate/shared';
-import type { LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings } from '@hypergate/shared';
+import type { GithubLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings } from '@hypergate/shared';
 
 // Dev proxies /api → daemon; in a packaged build set VITE_DAEMON_URL.
 const BASE = (import.meta.env.VITE_DAEMON_URL ?? '').replace(/\/$/, '');
@@ -305,4 +305,26 @@ export const api = {
   // Read once: the daemon clears it, so the version that just came up reports
   // the update that produced it exactly one time.
   updateResult: () => j<UpdateResult>('/api/update/result'),
+};
+
+/**
+ * Sign in with GitHub (the daemon drives the person's own gh). Master token
+ * only; the status carries the one-time code, never the token. Errors keep the
+ * daemon's message, since "gh is not installed" is the one people need to read.
+ */
+const ghLogin = async (method: 'GET' | 'POST' | 'DELETE', token: string): Promise<GithubLoginStatus> => {
+  const res = await fetch(`${BASE}/api/github/login`, {
+    method,
+    headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+    body: method === 'POST' ? '{}' : undefined,
+  });
+  const body = (await res.json().catch(() => ({}))) as GithubLoginStatus & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `${res.status}`);
+  return body;
+};
+
+export const githubLoginApi = {
+  status: (token: string) => ghLogin('GET', token),
+  start: (token: string) => ghLogin('POST', token),
+  cancel: (token: string) => ghLogin('DELETE', token),
 };

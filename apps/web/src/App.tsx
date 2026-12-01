@@ -68,6 +68,7 @@ import { TokenDialog } from './components/servers/TokenDialog';
 import { AgentInstructionsBlock, InstructionsChip, InstructionsFirstOffer, harnessFor, useInstructions, type Instructions } from './components/agents/AgentInstructions';
 import { useToast } from './toast';
 import { AmbientPanel } from './components/AmbientPanel';
+import { GithubLoginPanel } from './components/GithubLoginPanel';
 import { AlertSettings } from './components/AlertSettings';
 import { MANAGER_VIEWS, trackManagerFeature, useManagerUsageReports, type ManagerView as View } from './manager-analytics';
 type ServerSection = 'agents' | 'mcp-servers' | 'cli' | 'credentials';
@@ -1841,6 +1842,7 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
         <PendingRequests requests={requests} token={token} onChange={() => { onRequestsChange(); load(); onAgentsChange(); }} />
       )}
       <AmbientPanel token={token} onImported={load} />
+      <GithubLoginPanel token={token} creds={creds ?? []} onStored={load} />
       {adding && <AddCredentialPanel guides={guides} creds={creds ?? []} token={token} onAdded={() => { setAdding(false); load(); }} />}
       <div className="list">
         {!creds ? (
