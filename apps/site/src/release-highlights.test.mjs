@@ -71,6 +71,7 @@ test('rejects malformed editorial data rather than publishing broken credits or 
   for (const [change, message] of [
     [(a) => { a[0].features = []; }, /headliner/],
     [(a) => { a[0].fixes = null; }, /fixes and improvements/],
+    [(a) => { a[0].changes = []; }, /instead of changes/],
     [(a) => { a[0].features[0].detail = ' '; }, /description/],
     [(a) => { a[0].contributors.push('Ermish'); }, /unique contributor/],
     [(a) => { a[0].contributors[0] = 'bad/profile'; }, /contributor logins/],

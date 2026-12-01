@@ -29,6 +29,7 @@ function validate(releases) {
     }
     if (!isText(title) || !uniqueLogins(contributors)) fail('expected a title and unique contributor logins');
     if (!Array.isArray(features) || !features.length) fail('expected at least one headliner');
+    if (Object.hasOwn(release, 'changes')) fail('use fixes or improvements instead of changes');
     const groups = detailGroups.map(([key]) => release[key] === undefined ? [] : release[key]);
     if (!groups.every(Array.isArray)) fail('expected fixes and improvements to be lists');
     const logins = new Set(contributors.map((login) => login.toLowerCase()));

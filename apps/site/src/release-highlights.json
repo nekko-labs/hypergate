@@ -6,6 +6,15 @@
     "contributors": ["ermish"],
     "features": [
       { "title": "Find major changes and who shipped them", "detail": "The release notes now open with a timeline of featured releases, with links to contributors and their pull requests.", "pr": 136, "authors": ["ermish"] }
+    ]
+  },
+  {
+    "tag": "v1.36.0",
+    "date": "2026-11-27",
+    "title": "Logins outside Hypergate, one list",
+    "contributors": ["ermish"],
+    "features": [
+      { "title": "See which logins are still outside Hypergate", "detail": "The Ambient logins panel shows what can be moved into Hypergate and explains how to handle unsupported logins.", "pr": 138, "authors": ["ermish"] }
     ],
     "improvements": [
       { "title": "Manage Hypergate instructions directly in each connected agent’s row", "pr": 134, "authors": ["ermish"] },
@@ -123,9 +132,6 @@
     "contributors": ["ermish"],
     "features": [
       { "title": "Store API keys in your OS keychain", "detail": "Keep keys out of server configuration files, grant access per agent, and see when a key was used.", "pr": 86, "authors": ["ermish"] }
-    ],
-    "fixes": [
-      { "title": "The startup animation stops if Hypergate can’t start", "pr": 86, "authors": ["ermish"] }
     ]
   }
 ]
