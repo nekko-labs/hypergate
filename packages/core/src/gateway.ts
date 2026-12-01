@@ -71,7 +71,7 @@ export const GATEWAY_INSTRUCTIONS = `Hypergate is a local gateway, and it is how
 
 This machine's API keys and access tokens live in Hypergate's credential vault. When a command or API call needs one:
 
-1. Call hypergate__credentials_list to see what exists. Rows with "allowed": true are yours to fetch.
+1. Call hypergate__credentials_list to see what exists. Rows with "allowed": true are yours to fetch. When two rows share an env var, they are different accounts: pick the one whose "profile" matches the repo you are working in ("hypergate run" picks it from the folder for you).
 2. Call hypergate__credential_env with the id to get it as environment variables, then set those on the process that needs it (or run the command through "hypergate run -- <command>", which injects them for you).
 3. If a credential you need is not allowed, call hypergate__credential_request with the id and a short reason. That files a request with the user and returns a URL. Give the user that URL so they can approve it, then retry.
 
@@ -97,7 +97,7 @@ Do not ask the user to paste a secret into this conversation, and do not ask the
  */
 const LOCKDOWN_CREDENTIALS = `This machine's API keys and access tokens live in Hypergate's credential vault, and credential lockdown is on: you never receive a key's value. When a command needs one:
 
-1. Call hypergate__credentials_list to see what exists. Rows with "allowed": true can be used by you.
+1. Call hypergate__credentials_list to see what exists. Rows with "allowed": true can be used by you. When two rows share an env var, they are different accounts: use the one whose "profile" matches the repo you are working in.
 2. Run the command through Hypergate: "hypergate run --agent <your agent> --with <credential id> -- <command>". hypergate__credential_env returns the exact line. Hypergate injects the key into that one program; shells and interpreters (sh, bash, python, node, ...) and commands that print tokens are refused.
 3. If a credential you need is not allowed, call hypergate__credential_request with the id and a short reason, give the user the URL it returns, then retry.
 

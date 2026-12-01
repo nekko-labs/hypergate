@@ -567,6 +567,26 @@ pub fn ambient_import(id: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&text).map_err(|e| format!("unexpected response from {path}: {e}"))
 }
 
+/// Start "Sign in with GitHub" (the daemon drives the person's own gh). Under
+/// lockdown this waits on the OS prompt, hence the long timeout.
+pub fn start_github_login(into: Option<&str>, as_new: bool) -> Result<serde_json::Value, String> {
+    let text = send(
+        "/api/github/login",
+        Some(&serde_json::json!({ "into": into, "asNew": as_new })),
+        PROMPT_TIMEOUT,
+    )?;
+    serde_json::from_str(&text).map_err(|e| format!("unexpected response from /api/github/login: {e}"))
+}
+
+/// Where the sign-in is: waiting on the code, storing, done, failed. Never carries the token.
+pub fn github_login_status() -> Result<serde_json::Value, String> {
+    get("/api/github/login")
+}
+
+pub fn cancel_github_login() -> Result<(), String> {
+    delete("/api/github/login")
+}
+
 pub fn credential_guides() -> Result<serde_json::Value, String> {
     get("/api/credentials/guides")
 }
@@ -576,10 +596,13 @@ pub fn add_credential(
     value: &str,
     service: Option<&str>,
     env_var: Option<&str>,
+    profile: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     let body = send(
         "/api/credentials",
-        Some(&serde_json::json!({ "name": name, "value": value, "service": service, "envVar": env_var })),
+        Some(
+            &serde_json::json!({ "name": name, "value": value, "service": service, "envVar": env_var, "profile": profile }),
+        ),
         // Under lockdown, adding a key waits on an OS prompt.
         PROMPT_TIMEOUT,
     )?;
@@ -594,6 +617,43 @@ pub fn roll_credential(id: &str, value: &str) -> Result<serde_json::Value, Strin
         SLOW_TIMEOUT,
     )?;
     serde_json::from_str(&body).map_err(|e| format!("unexpected response from credential roll: {e}"))
+}
+
+/// Label a credential with a profile; `None` clears the label.
+pub fn set_credential_profile(id: &str, profile: Option<&str>) -> Result<serde_json::Value, String> {
+    let body = send(
+        &format!("/api/credentials/{id}/profile"),
+        Some(&serde_json::json!({ "profile": profile })),
+        TIMEOUT,
+    )?;
+    serde_json::from_str(&body).map_err(|e| format!("unexpected response from credential profile update: {e}"))
+}
+
+/// Profiles, rules, and (given a folder) which profile applies there.
+pub fn profiles(cwd: Option<&str>, remote: Option<&str>) -> Result<serde_json::Value, String> {
+    let path = "/api/profiles";
+    let mut req = agent(TIMEOUT).get(format!("{}{}", paths::base_url(), path));
+    if let Some(c) = cwd {
+        req = req.query("cwd", c);
+    }
+    if let Some(r) = remote {
+        req = req.query("remote", r);
+    }
+    let mut res = req.call().map_err(|e| format!("{e}"))?;
+    let status = res.status().as_u16();
+    let body = res.body_mut().read_to_string().map_err(|e| format!("{e}"))?;
+    let body = check(status, body, path, false)?;
+    serde_json::from_str(&body).map_err(|e| format!("unexpected response from {path}: {e}"))
+}
+
+/// Add or replace the rule for `pattern`; `None` removes it.
+pub fn set_profile_rule(pattern: &str, profile: Option<&str>) -> Result<serde_json::Value, String> {
+    let body = send(
+        "/api/profiles/rules",
+        Some(&serde_json::json!({ "pattern": pattern, "profile": profile })),
+        TIMEOUT,
+    )?;
+    serde_json::from_str(&body).map_err(|e| format!("unexpected response from /api/profiles/rules: {e}"))
 }
 
 pub fn delete_credential(id: &str) -> Result<serde_json::Value, String> {
@@ -615,13 +675,27 @@ pub fn delete_credential(id: &str) -> Result<serde_json::Value, String> {
 /// checks both (the program must be the real one and bound to the credential,
 /// and the arguments must not be a token-printing subcommand). Outside lockdown
 /// the daemon ignores them, so sending them always is harmless.
+/// Where a `hypergate run` happens, so the daemon can pick the folder's profile.
+#[derive(Default)]
+pub struct RunContext<'a> {
+    pub profile: Option<&'a str>,
+    pub cwd: Option<&'a str>,
+    pub remote: Option<&'a str>,
+}
+
 pub fn resolve_body(
     agent_key: Option<&str>,
     ids: &[String],
     program: Option<&str>,
     args: &[String],
+    ctx: &RunContext,
 ) -> serde_json::Value {
     let mut body = serde_json::Map::new();
+    for (k, v) in [("profile", ctx.profile), ("cwd", ctx.cwd), ("remote", ctx.remote)] {
+        if let Some(v) = v {
+            body.insert(k.into(), serde_json::Value::String(v.into()));
+        }
+    }
     if let Some(a) = agent_key {
         body.insert("agent".into(), serde_json::Value::String(a.into()));
     }
@@ -650,10 +724,11 @@ pub fn resolve_credentials(
     ids: &[String],
     program: Option<&str>,
     args: &[String],
+    ctx: &RunContext,
 ) -> Result<serde_json::Value, String> {
     let text = send(
         "/api/credentials/resolve",
-        Some(&resolve_body(agent_key, ids, program, args)),
+        Some(&resolve_body(agent_key, ids, program, args, ctx)),
         // Under lockdown a bare-master resolve waits on an OS prompt.
         PROMPT_TIMEOUT,
     )?;
