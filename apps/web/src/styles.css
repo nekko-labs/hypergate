@@ -758,6 +758,10 @@ pre.logs { max-height: 220px; }
    else it is inverted rather than left glowing like a sticker. */
 .ag-mark-hermes { overflow: hidden; }
 .ag-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-mark-deepseek-harness { background: #edf0ff; }
+.ag-mark-orca { background: #183956; }
+.ag-mark-deepseek-harness img, .ag-mark-orca img { width: 72%; height: 72%; object-fit: contain; }
+.ag-mark-herdr { overflow: hidden; }
 /* Scaled just past the tile to crop the frame the source artwork is drawn in,
    which would otherwise read as a border the other marks don't have. */
 .ag-mark-hermes img { filter: invert(1); transform: scale(1.08); }

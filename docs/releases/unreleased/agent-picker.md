@@ -1,0 +1,1 @@
+- The agent picker now includes DeepSeek Harness, Herdr, and Orca with their own icons. Copy the gateway URL and scoped authorization header for DeepSeek Harness or Orca, or open the Herdr guide to connect the harness you run inside it.

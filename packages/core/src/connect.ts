@@ -14,7 +14,7 @@ import type {
  * exactly one way in, its own — which is why the UI never shows a strip of every
  * other client underneath it.
  *
- * Three ways in, in descending order of how little the user has to do:
+ * The picker includes both clients and guides for tools that launch them:
  *   • `cli`    — we know the client's own `mcp add` invocation, so the daemon can
  *                run it. Argv is built here, never a shell string, never anything
  *                the user typed. Most also carry a snippet, so a machine without
@@ -22,6 +22,8 @@ import type {
  *   • `config` — a config file we can name, and the exact text to put in it.
  *   • `manual` — the client keeps its MCP list in a UI (or in the cloud), so we
  *                hand over the endpoint, the token, and where to paste them.
+ *   • `deeplink` — ask the client to connect itself through its URL scheme.
+ *   • `guide` — explain which actual client to connect, without issuing a token.
  *
  * Pure data + string building; the daemon does the PATH lookup and the spawn.
  */
@@ -78,6 +80,14 @@ export const CONNECT_TARGETS: ConnectTarget[] = [
     homepage: 'https://docs.cursor.com/context/model-context-protocol',
   },
   {
+    id: 'deepseek-harness',
+    name: 'DeepSeek Harness',
+    method: 'manual',
+    blurb: 'DeepSeek’s open-source agent workspace.',
+    hint: 'In DeepSeek Harness Settings, add a server to the MCP manager’s servers list. Set the transport to Streamable HTTP and add the Authorization header below.',
+    homepage: 'https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/mcp/mcp-manager#managing-configured-servers',
+  },
+  {
     id: 'devin',
     name: 'Devin',
     method: 'manual',
@@ -97,6 +107,14 @@ export const CONNECT_TARGETS: ConnectTarget[] = [
     hint: 'Registered in the user scope of the Gemini CLI.',
     homepage: 'https://github.com/google-gemini/gemini-cli',
     install: 'npm i -g @google/gemini-cli',
+  },
+  {
+    id: 'herdr',
+    name: 'Herdr',
+    method: 'guide',
+    blurb: 'A terminal workspace for running multiple agents.',
+    hint: 'Herdr does not connect to MCP itself. Go back and connect the harness you run inside Herdr (for example, Claude Code). Then start a new session in Herdr with that harness.',
+    homepage: 'https://herdr.dev/',
   },
   {
     id: 'hermes',
@@ -132,6 +150,14 @@ export const CONNECT_TARGETS: ConnectTarget[] = [
     homepage: 'https://docs.openclaw.ai/cli/mcp',
   },
   {
+    id: 'orca',
+    name: 'Orca',
+    method: 'manual',
+    blurb: 'Stably’s workspace for running coding agents in parallel.',
+    hint: 'In Orca, open Settings → MCP Servers → Add an MCP server → Custom server. Paste the server URL below, then add the Authorization header under Headers and save.',
+    homepage: 'https://github.com/stablyai/orca',
+  },
+  {
     id: 'vscode',
     name: 'VS Code',
     method: 'config',
@@ -149,7 +175,7 @@ export const CONNECT_TARGETS: ConnectTarget[] = [
   },
 ];
 
-export const connectTarget = (id: string): ConnectTarget | undefined => CONNECT_TARGETS.find((t) => t.id === id);
+export const connectTarget = (id: string): ConnectTarget | undefined => CONNECT_TARGETS.find((t) => t.id === id && t.method !== 'guide');
 
 /** Where a client keeps its MCP config on this platform. `~` stays symbolic. */
 export const configPathFor = (id: string, platform: string): string | undefined => {

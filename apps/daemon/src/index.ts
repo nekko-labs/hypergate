@@ -2477,7 +2477,7 @@ if (STDIO_MODE) {
       platform: process.platform,
       defaultShell: defaultShellFor(process.platform),
       shells: shellsFor(process.platform),
-      targets: (await connectTargetsCached()).map((t) => agentConnectTarget(t, ctx)),
+      targets: (await connectTargetsCached()).filter((t) => t.method !== 'guide').map((t) => agentConnectTarget(t, ctx)),
     };
   };
 
