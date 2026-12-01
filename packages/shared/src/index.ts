@@ -1187,9 +1187,13 @@ export interface AgentClient {
   tools?: ToolPolicy;
   /**
    * `person` = a human teammate's token, the only kind the opt-in team listener
-   * accepts (see {@link TeamSettings}). Absent = an agent on this machine.
+   * accepts (see {@link TeamSettings}). `remote` = an app reached through the
+   * Nekko Cloud bridge, one agent per app (see `remoteApp`). Absent = an agent
+   * on this machine.
    */
-  kind?: 'agent' | 'person';
+  kind?: 'agent' | 'person' | 'remote';
+  /** For `kind: 'remote'`: the app's key (its origin), which the cloud reports. */
+  remoteApp?: string;
   createdAt: string;
   /** Last time a call was attributed to this agent's token. */
   lastUsed?: string;
@@ -1990,6 +1994,32 @@ export interface TestAlertResponse {
 }
 
 export * from './cloud-format.js';
+
+/** One message on the Nekko Cloud bridge socket. */
+export type BridgeFrame =
+  | { t: 'auth'; token: string; machine: string }
+  | { t: 'hello'; email: string }
+  | { t: 'call'; id: string; app: { key: string; name: string }; protocol: string | null; body: string }
+  | { t: 'result'; id: string; status: number; body: string }
+  | { t: 'revoked'; app: { key: string } }
+  | { t: 'revoke'; app: { key: string } }
+  | { t: 'ping' };
+
+export type BridgeState = 'off' | 'connecting' | 'connected' | 'error';
+
+export interface CloudBridgeSettings {
+  enabled: boolean;
+  email?: string;
+  remoteDefault: 'all' | 'none';
+}
+
+export interface CloudBridgeInfo extends CloudBridgeSettings {
+  signedIn: boolean;
+  state: BridgeState;
+  error?: string;
+  endpoint: string;
+  machine: string;
+}
 
 // ── credential profiles ──
 //

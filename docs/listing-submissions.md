@@ -28,6 +28,14 @@ there is no server of ours to leave it to.
 So the directory is not a gap in our paperwork. It is a different product. If we
 ever want it, it is a hosted-gateway decision first and a submission second.
 
+**Update, 2026-11-29:** the opt-in cloud bridge
+([design](superpowers/specs/2026-11-29-cloud-bridge-connector-design.md)) gives
+every user a public `https://mcp.hypergate.app/mcp` that relays to their own
+machine, so the directory is now open in principle. It is not a hosted gateway:
+tools still run on the user's Mac, and [PRIVACY.md](../PRIVACY.md) says what
+Nekko Cloud can read while the bridge is on. Do not submit until the bridge is
+released and its OAuth discovery, tool titles and hints pass the checklist above.
+
 Worth keeping: we already meet the parts of that bar that are about quality
 rather than hosting. Tool titles and behavioural hints survive the gateway hop
 (`packages/core/src/gateway.ts`), and the privacy policy is public.

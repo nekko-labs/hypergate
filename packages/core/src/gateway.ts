@@ -284,9 +284,10 @@ export function createGateway(
       done(!isErr, bytes(res), isErr ? 'tool reported an error' : undefined);
       return res as never;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const raw = e instanceof Error ? e.message : String(e);
+      const msg = opts.guard ? opts.guard.redactText(raw) : raw;
       done(false, 0, msg);
-      throw e;
+      throw new Error(msg);
     }
   });
 

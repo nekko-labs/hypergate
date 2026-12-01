@@ -38,7 +38,7 @@ Superseded the Electron row above. Decisions and the reasoning, so this isn't re
 - **Per-user logon agent, never a Windows Service / `launchd` daemon at root.** Managed MCP servers need the user's `PATH`, home dir, npx cache, per-user Docker socket, and the OAuth grants under `~/.hypergate/`. A SYSTEM/root service gets none of that, adds UAC friction, and Windows Session 0 isolation would kill any UI.
 - **Rust shell, TypeScript daemon.** The shell owns what needs native APIs (tray, menu, login items, keychain, resource limits). The daemon keeps the MCP protocol work in TypeScript, where the official SDK lives and moves fastest. The daemon stays independently runnable so headless Linux, WSL, and containers work with no tray at all.
 - **Rejected: Flutter and React Native.** Both are UI toolkits, not service runtimes; neither can be a background agent without keeping a rendering engine resident. React Native additionally has no Linux desktop target.
-- **Rejected: billing, accounts, and a hosted control plane.** Local-first with no account is the differentiator against ToolHive. Gateway usage metering exists so the *user* can see their own traffic and is not exported to optional adoption analytics.
+- **Rejected: billing, accounts, and a hosted control plane.** Local-first with no account is the differentiator against ToolHive. **Amended 2026-11-29**: the opt-in cloud bridge (Epic 71) is the one feature that needs a Nekko account; it is off by default and Hypergate stays fully usable without it. Gateway usage metering exists so the *user* can see their own traffic and is not exported to optional adoption analytics.
 - **Tray crates, not full Tauri.** `tray-icon` + `muda` + `tao` are the same crates Tauri uses for its tray, so tray behavior is identical. Originally we linked no webview ("we never render one"); **amended 2026-07-28**: user feedback asked for a real desktop app, so the shell now also links `wry` (Tauri's webview crate) and renders the manager UI in a native window. This is exactly the extension path this decision reserved. The cost accepted with eyes open: on Linux `webkit2gtk-4.1` joins GTK as a hard load-time dependency of the one binary (declared by the .deb/.rpm; mainstream desktops ship it; headless boxes run `hypergated` alone). Still no Tauri config/IPC layer; the window is ~90 lines.
 
 ## 2. Repo Layout
@@ -686,6 +686,16 @@ Philip, after the Composio analysis found the site promising per-tool permission
 - [x] **Verified**: 428 core tests (new: policy, guard, insights, gateway enforcement), new `smoke:claims` (12 checks, in CI) plus http, features and ambient smokes green; daemon unit tests unchanged (7 Windows-only failures also on main). Screens captured against an isolated daemon. · Added: 2026-11-20 · Done: 2026-11-20
 - [ ] **Still claimed, not built**: "skills" and "connectors" as connectable kinds (Epic 68 open task). · Added: 2026-11-20
 - [ ] **Team access over HTTPS** without Tailscale (a local CA or a user-supplied cert). · Added: 2026-11-20
+
+## Epic 71: cloud bridge, Hypergate as a remote connector (in progress)
+
+Reach this Mac's connectors from Claude, ChatGPT and the Nekko Agent iPhone app through Nekko Cloud, opt-in. · [spec](SPEC.md#35-integrations-shipped) · [design](docs/superpowers/specs/2026-11-29-cloud-bridge-connector-design.md)
+
+- [x] **H1-H4** (this repo): secret guard redacts tool errors; `remote` agent kind; outbound bridge client; bridge settings, sign-in storage and call forwarding.
+- [x] **H5**: Settings → Cloud bridge card, email-code sign-in shared with Nekko Cloud setup, and these docs.
+- [x] **C1-C5** (`nekko-agent`, `apps/nekko-agent-api`): token purpose, bridge socket, `/mcp` endpoint, OAuth authorization server, `mcp.hypergate.app` host and icon. Includes accepting `purpose: 'hypergate-bridge'` on `POST /v1/auth/session`.
+- [x] **E1**: end-to-end check with a local API and daemon (`node scripts/smoke-bridge.mjs`).
+- [ ] **E1 live**: the real host in claude.ai and ChatGPT developer mode.
 
 ## Epic 69: the Midnight Gate design system (v1.29.0)
 

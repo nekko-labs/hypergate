@@ -25,6 +25,8 @@ export interface SecretGuard {
   findInArgs(args: unknown): string | undefined;
   /** `value` with every vault secret replaced by {@link REDACTED}; same shape. */
   redact<T>(value: T): T;
+  /** `s` with every vault secret replaced by {@link REDACTED}. */
+  redactText(s: string): string;
 }
 
 const usable = (secrets: SecretRef[]): SecretRef[] =>
@@ -81,5 +83,8 @@ export const createSecretGuard = (load: () => SecretRef[]): SecretGuard => ({
     const secrets = usable(load());
     if (!secrets.length) return value;
     return redactDeep(value, secrets) as T;
+  },
+  redactText(s) {
+    return replaceAll(s, usable(load()));
   },
 });

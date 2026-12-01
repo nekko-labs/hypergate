@@ -2,7 +2,7 @@
 
 **Hypergate** — last updated 27 November 2026.
 
-Hypergate is local-first. No account or hosted control plane is required. The
+Hypergate is local-first. No account or hosted control plane is required, unless you turn on the optional cloud bridge below. The
 local gateway’s activity history is not shared with Nekko Labs or PostHog.
 This policy covers the app and [hypergate.app](https://hypergate.app/). The
 [website privacy policy](https://hypergate.app/privacy/) also describes the
@@ -84,6 +84,20 @@ environment values, account grants, usage history or logs. Deleting local data
 does not delete a published setup; it stays until replaced or the Cloud account
 is deleted.
 
+## Cloud bridge (optional, off by default)
+
+Settings → Cloud bridge lets Claude, ChatGPT and other apps reach your
+connectors through Nekko Cloud. It needs a Nekko account (email-code sign-in) and
+does nothing until you turn it on. While it is on, Nekko Cloud passes the tool
+calls your apps make and their results between that app and your computer, and
+can read them. It does not store them; it keeps only metadata (account, app,
+time, status and byte counts). Your computer dials out to Nekko Cloud, so your
+gateway is still not reachable from the internet. API keys and vault values
+are never sent, and a secret echoed in a tool error is redacted before it
+leaves. Only the connectors you run are reachable: not the vault, installs or the
+activity log. The sign-in token is kept in the OS keychain where available.
+Turning the bridge off or signing out stops the flow immediately.
+
 ## When Hypergate uses the network
 
 The daemon and CLI do not send analytics. Other requests serve the actions or
@@ -93,6 +107,8 @@ features you use:
   supported package indexes (such as npm and Homebrew).
 - **Nekko Cloud preview** — sign-in, publish, refresh and apply, only when you
   use them.
+- **Cloud bridge** — a standing connection to Nekko Cloud, only while you have
+  turned it on.
 - **Catalog popularity** — npm download counts and GitHub stars, fetched when you
   open the catalog and cached for a day.
 - **Releases and updates** — lookups against the npm registry or GitHub when you
