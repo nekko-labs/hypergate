@@ -51,6 +51,28 @@ describe('AgentInstructions', () => {
     expect(readFileSync(join(home, '.config', 'opencode', 'AGENTS.md'), 'utf8')).toContain('hypergate run --agent opencode');
   });
 
+  it("installing OpenCode into the Claude file it shares writes Claude Code's block, never a rival one", () => {
+    const { home, backups, ai } = sandbox();
+    const claudeFile = join(home, '.claude', 'CLAUDE.md');
+    mkdirSync(join(home, '.claude'));
+    mkdirSync(join(home, '.config', 'opencode'), { recursive: true });
+    writeFileSync(claudeFile, '# Mine\n');
+    ai.install('claude-code', (h) => h.id);
+    const [r] = ai.install('opencode', (h) => h.id);
+    expect(r).toMatchObject({ id: 'opencode', path: claudeFile, changed: false });
+    // The bug: an OpenCode install over a stale file rewrote it as `--agent opencode`.
+    writeFileSync(claudeFile, '# Mine\n');
+    ai.install('opencode', (h) => h.id);
+    ai.install('all', (h) => h.id);
+    const text = readFileSync(claudeFile, 'utf8');
+    expect(text).toContain('hypergate run --agent claude-code');
+    expect(text).not.toContain('--agent opencode');
+    expect(readdirSync(backups)).toHaveLength(1);
+    const st = ai.status((h) => h.id).harnesses;
+    expect(st.find((h) => h.id === 'claude-code')).toMatchObject({ installed: true, current: true });
+    expect(st.find((h) => h.id === 'opencode')).toMatchObject({ path: claudeFile, current: true, agentKey: 'claude-code' });
+  });
+
   it('backs up an existing file once, before the first write, and preserves its text', () => {
     const { home, backups, ai } = sandbox();
     const dir = join(home, '.claude');

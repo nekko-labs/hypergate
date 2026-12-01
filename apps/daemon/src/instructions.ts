@@ -10,6 +10,7 @@ import {
   INSTRUCTIONS_BLOCK_VERSION,
   INSTRUCTIONS_SKIPPED,
   instructionsBlockStatus,
+  instructionsHarness,
   removeInstructionsBlock,
   renderInstructionsBlock,
   resolveHarness,
@@ -65,11 +66,18 @@ export class AgentInstructions {
     return { home: this.home, env, exists: existsSync, read: readText };
   }
 
+  /** The harness whose block a file holds: Claude Code's when OpenCode reads that file. */
+  private owner(h: InstructionsHarness, ctx: InstructionsContext): InstructionsHarness {
+    const shares = resolveHarness(h, ctx).sharesWith;
+    return (shares && instructionsHarness(shares)) || h;
+  }
+
   status(agentKeyFor: (h: InstructionsHarness) => string, homes?: Record<string, string>): InstructionsStatusResponse {
     const ctx = this.ctx(homes);
     const harnesses: InstructionsHarnessInfo[] = INSTRUCTION_HARNESSES.map((h) => {
       const r = resolveHarness(h, ctx);
-      const agentKey = safeAgentKey(agentKeyFor(h), h.id);
+      const owner = this.owner(h, ctx);
+      const agentKey = safeAgentKey(agentKeyFor(owner), owner.id);
       const st = instructionsBlockStatus(readText(r.path), renderInstructionsBlock(agentKey));
       return {
         id: h.id,
@@ -99,7 +107,7 @@ export class AgentInstructions {
     id: string,
     mode: 'install' | 'remove',
     ctx: InstructionsContext,
-  ): { h: InstructionsHarness; path: string }[] {
+  ): { h: InstructionsHarness; owner: InstructionsHarness; path: string }[] {
     const rows =
       id === 'all'
         ? INSTRUCTION_HARNESSES.filter((h) => {
@@ -113,12 +121,12 @@ export class AgentInstructions {
     // later harness lands (OpenCode falls back to Claude Code's file once it
     // exists), and its block would then overwrite Claude Code's.
     const seen = new Set<string>();
-    const out: { h: InstructionsHarness; path: string }[] = [];
+    const out: { h: InstructionsHarness; owner: InstructionsHarness; path: string }[] = [];
     for (const h of rows) {
       const path = resolveHarness(h, ctx).path;
       if (seen.has(path)) continue;
       seen.add(path);
-      out.push({ h, path });
+      out.push({ h, owner: this.owner(h, ctx), path });
     }
     return out;
   }
@@ -129,12 +137,13 @@ export class AgentInstructions {
     homes?: Record<string, string>,
   ): InstructionsWriteResult[] {
     const ctx = this.ctx(homes);
-    return this.pick(id, 'install', ctx).map(({ h, path }) => {
+    return this.pick(id, 'install', ctx).map(({ h, owner, path }) => {
       try {
+        // A shared file gets its owner's block, whichever row asked.
         const before = readText(path);
-        const after = upsertInstructionsBlock(before, renderInstructionsBlock(safeAgentKey(agentKeyFor(h), h.id)));
+        const after = upsertInstructionsBlock(before, renderInstructionsBlock(safeAgentKey(agentKeyFor(owner), owner.id)));
         if (after === before) return { id: h.id, path, changed: false };
-        const backup = before === undefined ? undefined : this.backupOnce(h.id, path);
+        const backup = before === undefined ? undefined : this.backupOnce(owner.id, path);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, after);
         return { id: h.id, path, changed: true, ...(backup ? { backup } : {}) };

@@ -104,6 +104,8 @@ import { hostname, userInfo } from 'node:os';
 import * as shell from './shell.ts';
 import * as autostart from './autostart.ts';
 import { Updater } from './updater.ts';
+import { startBridge, bridgeEndpoint, type BridgeHandle } from './cloud-bridge.ts';
+import { agentForApp, flushRevokes, refusedCall } from './remote-apps.ts';
 import { isAllowedHost, isAllowedMutationRequest } from './security.ts';
 import { presenceGate, programPathError, runReason } from './lockdown.ts';
 import {
@@ -121,6 +123,9 @@ import type {
   TeamAddress,
   TeamInfo,
   TeamSettings,
+  BridgeState,
+  CloudBridgeInfo,
+  CloudBridgeSettings,
   UsageEvent,
   LockdownStatus,
   SetCredentialProgramsRequest,
@@ -223,6 +228,8 @@ const TOKEN_KEY = 'bearerToken';
 // otherwise get a daemon on 7777 that the CLI then looks for somewhere else.
 const PORT = Number(process.env.HYPERGATE_PORT ?? process.env.PORT ?? 7777);
 const LISTEN_HOST = '127.0.0.1';
+const CLOUD_API = process.env.HYPERGATE_CLOUD_API ?? 'https://nekko-agent-api.fly.dev';
+const BRIDGE_URL = process.env.HYPERGATE_BRIDGE_URL ?? 'wss://mcp.hypergate.app/v1/hypergate/bridge';
 const VERSION = '1.38.0';
 /**
  * `--stdio` is a transient spawn by an agent harness, not the resident daemon.
@@ -2599,8 +2606,8 @@ if (STDIO_MODE) {
           scope.agent.lastUsed = new Date().toISOString();
           persistClients();
           builtins =
-            scope.agent.kind === 'person'
-              ? // A teammate gets the servers they were given and nothing that
+            scope.agent.kind === 'person' || scope.agent.kind === 'remote'
+              ? // A teammate (or a cloud-reached app) gets the servers they were given and nothing that
                 // reaches into this machine: no vault, no installs, no audit log.
                 []
               : [
@@ -3880,6 +3887,10 @@ if (STDIO_MODE) {
       }
     }
     if (clientM && req.method === 'DELETE') {
+      const gone = clients.find((c) => c.id === clientM[1]);
+      // Tell the cloud too, or the app would just be re-created on its next call.
+      // Kept in cloud.json until it goes out, so a bridge that is off or reconnecting still sends it.
+      if (gone?.kind === 'remote' && gone.remoteApp) queueRevoke(gone.remoteApp);
       clients = clients.filter((c) => c.id !== clientM[1]);
       saveClients(clients);
       // Its pending requests go with it: approving one would grant access to an
@@ -4141,6 +4152,58 @@ if (STDIO_MODE) {
       }
     }
 
+    // ── Nekko Cloud bridge: apps reach this gateway through the cloud ────────
+    if (pathname === '/api/cloud-bridge' && req.method === 'GET') return json(res, 200, cloudInfo());
+    if (pathname === '/api/cloud-bridge' && req.method === 'PUT') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      try {
+        const b = JSON.parse(await readBody(req)) as Partial<CloudBridgeSettings>;
+        const next: CloudBridgeSettings = { ...cloud };
+        if (typeof b.enabled === 'boolean') next.enabled = b.enabled;
+        if (b.remoteDefault === 'all' || b.remoteDefault === 'none') next.remoteDefault = b.remoteDefault;
+        if (next.enabled && !cloudToken) return json(res, 400, { error: 'sign in to Nekko Cloud first' });
+        const toggled = next.enabled !== cloud.enabled;
+        cloud = next;
+        saveCloud(cloud);
+        if (toggled) applyBridge();
+        return json(res, 200, cloudInfo());
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+    }
+    if (pathname === '/api/cloud-bridge/session' && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      try {
+        const b = JSON.parse(await readBody(req)) as { token?: unknown; email?: unknown };
+        if (typeof b.token !== 'string' || !/^nk_[A-Za-z0-9_-]{43}$/.test(b.token)) return json(res, 400, { error: 'invalid token' });
+        if (typeof b.email !== 'string' || !b.email.trim()) return json(res, 400, { error: 'email required' });
+        saveCloudToken(b.token);
+        cloud = { ...cloud, email: b.email.trim() };
+        saveCloud(cloud);
+        applyBridge();
+        return json(res, 200, cloudInfo());
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+    }
+    if (pathname === '/api/cloud-bridge/session' && req.method === 'DELETE') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      bridge?.close();
+      bridge = undefined;
+      if (cloudToken) {
+        // Best effort: signing out here must work even when the cloud is unreachable.
+        await fetch(`${CLOUD_API}/v1/auth/session`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${cloudToken}` },
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => undefined);
+      }
+      deleteCloudToken();
+      cloud = { ...withoutEmail(cloud), enabled: false };
+      saveCloud(cloud);
+      return json(res, 200, cloudInfo());
+    }
+
     if (pathname.startsWith('/api/')) return json(res, 404, { error: 'not_found' });
     // Anything else is the web UI.
     return serveUi(res, pathname);
@@ -4209,6 +4272,161 @@ if (STDIO_MODE) {
       });
     });
   };
+
+  // ── the Nekko Cloud bridge ────────────────────────────────────────────────
+  // Off by default. When on and signed in, an outbound socket to the cloud
+  // carries calls from apps; each is replayed against our own /mcp as that
+  // app's remote agent, so every scope, guard and analytics check applies.
+  const CLOUD_PATH = join(DATA_DIR, 'cloud.json');
+  const CLOUD_TOKEN_PATH = join(DATA_DIR, 'cloud-token');
+  const CLOUD_TOKEN_KEY = 'cloud-bridge-token';
+  /** cloud.json: the settings, plus app keys deleted here whose revoke has not reached the cloud yet. */
+  type CloudFile = CloudBridgeSettings & { pendingRevokes?: string[] };
+  const loadCloud = (): CloudFile => {
+    try {
+      const c = JSON.parse(readFileSync(CLOUD_PATH, 'utf8')) as Partial<CloudFile>;
+      const pending = Array.isArray(c.pendingRevokes) ? c.pendingRevokes.filter((k): k is string => typeof k === 'string') : [];
+      return {
+        enabled: c.enabled === true,
+        ...(typeof c.email === 'string' ? { email: c.email } : {}),
+        remoteDefault: c.remoteDefault === 'none' ? 'none' : 'all',
+        ...(pending.length ? { pendingRevokes: pending } : {}),
+      };
+    } catch {
+      return { enabled: false, remoteDefault: 'all' };
+    }
+  };
+  const withoutEmail = ({ email: _email, ...rest }: CloudFile): CloudFile => rest;
+  const saveCloud = (c: CloudFile): void => {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(CLOUD_PATH, JSON.stringify(c, null, 2));
+  };
+  // Keychain when it is usable (and not opted out), else a 0600 file, as with the gateway token.
+  const loadCloudToken = (): string | undefined => {
+    if (useKeychain()) {
+      const t = shell.secretGet(CLOUD_TOKEN_KEY)?.trim();
+      if (t) return t;
+    }
+    try {
+      return readFileSync(CLOUD_TOKEN_PATH, 'utf8').trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const saveCloudToken = (t: string): void => {
+    cloudToken = t;
+    if (useKeychain() && shell.secretSet(CLOUD_TOKEN_KEY, t)) {
+      rmSync(CLOUD_TOKEN_PATH, { force: true });
+      return;
+    }
+    mkdirSync(DATA_DIR, { recursive: true });
+    // Removed first: `mode` only applies when the file is created.
+    rmSync(CLOUD_TOKEN_PATH, { force: true });
+    writeFileSync(CLOUD_TOKEN_PATH, t, { mode: 0o600 });
+  };
+  const deleteCloudToken = (): void => {
+    cloudToken = undefined;
+    if (useKeychain()) shell.secretDelete(CLOUD_TOKEN_KEY);
+    rmSync(CLOUD_TOKEN_PATH, { force: true });
+  };
+  let cloud = loadCloud();
+  let cloudToken = loadCloudToken();
+  let bridge: BridgeHandle | undefined;
+  let bridgeState: BridgeState = 'off';
+  let bridgeError: string | undefined;
+  const machine = hostname().replace(/\.local$/, '');
+  const cloudInfo = (): CloudBridgeInfo => ({
+    enabled: cloud.enabled,
+    ...(cloud.email ? { email: cloud.email } : {}),
+    remoteDefault: cloud.remoteDefault,
+    signedIn: Boolean(cloudToken),
+    state: bridgeState,
+    ...(bridgeError ? { error: bridgeError } : {}),
+    endpoint: bridgeEndpoint(BRIDGE_URL),
+    machine,
+  });
+  /** Send what is pending; whatever could not go out stays in cloud.json for the next hello. */
+  const flushPendingRevokes = (): void => {
+    const pending = cloud.pendingRevokes ?? [];
+    if (!pending.length) return;
+    const left = flushRevokes(pending, (key) => bridge?.revoke(key) ?? false);
+    if (left.length === pending.length) return;
+    const { pendingRevokes: _sent, ...rest } = cloud;
+    cloud = left.length ? { ...rest, pendingRevokes: left } : rest;
+    saveCloud(cloud);
+  };
+  const queueRevoke = (appKey: string): void => {
+    if (!cloud.pendingRevokes?.includes(appKey)) {
+      cloud = { ...cloud, pendingRevokes: [...(cloud.pendingRevokes ?? []), appKey] };
+      saveCloud(cloud);
+    }
+    flushPendingRevokes();
+  };
+  /** Stop the bridge, then start it again if it should run. */
+  const applyBridge = (): void => {
+    bridge?.close();
+    bridge = undefined;
+    if (!cloud.enabled || !cloudToken) return;
+    bridge = startBridge({
+      url: BRIDGE_URL,
+      token: cloudToken,
+      machine,
+      onStatus: (s) => {
+        bridgeState = s.state;
+        bridgeError = s.error;
+        if (s.code === 4401) {
+          // The cloud no longer takes this token: forget it, so the card offers sign-in again.
+          bridge = undefined;
+          deleteCloudToken();
+          cloud = { ...withoutEmail(cloud), enabled: false };
+          saveCloud(cloud);
+          return;
+        }
+        if (s.email && s.email !== cloud.email) {
+          cloud = { ...cloud, email: s.email };
+          saveCloud(cloud);
+        }
+        // Right after hello, before any call on this socket is handled.
+        if (s.state === 'connected') flushPendingRevokes();
+      },
+      onRevoked: (key) => {
+        const gone = clients.filter((c) => c.kind === 'remote' && c.remoteApp === key);
+        if (!gone.length) return;
+        clients = clients.filter((c) => !gone.includes(c));
+        persistClients();
+        for (const a of gone) {
+          credentialRequests.forgetAgent(a.id);
+          cliInstallRequests.forgetAgent(a.id);
+          serverInstallRequests.forgetAgent(a.id);
+        }
+      },
+      onCall: async (f) => {
+        const refused = refusedCall(f.app.key, cloud.pendingRevokes ?? [], process.env.HYPERGATE_NO_AUTH === '1');
+        if (refused) return refused;
+        const { agent, created } = agentForApp(
+          clients,
+          f.app,
+          cloud.remoteDefault === 'all' ? '*' : [],
+          { id: (name) => `${agentSlug(name)}-${randomBytes(2).toString('hex')}`, token: () => randomBytes(24).toString('hex') },
+          new Date(),
+        );
+        if (created) persistClients();
+        const res = await fetch(`http://127.0.0.1:${PORT}/mcp`, {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + agent.token,
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+            ...(f.protocol ? { 'mcp-protocol-version': f.protocol } : {}),
+          },
+          body: f.body,
+          // The cloud gives up after 120 s too.
+          signal: AbortSignal.timeout(120_000),
+        });
+        return { status: res.status, body: await res.text() };
+      },
+    });
+  };
   /**
    * Take the daemon down cleanly. Idempotent, because the response callback that
    * triggers it can fire alongside a signal handler.
@@ -4226,6 +4444,7 @@ if (STDIO_MODE) {
     ambient.stop();
     server.close();
     teamServer?.close();
+    bridge?.close();
     void supervisor
       .stopAll()
       .catch(() => {
@@ -4241,6 +4460,7 @@ if (STDIO_MODE) {
   server.listen(PORT, LISTEN_HOST, () => {
     if (process.env.HYPERGATE_NO_WATCH !== '1') ambient.start();
     void applyTeam();
+    applyBridge();
     if (process.env.HYPERGATE_NO_AUTH === '1') {
       process.stderr.write(
         '!!! WARNING: HYPERGATE_NO_AUTH=1 disables authentication; this is intended for local tests only. !!!\n',
