@@ -112,7 +112,7 @@ features you use:
 - **Catalog popularity** — npm download counts and GitHub stars, fetched when you
   open the catalog and cached for a day.
 - **Releases and updates** — lookups against the npm registry or GitHub when you
-  open the Manager or check for an update, and downloads when you request them.
+  open the Manager, every six hours while it remains open, or when you check manually. A check may also fetch matching release notes from GitHub. Updates are downloaded only when you request them.
   These are not usage reports.
 - **The remote MCP servers you add** — traffic to their endpoint, plus OAuth
   sign-in and token exchange where needed. Managed local servers can also make

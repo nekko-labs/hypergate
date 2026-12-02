@@ -246,3 +246,6 @@ Herdr agent icon
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+Nekko Agent marks: see NEKKO-TRADEMARKS.md for the brand pack license.
+The bundled Herdr SVG was adapted to display the standalone mark without its background.

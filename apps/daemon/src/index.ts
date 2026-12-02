@@ -1,3 +1,4 @@
+import { UPDATE_CHECK_INTERVAL_MS } from '@hypergate/shared';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, dirname, resolve, delimiter } from 'node:path';
@@ -74,6 +75,7 @@ import {
   detectInstallChannel,
   isNewerVersion,
   latestFromGithub,
+  releaseNotesFromGithub,
   latestFromNpm,
   macosInstallerFromGithub,
   releaseUrlFor,
@@ -420,13 +422,12 @@ const computePopularity = async (): Promise<PopularityMap> => {
 // "Is there a newer Hypergate, and can we install it for you." The check is an
 // outbound call, so it follows the popularity rule exactly: only when the UI asks
 // (i.e. when someone opens the manager, or presses Check for updates), cached to
-// disk for a day, soft-failing to whatever we last knew. `GET /api/update` never
+// disk for six hours, soft-failing to whatever we last knew. `GET /api/update` never
 // touches the network at all.
 //
 // Feeds, in order: the npm registry (the package `npm install -g` would fetch),
 // then the GitHub release. Either URL can be pointed elsewhere for a test or an
 // internal mirror.
-const UPDATE_TTL = 24 * 60 * 60 * 1000;
 const NPM_URL = process.env.HYPERGATE_UPDATE_NPM_URL ?? NPM_FEED_URL;
 const GITHUB_URL = process.env.HYPERGATE_UPDATE_GITHUB_URL ?? GITHUB_FEED_URL;
 
@@ -435,6 +436,7 @@ interface UpdateCache {
   latest?: string;
   source?: 'npm' | 'github';
   releaseUrl?: string;
+  releaseNotes?: string;
   error?: string;
   /** The files an update would pull, resolved during the check that found it. */
   assets?: UpdateAsset[];
@@ -502,15 +504,14 @@ const fetchLatest = async (): Promise<UpdateCache> => {
     const npmDoc = macosApp ? undefined : await fetchJson(NPM_URL, ctrl.signal).catch(() => undefined);
     const fromNpm = latestFromNpm(npmDoc);
     if (fromNpm) {
-      const assets = isNewerVersion(fromNpm, VERSION)
-        ? assetsFromNpm(
-            { main: npmDoc, shell: await fetchJson(SHELL_NPM_URL, ctrl.signal).catch(() => undefined) },
-            fromNpm,
-            process.platform,
-            process.arch,
-          )
-        : [];
-      return { checkedAt, latest: fromNpm, source: 'npm', releaseUrl: releaseUrlFor(fromNpm), assets };
+      const newer = isNewerVersion(fromNpm, VERSION);
+      const [shellDoc, releaseDoc] = newer ? await Promise.all([
+        fetchJson(SHELL_NPM_URL, ctrl.signal).catch(() => undefined),
+        fetchJson(GITHUB_URL.replace(/\/latest(?=[?#]|$)/, `/tags/v${encodeURIComponent(fromNpm)}`), ctrl.signal).catch(() => undefined),
+      ]) : [];
+      const assets = newer ? assetsFromNpm({ main: npmDoc, shell: shellDoc }, fromNpm, process.platform, process.arch) : [];
+      return { checkedAt, latest: fromNpm, source: 'npm', releaseUrl: releaseUrlFor(fromNpm),
+        releaseNotes: releaseNotesFromGithub(releaseDoc, fromNpm), assets };
     }
     const ghDoc = await fetchJson(GITHUB_URL, ctrl.signal).catch(() => undefined);
     const fromGithub = latestFromGithub(ghDoc);
@@ -528,7 +529,7 @@ const fetchLatest = async (): Promise<UpdateCache> => {
           ? macosInstallerFromGithub(ghDoc, fromGithub, process.arch, sums)
           : assetsFromGithub(ghDoc, fromGithub, process.platform, process.arch, sums)
         : [];
-      return { checkedAt, latest: fromGithub, source: 'github', releaseUrl: releaseUrlFor(fromGithub), assets };
+      return { checkedAt, latest: fromGithub, source: 'github', releaseUrl: releaseUrlFor(fromGithub), releaseNotes: releaseNotesFromGithub(ghDoc, fromGithub), assets };
     }
     // Neither feed has a release. Today that is simply the truth (nothing is
     // published yet), so it is recorded as a successful check with no version
@@ -559,6 +560,7 @@ const updateInfo = (cache = loadUpdateCache()): UpdateInfo => {
     checkedAt: cache?.checkedAt,
     source: cache?.source,
     releaseUrl: cache?.releaseUrl,
+    releaseNotes: cache?.releaseNotes,
     channel,
     error: cache?.error,
     // A staged copy of a version we have since outgrown is not an offer.
@@ -2983,7 +2985,7 @@ if (STDIO_MODE) {
     // ── updates ──────────────────────────────────────────────────────────────
     // GET is free and offline: it reports the cached answer plus what an update
     // would take on this install. The check is the only part that reaches out,
-    // and only when asked (the UI asks once when it loads; the cache is a day).
+    // and only when asked (the UI asks on open and every six hours).
     if (pathname === '/api/update' && req.method === 'GET') return json(res, 200, updateInfo());
     if (pathname === '/api/update/check' && req.method === 'POST') {
       const cached = loadUpdateCache();
@@ -2997,7 +2999,7 @@ if (STDIO_MODE) {
           saveSettings(s);
         }
       }
-      const fresh = cached && !cached.error && Date.now() - new Date(cached.checkedAt).getTime() < UPDATE_TTL;
+      const fresh = cached && !cached.error && Date.now() - new Date(cached.checkedAt).getTime() < UPDATE_CHECK_INTERVAL_MS;
       if (fresh && !force) return json(res, 200, updateInfo(cached));
       const result = await fetchLatest();
       // Keep a version we already knew if this attempt failed to find one.

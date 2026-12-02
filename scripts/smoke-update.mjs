@@ -332,7 +332,7 @@ await getJson('/api/update/check', { method: 'POST' });
 if (packumentHits !== cachedHits) fail(`a second check inside the cache window refetched (${packumentHits} hits)`);
 await getJson('/api/update/check?force=1', { method: 'POST' });
 if (packumentHits === cachedHits) fail('force did not refetch');
-ok('the answer is cached for a day, and `force` overrides it');
+ok('the answer uses the freshness cache, and `force` overrides it');
 
 if (!existsSync(join(DATA, 'update.json'))) fail('the check was not cached to disk');
 ok('cached to ~/.hypergate/update.json, so a restart still knows');

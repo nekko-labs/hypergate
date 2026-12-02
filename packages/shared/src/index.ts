@@ -1547,6 +1547,9 @@ export interface UpdatePlan {
   note?: string;
 }
 
+/** How often an open Manager asks for updates, and the lifetime of the daemon cache. */
+export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
 /**
  * `GET /api/update` (cached, never fetches) and `POST /api/update/check` (fetches).
  *
@@ -1566,6 +1569,8 @@ export interface UpdateInfo extends UpdatePlan {
   source?: 'npm' | 'github';
   /** Release notes for `latest`, when known. */
   releaseUrl?: string;
+  /** Plain Markdown from the GitHub release matching `latest`. */
+  releaseNotes?: string;
   channel: InstallChannel;
   /** Set when the last check could not reach a feed, so the UI can say why. */
   error?: string;

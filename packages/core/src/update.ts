@@ -294,3 +294,10 @@ export function latestFromGithub(doc: unknown): string | undefined {
   if (typeof tag !== 'string' || !parse(tag)) return undefined;
   return tag.replace(/^v/, '');
 }
+
+/** Show notes only for the exact version offered by the selected feed. */
+export function releaseNotesFromGithub(doc: unknown, version: string): string | undefined {
+  if (latestFromGithub(doc) !== version) return undefined;
+  const { body } = doc as { body?: unknown };
+  return typeof body === 'string' ? body.trim().slice(0, 32_000) || undefined : undefined;
+}

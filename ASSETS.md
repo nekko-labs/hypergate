@@ -11,5 +11,7 @@ Things we ship that no package manager tracks. Add a row before adding the asset
 | DeepSeek Harness icon | [Upstream favicon.svg](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/website/public/favicon.svg) | MIT | `apps/web/public/marks/NOTICE.txt` | manager |
 | Herdr icon | [Upstream logo.svg](https://github.com/herdrdev/herdr/blob/e8d7d9705a7a2c89cef4dd42079379f05685af87/assets/logo.svg) | Apache-2.0 | `apps/web/public/marks/NOTICE.txt` | manager |
 | Orca icon | [Upstream logo.svg](https://github.com/stablyai/orca/blob/5a6b07bc4a34938bae1b77515e3f232ed6482f00/resources/logo.svg) | MIT | `apps/web/public/marks/NOTICE.txt` | manager |
+| Nekko Agent light and dark marks | [Nekko Agent brand pack](https://github.com/nekko-labs/nekko-agent/tree/ecfb35034/apps/website/brand) | Nekko Labs trademark license | `apps/web/public/marks/NEKKO-TRADEMARKS.md` | manager |
+| Gentleface toolbar icons (`x` and `chevron-down`, line-round, 16px) | [2026 toolbar icon set](https://gentleface.com/gentleface-toolbar-icons.zip) | MIT | `apps/web/public/icons/Gentleface-MIT.txt` | manager |
 
-The manager serves the notices beside the fonts and marks, and links them in its footer. Product logos identify compatible tools; they do not imply endorsement.
+The manager serves the notices beside the fonts and icons, and links them in its footer. Product logos identify compatible tools; they do not imply endorsement.
