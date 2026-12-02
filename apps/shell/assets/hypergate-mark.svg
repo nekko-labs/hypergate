@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Hypergate">
+  <!-- The native mark: the favicon's gate with no tile behind it, for the
+       Windows taskbar, tray and launcher, where the system draws the backdrop.
+       Hard-edged and thick enough to keep a 2.5px ring at 16px; the favicon's
+       feathered edges and starfield turn to blur at taskbar sizes. -->
+  <defs>
+    <linearGradient id="gate" x1="0" y1=".38" x2="1" y2=".62">
+      <stop stop-color="#806fff"/>
+      <stop offset=".32" stop-color="#6d5efc"/>
+      <stop offset=".59" stop-color="#7197ff"/>
+      <stop offset=".81" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#a5f3fc"/>
+    </linearGradient>
+    <radialGradient id="crest" cx="79%" cy="80%" r="34%">
+      <stop stop-color="#d4fbff" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#a5f3fc" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Light gathered on the inner edge, falling off toward the outer one. -->
+    <radialGradient id="horizon" cx="50" cy="50" r="46" gradientUnits="userSpaceOnUse">
+      <stop offset=".65" stop-color="#e6f4ff" stop-opacity=".38"/>
+      <stop offset=".8" stop-color="#e6f4ff" stop-opacity="0"/>
+      <stop offset=".9" stop-color="#1c1448" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1c1448" stop-opacity=".22"/>
+    </radialGradient>
+    <path id="ring" fill-rule="evenodd" d="M50 4a46 46 0 1 0 0 92a46 46 0 1 0 0-92zM50 20a30 30 0 1 1 0 60a30 30 0 1 1 0-60z"/>
+  </defs>
+  <use href="#ring" fill="url(#gate)"/>
+  <use href="#ring" fill="url(#crest)"/>
+  <use href="#ring" fill="url(#horizon)"/>
+</svg>

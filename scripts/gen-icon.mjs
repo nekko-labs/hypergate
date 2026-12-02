@@ -1,5 +1,7 @@
-// The website favicon is the source for all colored icons. Regeneration is a
-// design-time task, not a requirement for building the app or installers.
+// The website favicon is the source for the colored web and macOS icons. The
+// tile-less native mark is the source for the Windows/Linux tray, window,
+// taskbar and launcher `.ico`, where the system already draws the backdrop.
+// Regeneration is a design-time task, not a requirement for building the app or installers.
 // Run with Playwright and its Chromium installed, either locally or via
 // PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright node scripts/gen-icon.mjs
 import { createHash } from 'node:crypto';
@@ -8,8 +10,9 @@ import { createRequire } from 'node:module';
 
 const output = (relative) => new URL(`../${relative}`, import.meta.url);
 const source = 'apps/site/public/favicon.svg';
+const nativeSource = 'apps/shell/assets/hypergate-mark.svg';
 const manifest = 'scripts/icon-checksums.json';
-const inputs = [source, 'scripts/gen-icon.mjs'];
+const inputs = [source, nativeSource, 'scripts/gen-icon.mjs'];
 const targets = [
   'apps/web/public/favicon.svg',
   'apps/web/public/favicon.ico',
@@ -50,10 +53,16 @@ if (process.argv.includes('--verify-checksums')) {
 }
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
-const svg = readFileSync(output(source), 'utf8').replace(/\r\n/g, '\n');
+const read = (path) => readFileSync(output(path), 'utf8').replace(/\r\n/g, '\n');
+const svg = read(source);
+const nativeSvg = read(nativeSource);
 const webSizes = [16, 32, 48];
-const nativeSizes = [...webSizes, 64, 128, 256];
-const sizes = [...nativeSizes, 192, 512, 1024];
+const tileSizes = [...webSizes, 64, 128, 192, 512, 1024];
+// Every size Windows asks for at 100/125/150/200% scaling: small icons (16,
+// 20, 24, 32), taskbar buttons (24, 30, 36, 48), plus the shell's larger views.
+// An exact frame is drawn as-is; any other size is resampled by the system.
+// Keep in step with `SIZES` in apps/shell/src/icon.rs.
+const nativeSizes = [16, 20, 24, 30, 32, 36, 40, 48, 64, 96, 128, 256];
 const check = process.argv.includes('--check');
 
 function save(path, data) {
@@ -114,8 +123,7 @@ function dib(size, rgba) {
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  const icons = new Map();
-  for (const size of sizes) {
+  const render = async (svg, size, needsRgba) => {
     const result = await page.evaluate(async ({ svg, size, needsRgba }) => {
       const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
       const image = new Image();
@@ -127,16 +135,20 @@ try {
         png: canvas.toDataURL().split(',')[1],
         rgba: needsRgba ? Array.from(ctx.getImageData(0, 0, size, size).data) : [],
       };
-    }, { svg, size, needsRgba: nativeSizes.includes(size) });
-    icons.set(size, { png: Buffer.from(result.png, 'base64'), rgba: result.rgba });
-  }
-  const png = (size) => icons.get(size).png;
+    }, { svg, size, needsRgba });
+    return { png: Buffer.from(result.png, 'base64'), rgba: result.rgba };
+  };
+  const tile = new Map();
+  for (const size of tileSizes) tile.set(size, await render(svg, size, false));
+  const native = new Map();
+  for (const size of nativeSizes) native.set(size, await render(nativeSvg, size, true));
+  const png = (size) => tile.get(size).png;
   save('apps/web/public/favicon.svg', svg);
   save('apps/web/public/favicon.ico', ico(webSizes, png));
   save('apps/web/public/icon-128.png', png(128));
   save('apps/site/public/icon-192.png', png(192));
   save('apps/site/public/icon-512.png', png(512));
-  save('apps/shell/assets/hypergate.ico', ico(nativeSizes, (size) => dib(size, icons.get(size).rgba)));
+  save('apps/shell/assets/hypergate.ico', ico(nativeSizes, (size) => dib(size, native.get(size).rgba)));
   save('apps/shell/assets/hypergate-1024.png', png(1024));
   save('packages/core/src/icon-64.png', png(64));
   save('packages/core/src/icon-data.ts', [
