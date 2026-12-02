@@ -1539,6 +1539,8 @@ export type InstallChannel = 'npm' | 'installer' | 'repo' | 'unknown';
 
 /** What an update would take on this install (from `updatePlan`). */
 export interface UpdatePlan {
+  /** Official release asset to download and run manually, if published. */
+  installerUrl?: string;
   /** Can Hypergate apply the update itself, in one click? */
   canApply: boolean;
   /** The equivalent command, always shown so the button is never a black box. */

@@ -1,0 +1,1 @@
+- Windows installer users can now download the matching setup.exe directly from the update menu or Settings → Updates, without searching release assets. Run it to upgrade in place.
