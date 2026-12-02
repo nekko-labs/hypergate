@@ -140,7 +140,8 @@ struct Tray {
 
 /// Build the menu and the tray icon. Called once the event loop is alive, which
 /// macOS requires (the status item needs a running NSApplication).
-fn build(child: Option<std::process::Child>) -> Result<Tray, String> {
+/// `scale` is the primary display's, where the notification area lives.
+fn build(child: Option<std::process::Child>, scale: f64) -> Result<Tray, String> {
     let menu = Menu::new();
 
     // A disabled header line showing live daemon state, refreshed on a timer.
@@ -178,7 +179,7 @@ fn build(child: Option<std::process::Child>) -> Result<Tray, String> {
 
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_icon(icon::tray_icon()?)
+        .with_icon(icon::tray_icon(scale)?)
         .with_icon_as_template(icon::is_template())
         .with_tooltip(if cfg!(windows) {
             "Hypergate — double-click to open"
@@ -367,7 +368,8 @@ pub fn run(with_window: bool) -> Result<(), String> {
         match event {
             // The tray must be created after the event loop is running (macOS).
             Event::NewEvents(tao::event::StartCause::Init) => {
-                match build(pending_child.take()) {
+                let scale = target.primary_monitor().map_or(1.0, |m| m.scale_factor());
+                match build(pending_child.take(), scale) {
                     Ok(t) => {
                         // A successful build means the OS accepted the icon
                         // (Shell_NotifyIcon / NSStatusItem / SNI registration),
@@ -472,6 +474,18 @@ pub fn run(with_window: bool) -> Result<(), String> {
                     && w.id() == window_id
                 {
                     w.notify_window_state();
+                }
+            }
+
+            Event::WindowEvent {
+                event: WindowEvent::ScaleFactorChanged { scale_factor, .. },
+                window_id,
+                ..
+            } => {
+                if let Some(w) = &window
+                    && w.id() == window_id
+                {
+                    w.rescale_icons(scale_factor);
                 }
             }
 

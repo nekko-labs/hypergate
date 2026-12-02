@@ -128,14 +128,10 @@ impl ManagerWindow {
             .with_inner_size(Self::default_size(target))
             .with_min_inner_size(LogicalSize::new(MINIMUM.0, MINIMUM.1));
         builder = Self::without_titlebar(builder);
-        // Windows and Linux take the icon per-window; macOS ignores it (the
-        // Dock/switcher icon comes from the .app bundle instead).
-        if let Ok(mark) = icon::window_icon() {
-            builder = builder.with_window_icon(Some(mark));
-        }
         let window = builder
             .build(target)
             .map_err(|e| format!("could not create the manager window: {e}"))?;
+        Self::set_icons(&window, window.scale_factor());
 
         let webview = match html {
             Some(html) => Self::attach_html(&window, proxy, html)?,
@@ -403,6 +399,26 @@ impl ManagerWindow {
     /// Pushed rather than polled, and pushed on every resize: snapping to half
     /// the screen and double-clicking the title bar both change the answer
     /// without going through our button.
+    /// Windows and Linux take the icon per-window; macOS ignores it (the
+    /// Dock/switcher icon comes from the .app bundle instead). On Windows the
+    /// taskbar button gets its own frame, sized for the monitor the window is
+    /// on, rather than the system shrinking one large bitmap into a blur.
+    fn set_icons(window: &Window, scale: f64) {
+        if let Ok(mark) = icon::window_icon(scale) {
+            window.set_window_icon(Some(mark));
+        }
+        #[cfg(windows)]
+        if let Ok(mark) = icon::taskbar_icon(scale) {
+            use tao::platform::windows::WindowExtWindows;
+            window.set_taskbar_icon(Some(mark));
+        }
+    }
+
+    /// Moved to a monitor with a different scale: swap in the frames that fit it.
+    pub fn rescale_icons(&self, scale: f64) {
+        Self::set_icons(&self.window, scale);
+    }
+
     pub fn notify_window_state(&self) {
         let maximized = self.window.is_maximized();
         let _ = self.webview.evaluate_script(&format!(

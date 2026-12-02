@@ -1,10 +1,27 @@
-//! Colored desktop icons are generated from the same SVG as the web favicons.
-//! The macOS status item keeps its own monochrome, system-tinted ring.
+//! Colored desktop icons come from `assets/hypergate-mark.svg`: the favicon's
+//! gate without its tile, since a taskbar, tray or Start menu draws its own
+//! backdrop. The macOS status item keeps its own monochrome, system-tinted ring.
 
 use tray_icon::Icon;
 
 const ICO: &[u8] = include_bytes!("../assets/hypergate.ico");
+/// The tray icon off Windows: the macOS template, and what Linux trays scale.
+#[cfg(any(not(windows), test))]
 const SIZE: u32 = 32;
+
+/// The frames `scripts/gen-icon.mjs` renders, smallest first: every size
+/// Windows asks for at 100/125/150/200% scaling, so the system can be handed
+/// pixels it draws as-is instead of resampling one large bitmap into a blur.
+#[cfg(any(windows, test))]
+const SIZES: [u32; 12] = [16, 20, 24, 30, 32, 36, 40, 48, 64, 96, 128, 256];
+
+/// The smallest frame covering `logical` pixels at `scale`. Rounding up means
+/// the system only ever shrinks a frame, which stays sharp; enlarging blurs.
+#[cfg(any(windows, test))]
+fn frame_for(logical: u32, scale: f64) -> u32 {
+    let want = (logical as f64 * scale.max(1.0)).round() as u32;
+    SIZES.into_iter().find(|&size| size >= want).unwrap_or(256)
+}
 
 /// Our generated ICO uses 32-bit uncompressed DIBs. Reuse those frames for
 /// native UI icons instead of bundling separate rasters or drawing a second mark.
@@ -54,18 +71,39 @@ fn template_rgba() -> Vec<u8> {
     out
 }
 
-pub fn tray_icon() -> Result<Icon, String> {
+/// `scale` is the primary display's scale factor. Windows draws the
+/// notification area at its 16px small-icon size times that, so the icon is the
+/// exact frame; Linux trays scale whatever they get, and macOS uses the template.
+pub fn tray_icon(#[allow(unused)] scale: f64) -> Result<Icon, String> {
     #[cfg(target_os = "macos")]
-    let rgba = template_rgba();
+    let (rgba, size) = (template_rgba(), SIZE);
+    #[cfg(windows)]
+    let size = frame_for(16, scale);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let size = SIZE;
     #[cfg(not(target_os = "macos"))]
-    let rgba = rgba_at(SIZE);
-    Icon::from_rgba(rgba, SIZE, SIZE).map_err(|e| format!("could not build the tray icon: {e}"))
+    let rgba = rgba_at(size);
+    Icon::from_rgba(rgba, size, size).map_err(|e| format!("could not build the tray icon: {e}"))
 }
 
-pub fn window_icon() -> Result<tao::window::Icon, String> {
-    const WINDOW_SIZE: u32 = 64;
-    tao::window::Icon::from_rgba(rgba_at(WINDOW_SIZE), WINDOW_SIZE, WINDOW_SIZE)
-        .map_err(|e| format!("could not build the window icon: {e}"))
+fn native_icon(size: u32) -> Result<tao::window::Icon, String> {
+    tao::window::Icon::from_rgba(rgba_at(size), size, size).map_err(|e| format!("could not build the window icon: {e}"))
+}
+
+/// The window's own icon (`ICON_SMALL` on Windows: Alt+Tab and the title bar
+/// area) at the window's scale. Linux docks scale it, so they get a large one.
+pub fn window_icon(#[allow(unused)] scale: f64) -> Result<tao::window::Icon, String> {
+    #[cfg(windows)]
+    return native_icon(frame_for(16, scale));
+    #[cfg(not(windows))]
+    native_icon(64)
+}
+
+/// The taskbar button's icon (`ICON_BIG`). Windows 10 and 11 draw taskbar
+/// buttons at 24px times the display scale.
+#[cfg(windows)]
+pub fn taskbar_icon(scale: f64) -> Result<tao::window::Icon, String> {
+    native_icon(frame_for(24, scale))
 }
 
 #[cfg(target_os = "macos")]
@@ -92,23 +130,31 @@ pub fn is_template() -> bool {
 mod tests {
     use super::*;
 
-    const SIZES: [u32; 6] = [16, 32, 48, 64, 128, 256];
-
     #[test]
-    fn the_colored_icon_has_clear_corners_and_a_dark_open_center() {
+    fn the_colored_icon_is_a_ring_on_nothing() {
         for size in SIZES {
             let buf = rgba_at(size);
             assert_eq!(buf.len(), (size * size * 4) as usize);
-            assert_eq!(&buf[..4], &[0; 4], "transparent corner at {size}px");
-            let i = ((size / 2 * size + size / 2) * 4) as usize;
-            assert_eq!(buf[i + 3], 255, "opaque tile at {size}px");
-            assert!(
-                buf[i] < 40 && buf[i + 1] < 40 && buf[i + 2] < 65,
-                "dark center at {size}px"
-            );
-            let ring = ((size / 2 * size + size * 4 / 5) * 4) as usize;
-            assert!(buf[ring + 1] > 100 && buf[ring + 2] > 125, "cyan ring at {size}px");
+            let px = |x: u32, y: u32| &buf[((y * size + x) * 4) as usize..][..4];
+            assert_eq!(px(0, 0), &[0; 4], "transparent corner at {size}px");
+            assert_eq!(px(size / 2, size / 2)[3], 0, "open center at {size}px");
+            // Due right of center, mid-ring (radius 38 of 100): solid and cyan.
+            let ring = px(size / 2 + size * 38 / 100, size / 2);
+            assert_eq!(ring[3], 255, "opaque ring at {size}px");
+            assert!(ring[1] > 100 && ring[2] > 125, "cyan ring at {size}px");
         }
+    }
+
+    #[test]
+    fn picks_a_frame_the_system_only_has_to_shrink() {
+        assert_eq!(frame_for(16, 1.0), 16);
+        assert_eq!(frame_for(16, 1.25), 20);
+        assert_eq!(frame_for(24, 1.25), 30);
+        assert_eq!(frame_for(24, 1.5), 36);
+        assert_eq!(frame_for(24, 1.75), 48, "42px is drawn from the 48px frame");
+        assert_eq!(frame_for(24, 2.0), 48);
+        assert_eq!(frame_for(16, 0.5), 16, "never below the base size");
+        assert_eq!(frame_for(256, 4.0), 256);
     }
 
     #[test]
