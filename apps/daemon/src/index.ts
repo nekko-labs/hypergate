@@ -78,6 +78,7 @@ import {
   releaseNotesFromGithub,
   latestFromNpm,
   macosInstallerFromGithub,
+  windowsInstallerFromGithub,
   releaseUrlFor,
   shellPackageFor,
   updatePlan,
@@ -432,6 +433,7 @@ const NPM_URL = process.env.HYPERGATE_UPDATE_NPM_URL ?? NPM_FEED_URL;
 const GITHUB_URL = process.env.HYPERGATE_UPDATE_GITHUB_URL ?? GITHUB_FEED_URL;
 
 interface UpdateCache {
+  installerUrl?: string;
   checkedAt: string;
   latest?: string;
   source?: 'npm' | 'github';
@@ -501,7 +503,8 @@ const fetchLatest = async (): Promise<UpdateCache> => {
   const checkedAt = new Date().toISOString();
   try {
     const macosApp = installChannel() === 'installer' && process.platform === 'darwin';
-    const npmDoc = macosApp ? undefined : await fetchJson(NPM_URL, ctrl.signal).catch(() => undefined);
+    const windowsSetup = installChannel() === 'installer' && process.platform === 'win32';
+    const npmDoc = macosApp || windowsSetup ? undefined : await fetchJson(NPM_URL, ctrl.signal).catch(() => undefined);
     const fromNpm = latestFromNpm(npmDoc);
     if (fromNpm) {
       const newer = isNewerVersion(fromNpm, VERSION);
@@ -518,6 +521,11 @@ const fetchLatest = async (): Promise<UpdateCache> => {
     if (fromGithub) {
       // The release carries both the npm tarballs and the signed macOS disk
       // images, so each install channel downloads the artifact it can replace.
+      if (windowsSetup) {
+        return { checkedAt, latest: fromGithub, source: 'github', releaseUrl: releaseUrlFor(fromGithub),
+          releaseNotes: releaseNotesFromGithub(ghDoc, fromGithub),
+          installerUrl: windowsInstallerFromGithub(ghDoc, fromGithub, process.arch) };
+      }
       const sumsAsset = (ghDoc as { assets?: { name?: string; browser_download_url?: string }[] } | undefined)?.assets?.find(
         (a) => a.name === 'SHA256SUMS',
       );
@@ -569,6 +577,9 @@ const updateInfo = (cache = loadUpdateCache()): UpdateInfo => {
     canDownload: assets.length > 0,
     downloadSize: size || undefined,
     ...plan,
+    ...(available && channel === 'installer' && process.platform === 'win32' && cache?.installerUrl
+      ? { installerUrl: cache.installerUrl, note: 'Run the downloaded installer over your existing copy. No uninstall is needed; your servers and settings stay in place.' }
+      : {}),
     ...(available && channel === 'installer' && process.platform === 'darwin' && assets.length === 0
       ? { canApply: false, note: 'This release does not carry a signed disk image for this Mac.' }
       : {}),

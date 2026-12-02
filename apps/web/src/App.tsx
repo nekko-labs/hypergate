@@ -1177,7 +1177,8 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
               {info?.canApply && <button className="btn sm btn-primary" onClick={() => void u.install()}>Retry</button>}
               <button className="btn sm" onClick={() => { setOpen(false); onOpenUpdates(); }}>Details</button>
             </> : <>
-              {!info?.canApply ? <button className="btn sm btn-accent" onClick={() => { setOpen(false); onOpenUpdates(); }}>How to update</button>
+              {info?.installerUrl ? <a className="btn sm btn-primary" href={info.installerUrl} target="_blank" rel="noreferrer">Download installer</a>
+                : !info?.canApply ? <button className="btn sm btn-accent" onClick={() => { setOpen(false); onOpenUpdates(); }}>How to update</button>
                 : <button className="btn sm btn-primary" onClick={() => void u.install()}>{ready ? 'Install & restart' : 'Download & install'}</button>}
               {info?.canApply && !ready && <button className="btn sm" disabled={!info.canDownload}
                 title={info.downloadSize ? fmtBytes(info.downloadSize) : undefined} onClick={() => void u.download()}>Download only</button>}
@@ -2956,7 +2957,7 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
             : 'Update check';
 
   return (
-    <div className="list-row setting-row">
+    <div className={`list-row setting-row${info.installerUrl ? ' windows-update-row' : ''}`}>
       <div className="setting-text">
         <div className="setting-label">{headline}</div>
         <div className="small muted">
@@ -3007,6 +3008,9 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
         )}
       </div>
       <div className="row" style={{ flex: 'none' }}>
+        {info.installerUrl && info.updateAvailable && !busy && (
+          <a className="btn sm btn-primary" href={info.installerUrl} target="_blank" rel="noreferrer">Download installer</a>
+        )}
         {info.releaseUrl && info.updateAvailable && (
           <a className="btn sm" href={info.releaseUrl} target="_blank" rel="noreferrer">Release notes</a>
         )}

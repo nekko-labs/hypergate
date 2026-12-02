@@ -255,6 +255,15 @@ export function assetsFromGithub(
   return main ? out : [];
 }
 
+/** Return only a published, version-pinned setup.exe on the official repository. */
+export function windowsInstallerFromGithub(doc: unknown, version: string, arch: string): string | undefined {
+  if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version) || (arch !== 'x64' && arch !== 'arm64')) return;
+  const name = `hypergate-${version}-windows-${arch}-setup.exe`;
+  const url = `https://github.com/${UPDATE_REPO}/releases/download/v${version}/${name}`;
+  const assets = (doc as { assets?: { name?: string; browser_download_url?: string }[] } | null)?.assets;
+  return Array.isArray(assets) && assets.some(a => a?.name === name && a.browser_download_url === url) ? url : undefined;
+}
+
 export function macosInstallerFromGithub(
   doc: unknown,
   version: string,

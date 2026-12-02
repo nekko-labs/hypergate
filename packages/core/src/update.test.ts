@@ -10,6 +10,7 @@ import {
   downloadableUrl,
   latestFromNpm,
   macosInstallerFromGithub,
+  windowsInstallerFromGithub,
   parseSha256Sums,
   releaseUrlFor,
   shellPackageFor,
@@ -299,5 +300,20 @@ describe('releaseNotesFromGithub', () => {
     expect(releaseNotesFromGithub({ ...release, draft: true }, '1.39.0')).toBeUndefined();
     expect(releaseNotesFromGithub({ ...release, body: [] }, '1.39.0')).toBeUndefined();
     expect(releaseNotesFromGithub(undefined, '1.39.0')).toBeUndefined();
+  });
+});
+
+describe('Windows installer offers', () => {
+  it.each(['x64', 'arm64'])('selects only the published %s setup for this version', arch => {
+    const name = `hypergate-1.38.3-windows-${arch}-setup.exe`;
+    const url = `https://github.com/nekko-labs/hypergate/releases/download/v1.38.3/${name}`;
+    const doc = { assets: [{ name, browser_download_url: url }] };
+    expect(windowsInstallerFromGithub(doc, '1.38.3', arch)).toBe(url);
+    expect(windowsInstallerFromGithub(doc, '1.38.4', arch)).toBeUndefined();
+    expect(windowsInstallerFromGithub(doc, '1.38.3', arch === 'x64' ? 'arm64' : 'x64')).toBeUndefined();
+    expect(windowsInstallerFromGithub(doc, '1.38.3', 'ia32')).toBeUndefined();
+    expect(windowsInstallerFromGithub({}, '1.38.3', arch)).toBeUndefined();
+    doc.assets[0].browser_download_url = 'https://example.com/setup.exe';
+    expect(windowsInstallerFromGithub(doc, '1.38.3', arch)).toBeUndefined();
   });
 });
