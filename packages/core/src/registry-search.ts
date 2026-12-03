@@ -97,7 +97,7 @@ export function officialFromNamespace(namespace: string): boolean | undefined {
 
 /**
  * The registry namespaces Nekko Labs publishes under: its verified domain
- * (`com.nekkolabs/floop`) and its GitHub organisation (`io.github.nekko-labs/hypergate`).
+ * (`com.nekkolabs/floop`, `com.nekkolabs/hypergate`) and its GitHub organisation (`io.github.nekko-labs`).
  * Only the owner of each can publish there, so the tag can't be claimed by anyone else.
  */
 const NEKKO_LABS_NAMESPACES = new Set(['com.nekkolabs', 'io.github.nekko-labs']);

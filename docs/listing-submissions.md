@@ -91,39 +91,47 @@ code change.
 
 ### 3. MCP registry
 
-`server.json` is committed, and `mcp-publisher` reads it:
+Hypergate is listed as **`com.nekkolabs/hypergate`**, and the
+[MCP Registry workflow](../.github/workflows/mcp-registry.yml) does it: `release.yml`
+runs it after every release, and it can be run by hand for any tag (no tag means
+the latest release).
+
+**Why `com.nekkolabs`.** Hypergate's own trust logic, `officialFromNamespace()` in
+`packages/core/src/registry-search.ts`, reads a reverse-DNS namespace as
+domain-verified and an `io.github.*` one as community, so only a domain namespace
+earns the **✓ Official** chip, including inside Hypergate's own catalog. The
+`v=MCPv1` TXT record on nekkolabs.com already proves `com.nekkolabs/floop`, and the
+same record covers every `com.nekkolabs/*` server, so this needed no new DNS. (It
+replaced the earlier, never-published `io.github.nekko-labs/hypergate`.) In
+Hypergate's search, "hypergate" and "floop" are aliases of `com.nekkolabs` in
+`OFFICIAL_ALTERNATIVES`, so a search by product name keeps the Official verdict.
+
+**What gets listed.** The registry only takes npm packages that are actually on
+npmjs.com, and `hypergated` is published there only when `NPM_TOKEN` is set. So
+each release is listed by its **`.mcpb`** (`hypergate-<version>.mcpb`, a GitHub
+release asset, by URL and SHA-256; the workflow builds and attaches it if the
+release doesn't carry one), plus the **npm package** when that version is on npm.
+`scripts/registry-server-json.mjs` writes that release's `server.json` from the
+committed one and refuses what the registry would refuse.
+
+**What the workflow needs.** The `MCP_PRIVATE_KEY` repo secret: the nekkolabs.com
+ed25519 key, as the PEM file or as the 64-character hex seed. `mcp-publisher`
+v1.8.9 only takes it as `--private-key` in hex; the workflow converts a PEM and
+masks it. Without the secret or the TXT record, or when the version is already
+listed, the workflow says so and stops. To set it from the Mac that holds the key:
 
 ```bash
-mcp-publisher login github     # as the nekko-labs org
-mcp-publisher publish
+gh secret set MCP_PRIVATE_KEY -R nekko-labs/hypergate < ~/.config/mcp-registry/nekkolabs.com-ed25519.pem
 ```
 
-The registry checks two things that are easy to get wrong, so both are wired
-rather than remembered:
+Still wired rather than remembered:
 
-- **`mcpName` must match.** The published `hypergated` package carries
-  `mcpName`, and `scripts/build-npm.mjs` reads it out of `server.json` so the
-  two cannot drift.
+- **`mcpName` must match.** The `hypergated` package carries `mcpName`, and
+  `scripts/build-npm.mjs` reads it out of `server.json` so the two cannot drift.
 - **Versions must agree.** `server.json` states the version twice (its own and
   the npm package's); `scripts/bump-version.mjs` moves both, and
-  `npm run version:check` fails on drift.
-- **Use the released version, not the committed one.** PRs no longer bump the
-  version (TASKS.md §4.1): releases stamp it from the tag at build time, so the
-  committed `server.json` (and the plugin and marketplace manifests the Claude
-  Code marketplace reads from Git) can trail the newest release. Before
-  publishing, stamp the release you are listing:
-  `node scripts/bump-version.mjs "$(node scripts/nightly-version.mjs --last | sed 's/^v//')"`,
-  publish, and don't commit the stamp.
-
-There is a nice wrinkle in the namespace choice. `server.json` currently claims
-`io.github.nekko-labs/hypergate`, which is verified by GitHub org ownership and
-needs no DNS work. But Hypergate's own trust logic —
-`officialFromNamespace()` in `packages/core/src/registry-search.ts` — reads a
-reverse-DNS namespace as domain-verified and an `io.github.*` one as community.
-Publishing as `app.hypergate/hypergate` instead would earn the **✓ Official**
-chip, including inside Hypergate's own catalog. It costs a DNS TXT record on
-`hypergate.app` and a matching `mcpName` bump. Worth doing, deliberately, rather
-than by accident.
+  `npm run version:check` fails on drift. The workflow lists the *released*
+  version (the tag), not the committed one, which can trail it.
 
 ## What still needs a human
 
@@ -131,8 +139,7 @@ than by accident.
 | --- | --- |
 | Submit the plugin | an account at `clau.de/plugin-directory-submission` |
 | Submit the `.mcpb` | the desktop-extension form, plus a signing certificate |
-| `mcp-publisher publish` | a GitHub login as `nekko-labs` |
-| Domain namespace (optional) | a TXT record on `hypergate.app` |
+| The registry listing | the `MCP_PRIVATE_KEY` secret on this repo (the nekkolabs.com key, see above) |
 
 Everything a repo can carry is in the repo. What is left is accounts and a
 certificate.

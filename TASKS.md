@@ -614,6 +614,18 @@ Measure adoption without exporting local gateway activity. See [SPEC §3.14](SPE
 - [ ] Verify the actual packaged Manager webview (not the simulated shell-marker browser).
 - [ ] Verify the configured PostHog destination and expected event shape for the built release surfaces before marking collection live.
 
+## Epic 78: Hypergate is an official MCP server (release pending)
+
+Philip: *"I want to have hypergate as an official mcp server"*, the day Floop went live in the registry as `com.nekkolabs/floop`.
+
+- [x] **Domain namespace, not the GitHub one**: `server.json` claims `com.nekkolabs/hypergate` (was the never-published `io.github.nekko-labs/hypergate`). Hypergate's own `officialFromNamespace()` reads `io.github.*` as community, so only a domain namespace can show as Official, and the nekkolabs.com TXT record that proves Floop proves this one too: no new DNS. `mcpName` follows automatically through `build-npm.mjs`. · [spec](SPEC.md#39-distribution-shipped)
+- [x] **Listed by the `.mcpb`, since npm isn't published**: the registry only takes npm packages that are on npmjs.com, and `hypergated` isn't (no `NPM_TOKEN`). The bundle is a GitHub release asset, which the registry accepts by URL and SHA-256. `scripts/registry-server-json.mjs` writes the release's `server.json` (version, `.mcpb` URL and hash, plus the npm package only when that version is really on npm) and rejects what the registry would.
+- [x] **`mcp-registry.yml`**: after every release (a `registry` job in `release.yml`, separate so it can never cost a release), or by hand for any tag: builds and attaches `hypergate-<version>.mcpb` if the release lacks it, signs in with the nekkolabs.com key (`--private-key`, hex or PEM accepted, masked), and publishes with the cosign-verified `mcp-publisher` v1.8.9. Stops with a notice without `MCP_PRIVATE_KEY`, without the TXT record, or when the version is already listed.
+- [x] **Official in Hypergate's own search**: since da33120 a search hit is Official only when its publisher owns the searched service, so `com.nekkolabs` lost a search for "floop" or "hypergate". Both product names are now aliases of the namespace in `OFFICIAL_ALTERNATIVES`, like `jira` for `com.atlassian`, and the description names Nekko Labs (the label the check looks for). A third party's Hypergate wrapper still reads as verified, not Official.
+- [x] **Verified**: 459 core tests pass (new: Nekko Labs owns "floop" and "hypergate"; another verified publisher's wrapper does not), 4 new `registry-server-json` tests, `version:check` agrees, both workflow files parse. `npm run build:mcpb` builds the 677 KB bundle locally. The daemon suite's 8 failures on this Windows machine are platform tests that also fail on `main` here; CI (Linux) is the gate.
+- [ ] **`MCP_PRIVATE_KEY` on this repo**: the key lives on Philip's Mac (`~/.config/mcp-registry/nekkolabs.com-ed25519.pem`) and in nekko-labs/floop's secrets, which can't be read back. Then run **MCP Registry** for the latest release, or wait for the next nightly.
+- [ ] **Signed `.mcpb`**: unsigned today (Claude Desktop warns "unverified"); same certificate as the Desktop extension submission.
+
 ## Epic 77: major releases and the people behind them (v1.37.0)
 
 - [x] Verify the featured tags are published and match the changes, merged PRs, and contributor handles on GitHub. · [#135](https://github.com/nekko-labs/hypergate/issues/135)
