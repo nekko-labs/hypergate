@@ -1,0 +1,165 @@
+name: MCP Registry
+
+# Lists a release of Hypergate in the official MCP Registry
+# (registry.modelcontextprotocol.io) as com.nekkolabs/hypergate. The namespace is
+# proved by the `v=MCPv1` TXT record on nekkolabs.com, the same proof that lists
+# com.nekkolabs/floop; its ed25519 private key is the MCP_PRIVATE_KEY secret.
+# A domain namespace is what Hypergate's own officialFromNamespace() reads as
+# Official (io.github.* reads as community).
+#
+# Release runs this after every release. Run it by hand to list a release that
+# is already out (no tag: the latest release). Without the secret or the TXT
+# record, or when that version is already listed, it says so and stops.
+#
+# The listing points at the release's `.mcpb` (built here at the release
+# version and attached if the release doesn't carry one yet), and also at the
+# `hypergated` npm package when that version is really on npm.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to list, e.g. v1.38.5. Empty means the latest release.
+        required: false
+
+permissions:
+  contents: write # attach the .mcpb to the release
+
+concurrency:
+  group: mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.9
+      DOMAIN: nekkolabs.com
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Pick the release
+        id: rel
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${TAG:-}"
+          [ -n "$tag" ] || tag="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          version="${tag#v}"
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::$tag is not a vX.Y.Z release tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # This workflow's own commit, for server.json and the scripts: a release cut
+      # before this workflow existed (or before a server.json change) can still be
+      # listed. The release's own code is checked out below, only to build its .mcpb.
+      - uses: actions/checkout@v4
+
+      - name: Decide whether to publish
+        id: gate
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="$(jq -r .name server.json)"
+          skip() { echo "::notice::Not publishing: $1"; echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ -n "${MCP_PRIVATE_KEY}" ] || skip "the MCP_PRIVATE_KEY secret is not set (the nekkolabs.com key; see docs/listing-submissions.md)"
+          dig +short TXT "$DOMAIN" | grep -q 'v=MCPv1' || skip "no v=MCPv1 TXT record on $DOMAIN"
+          encoded="$(jq -rn --arg n "$name" '$n|@uri')"
+          status="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.modelcontextprotocol.io/v0/servers/${encoded}/versions/${VERSION}")"
+          [ "$status" != "200" ] || skip "$name@$VERSION is already listed"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.publish == 'true'
+        with:
+          node-version: '24'
+          cache: npm
+
+      # The bundle is the same one `npm run build:mcpb` makes, stamped with the
+      # release's version (PRs don't bump it; the tag is the version).
+      - name: Make sure the release carries its .mcpb
+        if: steps.gate.outputs.publish == 'true'
+        id: mcpb
+        env:
+          TAG: ${{ steps.rel.outputs.tag }}
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: |
+          set -euo pipefail
+          file="hypergate-${VERSION}.mcpb"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$file"; then
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern "$file" --clobber
+          else
+            # Built from the release's own code, stamped with its version.
+            git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$TAG" "https://github.com/${GITHUB_REPOSITORY}.git" release-src
+            (cd release-src && npm ci && node scripts/bump-version.mjs "$VERSION" && node scripts/build-mcpb.mjs)
+            cp release-src/dist-mcpb/hypergate.mcpb "$file"
+            gh release upload "$TAG" "$file" -R "$GITHUB_REPOSITORY"
+          fi
+          echo "url=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${file}" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Write server.json for this release
+        if: steps.gate.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.rel.outputs.version }}
+          MCPB_URL: ${{ steps.mcpb.outputs.url }}
+          MCPB_SHA256: ${{ steps.mcpb.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          npm_flag=""
+          if npm view "hypergated@${VERSION}" version >/dev/null 2>&1; then npm_flag="--npm"; fi
+          node scripts/registry-server-json.mjs --version "$VERSION" --mcpb-url "$MCPB_URL" --mcpb-sha256 "$MCPB_SHA256" $npm_flag > server.release.json
+          mv server.release.json server.json
+          cat server.json
+
+      - name: Install cosign
+        if: steps.gate.outputs.publish == 'true'
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        if: steps.gate.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Sign in with the nekkolabs.com DNS proof
+        if: steps.gate.outputs.publish == 'true'
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        # mcp-publisher only takes the key as --private-key, as the 32-byte ed25519
+        # seed in hex. The secret may hold that hex or the PEM file; a PEM is
+        # converted here.
+        run: |
+          set -euo pipefail
+          key="${MCP_PRIVATE_KEY}"
+          if printf '%s' "$key" | grep -q -- '-----BEGIN'; then
+            key="$(printf '%s\n' "$key" | openssl pkey -noout -text | grep -A3 'priv:' | tail -n +2 | tr -d ' :\n')"
+          fi
+          key="$(printf '%s' "$key" | tr -d ' \r\n')"
+          if ! printf '%s' "$key" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+            echo "::error::MCP_PRIVATE_KEY must be an ed25519 private key: 64 hex characters, or the PEM file."
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          ./mcp-publisher login dns --domain "$DOMAIN" --private-key "$key"
+
+      - name: Publish
+        if: steps.gate.outputs.publish == 'true'
+        run: ./mcp-publisher publish

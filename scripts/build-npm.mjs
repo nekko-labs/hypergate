@@ -125,7 +125,7 @@ async function buildMain() {
       {
         name: PKG,
         version,
-        // Ties this package to its MCP registry entry (io.github.nekko-labs/hypergate).
+        // Ties this package to its MCP registry entry (com.nekkolabs/hypergate).
         mcpName,
         description:
           'Hypergate: local-first runtime and manager for MCP servers. Run servers securely, supervise them, and expose one gateway endpoint for any agent harness.',

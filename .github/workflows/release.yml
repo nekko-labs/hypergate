@@ -180,3 +180,14 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" \
             || { gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber \
                  && gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file "$RUNNER_TEMP/notes.md"; }
+
+  # List the release in the official MCP Registry as com.nekkolabs/hypergate.
+  # Its own job, after the release exists, so a registry problem can never cost
+  # a release; without the MCP_PRIVATE_KEY secret it notes that and stops.
+  registry:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/mcp-registry.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

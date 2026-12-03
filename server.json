@@ -1,7 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.nekko-labs/hypergate",
-  "description": "Local-first runtime and manager for MCP servers, behind one gateway endpoint for any agent harness.",
+  "name": "com.nekkolabs/hypergate",
+  "title": "Hypergate",
+  "description": "Nekko Labs Hypergate: local-first manager for MCP servers, behind one gateway for any agent.",
   "version": "1.38.0",
   "websiteUrl": "https://hypergate.app",
   "repository": {

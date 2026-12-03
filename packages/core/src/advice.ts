@@ -156,6 +156,19 @@ export const OFFICIAL_ALTERNATIVES: AlternativeRule[] = [
     reason: 'the Fly CLI ships an MCP server',
     prefer: { name: 'Fly.io', entryId: 'fly', kind: 'mcp', url: 'https://fly.io/docs/flyctl/mcp/' },
   },
+  // Nekko Labs publishes under com.nekkolabs, and its products are not called
+  // "nekkolabs": these are the aliases that let that namespace own a search for
+  // "floop" or "hypergate", the way com.atlassian owns one for "jira".
+  {
+    match: /\bfloop\b/i,
+    reason: 'Nekko Labs hosts Floop’s own MCP server',
+    prefer: { name: 'Nekko Labs Floop', kind: 'mcp', url: 'https://floop-nekko.fly.dev/docs' },
+  },
+  {
+    match: /\bhypergate\b/i,
+    reason: 'Hypergate is made by Nekko Labs',
+    prefer: { name: 'Nekko Labs Hypergate', kind: 'mcp', url: 'https://hypergate.app' },
+  },
 ];
 
 /**

@@ -183,6 +183,23 @@ describe('namespace verification vs first-party', () => {
     expect(adviceForServer(linear, 'linear').kind).toBe('official');
   });
 
+  it('calls Nekko Labs’ own servers Official when searched by product name, and nobody else’s', () => {
+    // com.nekkolabs publishes Floop and Hypergate; the product names are aliases
+    // of the publisher, like jira is of com.atlassian.
+    const hypergate = searchHit({
+      name: 'Hypergate',
+      description: 'Nekko Labs Hypergate: a local-first manager for MCP servers, behind one gateway for any agent.',
+      official: true,
+      publisher: 'com.nekkolabs',
+    });
+    expect(adviceForServer(hypergate, 'hypergate').kind).toBe('official');
+    const floop = searchHit({ name: 'floop', description: 'Nekko Labs Floop: a work tracker for people and agents.', official: true, publisher: 'com.nekkolabs' });
+    expect(adviceForServer(floop, 'floop').kind).toBe('official');
+    // Another verified publisher's Hypergate wrapper is a wrapper.
+    const wrapper = searchHit({ name: 'Acme Hypergate bridge', description: 'Acme tools for Hypergate', official: true, publisher: 'com.acme' });
+    expect(adviceForServer(wrapper, 'hypergate').kind).toBe('verified');
+  });
+
   it('does not call a verified publisher Official for a known service it is not', () => {
     const advice = adviceForServer(searchHit({ name: 'Acme Figma tools', description: 'Figma files', official: true, publisher: 'com.acme' }));
     expect(advice.kind).toBe('verified');
