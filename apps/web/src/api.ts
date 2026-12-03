@@ -36,6 +36,7 @@ import type {
   ApplyUpdateResponse,
   InstructionsStatusResponse,
   InstructionsWriteResponse,
+  ToolUpdatesInfo,
 } from '@hypergate/shared';
 import type { GithubLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
 
@@ -323,6 +324,12 @@ export const api = {
   // Read once: the daemon clears it, so the version that just came up reports
   // the update that produced it exactly one time.
   updateResult: () => j<UpdateResult>('/api/update/result'),
+  // Tool update awareness: CLIs and MCP servers.
+  // `toolUpdates()` is the cached answer; `checkToolUpdates()` triggers a check
+  // (cached for 24h, so calling on page load costs nothing after the first time).
+  toolUpdates: () => j<ToolUpdatesInfo>('/api/tool-updates'),
+  checkToolUpdates: (force = false) =>
+    j<ToolUpdatesInfo>(`/api/tool-updates/check${force ? '?force=1' : ''}`, { method: 'POST' }),
 };
 
 /**

@@ -58,6 +58,11 @@ export function ServerRow({ s, onChange, onToken }: { s: ServerStatus; onChange:
           {s.state === 'ready' && (
             <button className="link-btn" onClick={() => setShowTools(!showTools)}>{s.tools.length} tools {showTools ? '▾' : '▸'}</button>
           )}
+          {s.updateAvailable && s.latestVersion && (
+            <span className="chip" style={{ color: 'var(--warning)', fontWeight: 500 }} title={`Update available: v${s.latestVersion}`}>
+              v{s.latestVersion} available
+            </span>
+          )}
           {s.restarts > 0 && <span className="chip">{s.restarts} restarts</span>}
         </div>
         <div className="row">

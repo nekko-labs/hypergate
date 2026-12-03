@@ -44,10 +44,12 @@ import type {
   TeamSettings,
   InstructionsHarnessInfo,
   InstructionsStatusResponse,
+  ToolUpdatesInfo,
 } from '@hypergate/shared';
 import {
   CREDENTIAL_CATEGORIES,
   UPDATE_CHECK_INTERVAL_MS,
+  TOOL_UPDATE_CHECK_INTERVAL_MS,
   looksSecret,
   mergeCatalogSearch,
   registryConnections,
@@ -484,6 +486,12 @@ export function App() {
   const updater = useUpdater(gateway);
   const { check: checkUpdate } = updater;
 
+  // Tool update awareness: CLI and server update badges.
+  // The daemon caches for 24h so calling on page load costs nothing after the
+  // first time. Results are embedded in api.clis() and api.servers() too; we
+  // keep a separate copy here only to drive the nav count badges.
+  const [toolUpdates, setToolUpdates] = useState<ToolUpdatesInfo | null>(null);
+
   const refresh = useCallback(async () => {
     try {
       const [s, a, c] = await Promise.all([api.servers(), api.analytics().catch(() => null), api.clients().catch(() => null)]);
@@ -512,11 +520,26 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [checkUpdate]);
 
+  useEffect(() => {
+    void api.checkToolUpdates().then(setToolUpdates).catch(() => {});
+    const timer = window.setInterval(
+      () => void api.checkToolUpdates().then(setToolUpdates).catch(() => {}),
+      TOOL_UPDATE_CHECK_INTERVAL_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+
   const running = servers?.filter((s) => s.state === 'ready').length ?? 0;
   const tools = servers?.reduce((n, s) => n + s.tools.length, 0) ?? 0;
   /** Teammates reached over the team listener live beside agents but are listed apart. */
   const people = agents.filter((a) => a.kind === 'person');
   const machineAgents = agents.filter((a) => a.kind !== 'person');
+  const cliUpdateCount = toolUpdates
+    ? Object.keys(toolUpdates.items).filter((k) => k.startsWith('cli:') && toolUpdates.items[k].updateAvailable).length
+    : 0;
+  const serverUpdateCount = toolUpdates
+    ? Object.keys(toolUpdates.items).filter((k) => k.startsWith('server:') && toolUpdates.items[k].updateAvailable).length
+    : 0;
   /** Bumped by the header's actions; each section opens its own adder when it changes. */
 
   // One-click OAuth remains for providers that support it. Token-auth entries
@@ -716,9 +739,19 @@ export function App() {
                             {serverRequests.length}
                           </span>
                         )}
+                        {section.id === 'mcp-servers' && serverUpdateCount > 0 && serverRequests.length === 0 && (
+                          <span className="n-badge" title={`${serverUpdateCount} server update${serverUpdateCount === 1 ? '' : 's'} available`}>
+                            {serverUpdateCount}
+                          </span>
+                        )}
                         {section.id === 'cli' && cliRequests.length > 0 && (
                           <span className="n-badge" title="Agents waiting for a tool to be installed">
                             {cliRequests.length}
+                          </span>
+                        )}
+                        {section.id === 'cli' && cliUpdateCount > 0 && cliRequests.length === 0 && (
+                          <span className="n-badge" title={`${cliUpdateCount} CLI update${cliUpdateCount === 1 ? '' : 's'} available`}>
+                            {cliUpdateCount}
                           </span>
                         )}
                       </button>

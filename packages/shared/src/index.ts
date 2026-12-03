@@ -219,6 +219,14 @@ export interface ServerStatus {
    * `account` alone cannot.
    */
   signedIn?: boolean;
+  /** Latest stable version available from the server's registry, when known. */
+  latestVersion?: string;
+  /**
+   * True when `latestVersion` is strictly newer than the pinned version in the
+   * server's command. Always false when no comparison is possible (not a pinned
+   * npm/pypi command, or the last check failed / has never run).
+   */
+  updateAvailable?: boolean;
 }
 
 /** A curated/known server users can add in one click. */
@@ -535,6 +543,14 @@ export interface CliStatus extends CliTool {
   version?: string;
   /** Absolute path the command resolved to on PATH, when found. */
   path?: string;
+  /** Latest stable version available from the tool's registry, when known. */
+  latestVersion?: string;
+  /**
+   * True when `latestVersion` is strictly newer than the installed `version`.
+   * Always false when no comparison is possible (not installed, no known source,
+   * or the last check failed or has never run).
+   */
+  updateAvailable?: boolean;
 }
 
 /** Result of an ad-hoc "is this command available?" search (any command name). */
@@ -1551,6 +1567,49 @@ export interface UpdatePlan {
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /**
+ * How often the tool-update checker fires when the Manager is open, and the
+ * per-item cache TTL. At most once per day: tool releases are infrequent and
+ * a check per item costs one network round-trip each.
+ */
+export const TOOL_UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** One cached update result for a single CLI or server. Stored by key in `ToolUpdatesCache`. */
+export interface ToolUpdateCacheItem {
+  /** Latest stable version found by the last successful check. */
+  latestVersion?: string;
+  /** The version that was installed or pinned when the check ran. */
+  currentVersion?: string;
+  /** Whether an update was available at check time. */
+  updateAvailable: boolean;
+  /** ISO timestamp of the last check for this item. */
+  checkedAt: string;
+  /** Error from the last check, when it failed. */
+  error?: string;
+}
+
+/**
+ * Persisted to `~/.hypergate/tool-updates.json`.
+ *
+ * Keys are `cli:<id>` or `server:<id>`. The top-level `checkedAt` is the time
+ * of the most recent full check run; individual `checkedAt` fields track when
+ * each item was last looked up.
+ */
+export interface ToolUpdatesCache {
+  /** When the last full batch check ran. */
+  checkedAt?: string;
+  items: Record<string, ToolUpdateCacheItem>;
+}
+
+/** `GET /api/tool-updates` response. */
+export interface ToolUpdatesInfo {
+  items: Record<string, ToolUpdateCacheItem>;
+  /** When the last full batch check ran (ISO), if ever. */
+  checkedAt?: string;
+  /** Whether the check-for-tool-updates setting is on. */
+  enabled: boolean;
+}
+
+/**
  * `GET /api/update` (cached, never fetches) and `POST /api/update/check` (fetches).
  *
  * `latest` is absent until a check has found a published release: with nothing
@@ -2048,6 +2107,22 @@ export interface ProfileRule {
 
 export interface DaemonSettings {
   profileRules?: ProfileRule[];
+}
+
+// ── Tool update awareness ─────────────────────────────────────────────────────
+// Settings additions for the per-CLI and per-server update checker.
+
+export interface DaemonSettings {
+  /**
+   * Whether to check for newer versions of installed CLIs and configured MCP
+   * servers. When off, `GET /api/tool-updates` returns the last cached result
+   * but `POST /api/tool-updates/check` is a no-op. On by default.
+   */
+  checkToolUpdates?: boolean;
+}
+
+export interface UpdateSettingsRequest {
+  checkToolUpdates?: boolean;
 }
 
 /** Which profile applies to a folder, and the rule (or flag) that chose it. */

@@ -33,6 +33,23 @@ export function SettingsView() {
         </div>
       </div>
 
+      <div className="section-title">Updates</div>
+      <div className="panel">
+        {!s ? (
+          <div className="list-row small muted">Loading…</div>
+        ) : (
+          <div className="list">
+            <ToggleRow
+              label="Check for updates to tools and servers"
+              desc="Hypergate checks once a day for newer versions of installed CLIs and configured MCP servers, and shows a badge when one is available. Version lookups hit npm, GitHub releases, or PyPI — no data about your setup leaves your machine."
+              checked={s.checkToolUpdates !== false}
+              disabled={busy === 'checkToolUpdates'}
+              onChange={(v) => void update({ checkToolUpdates: v }, 'checkToolUpdates')}
+            />
+          </div>
+        )}
+      </div>
+
       <div className="section-title">Startup &amp; desktop</div>
       <div className="panel">
         {!s ? (
