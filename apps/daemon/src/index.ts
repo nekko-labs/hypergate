@@ -1,4 +1,4 @@
-import { UPDATE_CHECK_INTERVAL_MS } from '@hypergate/shared';
+import { UPDATE_CHECK_INTERVAL_MS, TOOL_UPDATE_CHECK_INTERVAL_MS } from '@hypergate/shared';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, dirname, resolve, delimiter } from 'node:path';
@@ -91,6 +91,10 @@ import {
   type OAuthStore,
   type InstructionsHarness,
   gatewayIdentity,
+  checkToolUpdates as runToolUpdateChecks,
+  cliCheckInputs,
+  serverCheckInputs,
+  currentToolUpdates,
 } from '@hypergate/core';
 import { registryConnections } from '@hypergate/shared';
 import { openStore } from './store.ts';
@@ -184,6 +188,8 @@ import type {
   InstructionsStatusResponse,
   InstructionsWriteRequest,
   InstructionsWriteResponse,
+  ToolUpdatesCache,
+  ToolUpdatesInfo,
 } from '@hypergate/shared';
 
 /**
@@ -223,6 +229,7 @@ const CLIENTS_PATH = join(DATA_DIR, 'clients.json');
 const SETTINGS_PATH = join(DATA_DIR, 'settings.json');
 const POPULARITY_PATH = join(DATA_DIR, 'popularity.json');
 const UPDATE_PATH = join(DATA_DIR, 'update.json');
+const TOOL_UPDATES_PATH = join(DATA_DIR, 'tool-updates.json');
 const OAUTH_DIR = join(DATA_DIR, 'oauth');
 const TOKEN_KEY = 'bearerToken';
 // `HYPERGATE_PORT` first, because that's what the shell and CLI read: a user who
@@ -367,6 +374,115 @@ const savePopularityCache = (c: PopularityCache): void => {
     /* best-effort; popularity is non-critical */
   }
 };
+// ── Tool update cache ─────────────────────────────────────────────────────────
+// Persisted to ~/.hypergate/tool-updates.json. The check runs at most once per
+// 24h when the manager is open (same pattern as popularity and self-update).
+
+const loadToolUpdatesCache = (): ToolUpdatesCache | undefined => {
+  try {
+    if (existsSync(TOOL_UPDATES_PATH)) return JSON.parse(readFileSync(TOOL_UPDATES_PATH, 'utf8')) as ToolUpdatesCache;
+  } catch {
+    /* ignore a corrupt cache */
+  }
+  return undefined;
+};
+const saveToolUpdatesCache = (c: ToolUpdatesCache): void => {
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(TOOL_UPDATES_PATH, JSON.stringify(c));
+  } catch {
+    /* best-effort; non-critical */
+  }
+};
+/** What is installed and pinned right now, as the check would read it. */
+const toolUpdateInputsNow = async () => [
+  ...cliCheckInputs(await detectClisCached()),
+  ...serverCheckInputs(loadConfig().map((c) => ({ id: c.id, runtime: c.runtime, command: c.command, args: c.args }))),
+];
+
+/**
+ * The cache compared again with what is installed now, so a tool updated (or a
+ * server re-pinned) since the last check stops counting at once.
+ */
+const toolUpdatesInfo = async (cache?: ToolUpdatesCache): Promise<ToolUpdatesInfo> => {
+  const c = cache ?? loadToolUpdatesCache();
+  const enabled = loadSettings().checkToolUpdates !== false;
+  const items = c?.items ? currentToolUpdates(c.items, await toolUpdateInputsNow()) : {};
+  return { items, checkedAt: c?.checkedAt, enabled };
+};
+
+/** The cached latest version for one row, compared with the version it has now. */
+const updateFor = (key: string, current: string | undefined, cache: ToolUpdatesCache | undefined) => {
+  const item = cache?.items?.[key];
+  if (!item) return undefined;
+  return currentToolUpdates({ [key]: item }, [{ key, currentVersion: current }])[key];
+};
+
+/** Merge tool update status into an array of CliStatus entries from the cache. */
+const withCliUpdates = (clis: CliStatus[], cache?: ToolUpdatesCache): CliStatus[] => {
+  const c = cache ?? loadToolUpdatesCache();
+  if (!c?.items) return clis;
+  return clis.map((cli) => {
+    const item = cli.found ? updateFor(`cli:${cli.id}`, cli.version, c) : undefined;
+    if (!item) return cli;
+    return { ...cli, latestVersion: item.latestVersion, updateAvailable: item.updateAvailable };
+  });
+};
+
+/** Merge tool update status into an array of ServerStatus entries from the cache. */
+const withServerUpdates = <T extends { id: string }>(servers: T[], cache?: ToolUpdatesCache): (T & { latestVersion?: string; updateAvailable?: boolean })[] => {
+  const c = cache ?? loadToolUpdatesCache();
+  if (!c?.items) return servers;
+  const pinned = new Map(
+    serverCheckInputs(loadConfig().map((s) => ({ id: s.id, runtime: s.runtime, command: s.command, args: s.args }))).map((i) => [i.key, i.currentVersion]),
+  );
+  return servers.map((srv) => {
+    const key = `server:${srv.id}`;
+    // Not pinned any more (or removed): nothing to compare.
+    if (!pinned.has(key)) return srv;
+    const item = updateFor(key, pinned.get(key), c);
+    if (!item) return srv;
+    return { ...srv, latestVersion: item.latestVersion, updateAvailable: item.updateAvailable };
+  });
+};
+
+/**
+ * Run a tool update check and merge results into the existing cache.
+ * Only runs when the setting is on and the cache is older than 24h (or force=true).
+ * Returns the updated cache.
+ */
+const runToolUpdatesCheck = async (force = false): Promise<ToolUpdatesCache> => {
+  const existing = loadToolUpdatesCache();
+  const enabled = loadSettings().checkToolUpdates !== false;
+  if (!enabled && !force) return existing ?? { items: {} };
+  const now = Date.now();
+  const stale = !existing?.checkedAt || now - new Date(existing.checkedAt).getTime() > TOOL_UPDATE_CHECK_INTERVAL_MS;
+  if (!stale && !force) return existing ?? { items: {} };
+
+  const clis = await detectClisCached();
+  const configs = loadConfig();
+  const inputs = [
+    ...cliCheckInputs(clis),
+    ...serverCheckInputs(configs.map((c) => ({ id: c.id, runtime: c.runtime, command: c.command, args: c.args }))),
+  ];
+
+  const results = await runToolUpdateChecks(inputs);
+  const checkedAt = new Date().toISOString();
+  const items: ToolUpdatesCache['items'] = { ...(existing?.items ?? {}) };
+  for (const [key, result] of results) {
+    items[key] = {
+      latestVersion: result.latestVersion,
+      currentVersion: result.currentVersion,
+      updateAvailable: result.updateAvailable,
+      checkedAt,
+      error: result.error,
+    };
+  }
+  const updated: ToolUpdatesCache = { checkedAt, items };
+  saveToolUpdatesCache(updated);
+  return updated;
+};
+
 /** The npm package a curated `npx` entry installs, minus any trailing @version. */
 const npmPackage = (e: RegistryEntry): string | undefined => {
   if (e.command !== 'npx') return undefined;
@@ -1459,14 +1575,16 @@ const cliBuiltins = (asker?: { id: string; name: string }): GatewayBuiltinTool[]
   {
     name: 'clis_list',
     description:
-      'List the command-line tools Hypergate manages on this machine, with version and path when installed. Pass "query" to also search the installable catalog (npm registry + Homebrew formulae) for tools to add. Check here before installing a CLI some other way or asking the user to.',
+      'List the command-line tools Hypergate manages on this machine, with version, path and update status when installed. `updateAvailable: true` means a newer stable version exists; `latestVersion` names it. Pass "query" to also search the installable catalog (npm registry + Homebrew formulae) for tools to add. Check here before installing a CLI some other way or asking the user to.',
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string', description: 'Optional: search the catalog for tools to install.' } },
     },
     call: async (args) => {
       const query = typeof args.query === 'string' ? args.query.trim() : '';
-      const installed = (await detectClisCached()).map((c) => ({
+      const rawClis = await detectClisCached();
+      const cliCache = loadToolUpdatesCache();
+      const installed = withCliUpdates(rawClis, cliCache).map((c) => ({
         id: c.id,
         name: c.name,
         command: c.command,
@@ -1474,6 +1592,8 @@ const cliBuiltins = (asker?: { id: string; name: string }): GatewayBuiltinTool[]
         version: c.version,
         path: c.path,
         description: c.description,
+        latestVersion: c.latestVersion,
+        updateAvailable: c.updateAvailable ?? false,
       }));
       if (!query) return { clis: installed };
       const ctrl = new AbortController();
@@ -2754,7 +2874,10 @@ if (STDIO_MODE) {
     }
 
     // CLIs section: which command-line tools are installed (local, no network).
-    if (pathname === '/api/clis' && req.method === 'GET') return json(res, 200, await detectClisCached());
+    if (pathname === '/api/clis' && req.method === 'GET') {
+      const clis = await detectClisCached();
+      return json(res, 200, withCliUpdates(clis));
+    }
     // The curated CLI catalog with install routes for this platform. Local too:
     // the rows are built in, only `/api/clis/search` reaches out.
     if (pathname === '/api/clis/catalog' && req.method === 'GET') return json(res, 200, await cliCatalog());
@@ -2963,6 +3086,7 @@ if (STDIO_MODE) {
           cur.agentsSeeAllCredentialNames = b.agentsSeeAllCredentialNames;
         if (typeof b.instructionsPromptDismissed === 'boolean')
           cur.instructionsPromptDismissed = b.instructionsPromptDismissed;
+        if (typeof b.checkToolUpdates === 'boolean') cur.checkToolUpdates = b.checkToolUpdates;
         try {
           ambient.applySettings(b, cur, authScope(req)?.kind === 'master');
         } catch (e) {
@@ -3072,6 +3196,19 @@ if (STDIO_MODE) {
         updater.failed(version, e instanceof Error ? e.message : 'the update could not be started');
       });
       return json(res, 202, { ok: true, command: info.command } as ApplyUpdateResponse);
+    }
+
+    // ── tool update checks (CLIs and MCP servers) ────────────────────────────
+    // GET returns the cached state without touching the network; POST runs a
+    // check if the cache is older than 24h (or force=1 is set). Same pattern
+    // as /api/update and /api/registry/popularity.
+    if (pathname === '/api/tool-updates' && req.method === 'GET') {
+      return json(res, 200, await toolUpdatesInfo());
+    }
+    if (pathname === '/api/tool-updates/check' && req.method === 'POST') {
+      const force = url.searchParams.get('force') === '1';
+      const cache = await runToolUpdatesCheck(force);
+      return json(res, 200, await toolUpdatesInfo(cache));
     }
 
     // ── stop the daemon (the manager UI's Stop button) ───────────────────────
@@ -3903,7 +4040,10 @@ if (STDIO_MODE) {
       return json(res, 200, { ok: true });
     }
 
-    if (pathname === '/api/servers' && req.method === 'GET') return json(res, 200, withLastLog(withAccounts(supervisor.list())));
+    if (pathname === '/api/servers' && req.method === 'GET') {
+      const servers = withLastLog(withAccounts(supervisor.list()));
+      return json(res, 200, withServerUpdates(servers));
+    }
 
     // add a server (custom config, or a registry entry merged with overrides)
     if (pathname === '/api/servers' && req.method === 'POST') {

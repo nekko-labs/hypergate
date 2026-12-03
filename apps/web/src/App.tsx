@@ -44,10 +44,12 @@ import type {
   TeamSettings,
   InstructionsHarnessInfo,
   InstructionsStatusResponse,
+  ToolUpdatesInfo,
 } from '@hypergate/shared';
 import {
   CREDENTIAL_CATEGORIES,
   UPDATE_CHECK_INTERVAL_MS,
+  TOOL_UPDATE_CHECK_INTERVAL_MS,
   looksSecret,
   mergeCatalogSearch,
   registryConnections,
@@ -484,6 +486,12 @@ export function App() {
   const updater = useUpdater(gateway);
   const { check: checkUpdate } = updater;
 
+  // Tool update awareness: CLI and server update badges.
+  // The daemon caches for 24h so calling on page load costs nothing after the
+  // first time. Results are embedded in api.clis() and api.servers() too; we
+  // keep a separate copy here only to drive the nav count badges.
+  const [toolUpdates, setToolUpdates] = useState<ToolUpdatesInfo | null>(null);
+
   const refresh = useCallback(async () => {
     try {
       const [s, a, c] = await Promise.all([api.servers(), api.analytics().catch(() => null), api.clients().catch(() => null)]);
@@ -512,11 +520,26 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [checkUpdate]);
 
+  useEffect(() => {
+    void api.checkToolUpdates().then(setToolUpdates).catch(() => {});
+    const timer = window.setInterval(
+      () => void api.checkToolUpdates().then(setToolUpdates).catch(() => {}),
+      TOOL_UPDATE_CHECK_INTERVAL_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+
   const running = servers?.filter((s) => s.state === 'ready').length ?? 0;
   const tools = servers?.reduce((n, s) => n + s.tools.length, 0) ?? 0;
   /** Teammates reached over the team listener live beside agents but are listed apart. */
   const people = agents.filter((a) => a.kind === 'person');
   const machineAgents = agents.filter((a) => a.kind !== 'person');
+  const cliUpdateCount = toolUpdates
+    ? Object.keys(toolUpdates.items).filter((k) => k.startsWith('cli:') && toolUpdates.items[k].updateAvailable).length
+    : 0;
+  const serverUpdateCount = toolUpdates
+    ? Object.keys(toolUpdates.items).filter((k) => k.startsWith('server:') && toolUpdates.items[k].updateAvailable).length
+    : 0;
   /** Bumped by the header's actions; each section opens its own adder when it changes. */
 
   // One-click OAuth remains for providers that support it. Token-auth entries
@@ -716,9 +739,19 @@ export function App() {
                             {serverRequests.length}
                           </span>
                         )}
+                        {section.id === 'mcp-servers' && serverUpdateCount > 0 && serverRequests.length === 0 && (
+                          <span className="n-badge" title={`${serverUpdateCount} server update${serverUpdateCount === 1 ? '' : 's'} available`}>
+                            {serverUpdateCount}
+                          </span>
+                        )}
                         {section.id === 'cli' && cliRequests.length > 0 && (
                           <span className="n-badge" title="Agents waiting for a tool to be installed">
                             {cliRequests.length}
+                          </span>
+                        )}
+                        {section.id === 'cli' && cliUpdateCount > 0 && cliRequests.length === 0 && (
+                          <span className="n-badge" title={`${cliUpdateCount} CLI update${cliUpdateCount === 1 ? '' : 's'} available`}>
+                            {cliUpdateCount}
                           </span>
                         )}
                       </button>
@@ -1549,6 +1582,11 @@ function ServerRow({ s, agents, onChange, onToken, onOAuthApp }: {
           <span className="chip">{RUNTIME_CHIP[s.runtime] ?? '💻 local'}</span>
           {isRemote && s.url && <span className="chip mono" title={s.url}>{new URL(s.url).host}</span>}
           <AccountChip s={s} />
+          {s.updateAvailable && s.latestVersion && (
+            <span className="chip chip-update" title={`v${s.latestVersion} is out. Change the server's pinned version to take it.`}>
+              v{s.latestVersion} available
+            </span>
+          )}
           {/* Counts are facts about the row, not buttons: the row itself is
               what opens, and it opens onto both of these in full. */}
           <span className="row-meta small muted">
@@ -5485,6 +5523,21 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
     void start({ action, cliId: c.id, manager: chosen?.manager }, c.name);
     setArmed(false);
   };
+  // An update reinstalls over the route the tool came from, which brings in the
+  // newest release; the log shows in the Manage pane. Without a route Hypergate
+  // can drive, it only opens the pane, which says how to manage it instead.
+  const [updateAsked, setUpdateAsked] = useState(false);
+  const update = (): void => {
+    if (!managing) onOpenManage();
+    setManaging(true);
+    setUpdateAsked(true);
+  };
+  // The catalog (and so the route) may still be loading when Update is pressed.
+  useEffect(() => {
+    if (!updateAsked || !entry) return;
+    setUpdateAsked(false);
+    if (chosen) runAction('repair');
+  }, [updateAsked, entry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="list-row cli-tool-row">
@@ -5496,6 +5549,11 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
             <span className="chip mono">{c.command}</span>
             <span className="chip">{c.category}</span>
             {c.version && <span className="small muted">v{c.version}</span>}
+            {c.updateAvailable && c.latestVersion && (
+              <span className="chip chip-update" title={`Update available: v${c.version ?? '?'} to v${c.latestVersion}`}>
+                v{c.latestVersion} available
+              </span>
+            )}
           </div>
           {c.description && <div className="small muted" style={{ marginTop: 3 }}>{c.description}</div>}
           {c.path && <div className="small muted mono" style={{ marginTop: 3, wordBreak: 'break-all' }}>{c.path}</div>}
@@ -5566,6 +5624,16 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
           )}
         </div>
         <div className="row" style={{ gap: 8 }}>
+          {c.updateAvailable && c.latestVersion && (
+            <button
+              className="btn sm btn-accent"
+              disabled={busy}
+              title={chosen ? `Reinstalls through ${chosen.label}, which brings in v${c.latestVersion}` : 'Shows how to update it'}
+              onClick={update}
+            >
+              Update
+            </button>
+          )}
           <button
             className="btn sm"
             onClick={() => {
