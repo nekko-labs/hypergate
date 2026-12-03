@@ -1582,6 +1582,11 @@ function ServerRow({ s, agents, onChange, onToken, onOAuthApp }: {
           <span className="chip">{RUNTIME_CHIP[s.runtime] ?? '💻 local'}</span>
           {isRemote && s.url && <span className="chip mono" title={s.url}>{new URL(s.url).host}</span>}
           <AccountChip s={s} />
+          {s.updateAvailable && s.latestVersion && (
+            <span className="chip chip-update" title={`v${s.latestVersion} is out. Change the server's pinned version to take it.`}>
+              v{s.latestVersion} available
+            </span>
+          )}
           {/* Counts are facts about the row, not buttons: the row itself is
               what opens, and it opens onto both of these in full. */}
           <span className="row-meta small muted">
@@ -5518,6 +5523,21 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
     void start({ action, cliId: c.id, manager: chosen?.manager }, c.name);
     setArmed(false);
   };
+  // An update reinstalls over the route the tool came from, which brings in the
+  // newest release; the log shows in the Manage pane. Without a route Hypergate
+  // can drive, it only opens the pane, which says how to manage it instead.
+  const [updateAsked, setUpdateAsked] = useState(false);
+  const update = (): void => {
+    if (!managing) onOpenManage();
+    setManaging(true);
+    setUpdateAsked(true);
+  };
+  // The catalog (and so the route) may still be loading when Update is pressed.
+  useEffect(() => {
+    if (!updateAsked || !entry) return;
+    setUpdateAsked(false);
+    if (chosen) runAction('repair');
+  }, [updateAsked, entry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="list-row cli-tool-row">
@@ -5529,6 +5549,11 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
             <span className="chip mono">{c.command}</span>
             <span className="chip">{c.category}</span>
             {c.version && <span className="small muted">v{c.version}</span>}
+            {c.updateAvailable && c.latestVersion && (
+              <span className="chip chip-update" title={`Update available: v${c.version ?? '?'} to v${c.latestVersion}`}>
+                v{c.latestVersion} available
+              </span>
+            )}
           </div>
           {c.description && <div className="small muted" style={{ marginTop: 3 }}>{c.description}</div>}
           {c.path && <div className="small muted mono" style={{ marginTop: 3, wordBreak: 'break-all' }}>{c.path}</div>}
@@ -5599,6 +5624,16 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
           )}
         </div>
         <div className="row" style={{ gap: 8 }}>
+          {c.updateAvailable && c.latestVersion && (
+            <button
+              className="btn sm btn-accent"
+              disabled={busy}
+              title={chosen ? `Reinstalls through ${chosen.label}, which brings in v${c.latestVersion}` : 'Shows how to update it'}
+              onClick={update}
+            >
+              Update
+            </button>
+          )}
           <button
             className="btn sm"
             onClick={() => {

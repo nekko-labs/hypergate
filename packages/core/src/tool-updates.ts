@@ -316,3 +316,36 @@ export function serverCheckInputs(
   }
   return out;
 }
+
+/** A cached check result, as `~/.hypergate/tool-updates.json` keeps it. */
+export interface CachedToolUpdate {
+  latestVersion?: string;
+  currentVersion?: string;
+  updateAvailable: boolean;
+  checkedAt: string;
+  error?: string;
+}
+
+/**
+ * The cache as it applies now: each item is compared again with the version
+ * installed or pinned at this moment (`inputs`, from the live CLI scan and
+ * server config), so a tool updated since the last check stops showing an
+ * update, and an item that is no longer installed or configured is left out.
+ * The latest version itself still comes from the last check: nothing here
+ * touches the network.
+ */
+export function currentToolUpdates(
+  items: Record<string, CachedToolUpdate>,
+  inputs: Array<Pick<ToolUpdateCheckInput, 'key' | 'currentVersion'>>,
+): Record<string, CachedToolUpdate> {
+  const out: Record<string, CachedToolUpdate> = {};
+  for (const input of inputs) {
+    const item = items[input.key];
+    if (!item) continue;
+    const current = input.currentVersion ?? item.currentVersion;
+    const updateAvailable =
+      item.latestVersion && current ? compareVersions(item.latestVersion, current) > 0 : item.updateAvailable;
+    out[input.key] = { ...item, currentVersion: current, updateAvailable };
+  }
+  return out;
+}

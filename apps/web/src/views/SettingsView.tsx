@@ -41,7 +41,7 @@ export function SettingsView() {
           <div className="list">
             <ToggleRow
               label="Check for updates to tools and servers"
-              desc="Hypergate checks once a day for newer versions of installed CLIs and configured MCP servers, and shows a badge when one is available. Version lookups hit npm, GitHub releases, or PyPI — no data about your setup leaves your machine."
+              desc="Once a day, while Hypergate is open, it looks up newer versions of the CLIs you have and the MCP servers you pinned, and marks the ones with an update. Only the package names are sent, to npm, PyPI or GitHub."
               checked={s.checkToolUpdates !== false}
               disabled={busy === 'checkToolUpdates'}
               onChange={(v) => void update({ checkToolUpdates: v }, 'checkToolUpdates')}

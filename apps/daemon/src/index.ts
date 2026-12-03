@@ -94,6 +94,7 @@ import {
   checkToolUpdates as runToolUpdateChecks,
   cliCheckInputs,
   serverCheckInputs,
+  currentToolUpdates,
 } from '@hypergate/core';
 import { registryConnections } from '@hypergate/shared';
 import { openStore } from './store.ts';
@@ -393,10 +394,28 @@ const saveToolUpdatesCache = (c: ToolUpdatesCache): void => {
     /* best-effort; non-critical */
   }
 };
-const toolUpdatesInfo = (cache?: ToolUpdatesCache): ToolUpdatesInfo => {
+/** What is installed and pinned right now, as the check would read it. */
+const toolUpdateInputsNow = async () => [
+  ...cliCheckInputs(await detectClisCached()),
+  ...serverCheckInputs(loadConfig().map((c) => ({ id: c.id, runtime: c.runtime, command: c.command, args: c.args }))),
+];
+
+/**
+ * The cache compared again with what is installed now, so a tool updated (or a
+ * server re-pinned) since the last check stops counting at once.
+ */
+const toolUpdatesInfo = async (cache?: ToolUpdatesCache): Promise<ToolUpdatesInfo> => {
   const c = cache ?? loadToolUpdatesCache();
   const enabled = loadSettings().checkToolUpdates !== false;
-  return { items: c?.items ?? {}, checkedAt: c?.checkedAt, enabled };
+  const items = c?.items ? currentToolUpdates(c.items, await toolUpdateInputsNow()) : {};
+  return { items, checkedAt: c?.checkedAt, enabled };
+};
+
+/** The cached latest version for one row, compared with the version it has now. */
+const updateFor = (key: string, current: string | undefined, cache: ToolUpdatesCache | undefined) => {
+  const item = cache?.items?.[key];
+  if (!item) return undefined;
+  return currentToolUpdates({ [key]: item }, [{ key, currentVersion: current }])[key];
 };
 
 /** Merge tool update status into an array of CliStatus entries from the cache. */
@@ -404,7 +423,7 @@ const withCliUpdates = (clis: CliStatus[], cache?: ToolUpdatesCache): CliStatus[
   const c = cache ?? loadToolUpdatesCache();
   if (!c?.items) return clis;
   return clis.map((cli) => {
-    const item = c.items[`cli:${cli.id}`];
+    const item = cli.found ? updateFor(`cli:${cli.id}`, cli.version, c) : undefined;
     if (!item) return cli;
     return { ...cli, latestVersion: item.latestVersion, updateAvailable: item.updateAvailable };
   });
@@ -414,8 +433,14 @@ const withCliUpdates = (clis: CliStatus[], cache?: ToolUpdatesCache): CliStatus[
 const withServerUpdates = <T extends { id: string }>(servers: T[], cache?: ToolUpdatesCache): (T & { latestVersion?: string; updateAvailable?: boolean })[] => {
   const c = cache ?? loadToolUpdatesCache();
   if (!c?.items) return servers;
+  const pinned = new Map(
+    serverCheckInputs(loadConfig().map((s) => ({ id: s.id, runtime: s.runtime, command: s.command, args: s.args }))).map((i) => [i.key, i.currentVersion]),
+  );
   return servers.map((srv) => {
-    const item = c.items[`server:${srv.id}`];
+    const key = `server:${srv.id}`;
+    // Not pinned any more (or removed): nothing to compare.
+    if (!pinned.has(key)) return srv;
+    const item = updateFor(key, pinned.get(key), c);
     if (!item) return srv;
     return { ...srv, latestVersion: item.latestVersion, updateAvailable: item.updateAvailable };
   });
@@ -3178,12 +3203,12 @@ if (STDIO_MODE) {
     // check if the cache is older than 24h (or force=1 is set). Same pattern
     // as /api/update and /api/registry/popularity.
     if (pathname === '/api/tool-updates' && req.method === 'GET') {
-      return json(res, 200, toolUpdatesInfo());
+      return json(res, 200, await toolUpdatesInfo());
     }
     if (pathname === '/api/tool-updates/check' && req.method === 'POST') {
       const force = url.searchParams.get('force') === '1';
       const cache = await runToolUpdatesCheck(force);
-      return json(res, 200, toolUpdatesInfo(cache));
+      return json(res, 200, await toolUpdatesInfo(cache));
     }
 
     // ── stop the daemon (the manager UI's Stop button) ───────────────────────

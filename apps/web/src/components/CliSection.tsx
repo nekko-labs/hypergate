@@ -92,11 +92,6 @@ function CliRow({ c }: { c: CliStatus }) {
             <span className="chip mono">{c.command}</span>
             <span className="chip">{c.category}</span>
             {c.found && c.version && <span className="small muted">v{c.version}</span>}
-          {c.updateAvailable && c.latestVersion && (
-            <span className="chip" style={{ color: 'var(--warning)', fontWeight: 500 }} title={`Update available: v${c.version ?? '?'} → v${c.latestVersion}`}>
-              v{c.latestVersion} available
-            </span>
-          )}
           </div>
           {c.description && <div className="small muted" style={{ marginTop: 3 }}>{c.description}</div>}
           {c.found && c.path && <div className="small muted mono" style={{ marginTop: 3, wordBreak: 'break-all' }}>{c.path}</div>}

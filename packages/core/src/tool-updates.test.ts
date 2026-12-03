@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  currentToolUpdates,
   cliUpdateSource,
   extractNpmPackage,
   extractPypiPackage,
@@ -240,5 +241,33 @@ describe('checkToolUpdates', () => {
     // guard applies when the registry publishes a stable and there is also a prerelease
     // tag, which is the resolver's job, not the update-checker's.
     expect(results.get('cli:some')?.latestVersion).toBe('2.0.0-beta.1');
+  });
+});
+
+describe('currentToolUpdates', () => {
+  const at = '2026-12-04T00:00:00.000Z';
+  it('compares the cached latest with what is installed now and drops what is gone', () => {
+    const items = {
+      'cli:gh': { latestVersion: '2.90.0', currentVersion: '2.88.1', updateAvailable: true, checkedAt: at },
+      'cli:fly': { latestVersion: '0.4.0', currentVersion: '0.3.0', updateAvailable: true, checkedAt: at },
+      'server:fs': { latestVersion: '1.2.0', currentVersion: '1.1.0', updateAvailable: true, checkedAt: at },
+      'cli:old': { latestVersion: '3.0.0', currentVersion: '2.0.0', updateAvailable: true, checkedAt: at },
+    };
+    const now = currentToolUpdates(items, [
+      { key: 'cli:gh', currentVersion: '2.90.0' }, // updated since the check
+      { key: 'cli:fly', currentVersion: '0.3.0' }, // still behind
+      { key: 'server:fs', currentVersion: '1.2.0' }, // re-pinned to the newest
+      { key: 'cli:new' }, // never checked: nothing to say
+    ]);
+    expect(now['cli:gh']).toMatchObject({ updateAvailable: false, currentVersion: '2.90.0' });
+    expect(now['cli:fly'].updateAvailable).toBe(true);
+    expect(now['server:fs'].updateAvailable).toBe(false);
+    expect(now['cli:old']).toBeUndefined();
+    expect(now['cli:new']).toBeUndefined();
+  });
+
+  it('keeps the cached answer when a version is unknown', () => {
+    const items = { 'cli:x': { latestVersion: '2.0.0', updateAvailable: true, checkedAt: at } };
+    expect(currentToolUpdates(items, [{ key: 'cli:x' }])['cli:x'].updateAvailable).toBe(true);
   });
 });
