@@ -55,9 +55,10 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # This workflow's own commit, for server.json and the scripts: a release cut
+      # before this workflow existed (or before a server.json change) can still be
+      # listed. The release's own code is checked out below, only to build its .mcpb.
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.rel.outputs.tag }}
 
       - name: Decide whether to publish
         id: gate
@@ -95,10 +96,10 @@ jobs:
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$file"; then
             gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern "$file" --clobber
           else
-            npm ci
-            node scripts/bump-version.mjs "$VERSION"
-            node scripts/build-mcpb.mjs
-            cp dist-mcpb/hypergate.mcpb "$file"
+            # Built from the release's own code, stamped with its version.
+            git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$TAG" "https://github.com/${GITHUB_REPOSITORY}.git" release-src
+            (cd release-src && npm ci && node scripts/bump-version.mjs "$VERSION" && node scripts/build-mcpb.mjs)
+            cp release-src/dist-mcpb/hypergate.mcpb "$file"
             gh release upload "$TAG" "$file" -R "$GITHUB_REPOSITORY"
           fi
           echo "url=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${file}" >> "$GITHUB_OUTPUT"
