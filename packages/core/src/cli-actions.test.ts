@@ -53,10 +53,29 @@ describe('lifecycleFor', () => {
     expect(lifecycleFor({ label: 'Homebrew', command: 'brew install supabase/tap/supabase' })).toEqual({
       uninstall: 'brew uninstall supabase/tap/supabase',
       repair: 'brew reinstall supabase/tap/supabase',
+      upgrade: 'brew upgrade supabase/tap/supabase',
     });
     expect(lifecycleFor({ label: 'winget', command: 'winget install GitHub.cli' }).uninstall).toBe('winget uninstall GitHub.cli');
     expect(lifecycleFor({ label: 'Scoop', command: 'scoop install gh' }).uninstall).toBe('scoop uninstall gh');
     expect(lifecycleFor({ label: 'yarn', command: 'yarn global add vercel' }).uninstall).toBe('yarn global remove vercel');
+  });
+
+  it.each([
+    ['npm install -g @scope/tool@latest', 'npm update -g @scope/tool'],
+    ['pnpm add -g vercel', 'pnpm update -g vercel'],
+    ['bun add -g vercel', 'bun update -g vercel'],
+    ['yarn global add vercel', 'yarn global upgrade vercel'],
+    ['brew install --cask docker', 'brew upgrade --cask docker'],
+    ['winget install GitHub.cli', 'winget upgrade --id GitHub.cli --exact --disable-interactivity'],
+    ['scoop install gh', 'scoop update gh'],
+    ['choco install gh', 'choco upgrade gh --yes --skip-if-not-installed'],
+    ['pipx install ruff', 'pipx upgrade ruff'],
+    ['uv tool install ruff', 'uv tool upgrade ruff'],
+    ['cargo install ripgrep', undefined],
+  ])('derives only an explicit upgrade for %s', (command, expected) => {
+    const upgrade = lifecycleFor({ label: 'test', command }).upgrade;
+    expect(upgrade).toBe(expected);
+    if (upgrade) expect(parseCuratedCommand(upgrade)).not.toBeNull();
   });
 
   it('gives scripts and download pages no lifecycle commands', () => {
@@ -336,6 +355,7 @@ describe('lifecycleFor casks', () => {
     expect(lifecycleFor({ label: 'Homebrew', command: 'brew install --cask claude-code' })).toEqual({
       uninstall: 'brew uninstall --cask claude-code',
       repair: 'brew reinstall --cask claude-code',
+      upgrade: 'brew upgrade --cask claude-code',
     });
     expect(lifecycleFor({ label: 'Homebrew', command: 'brew install gh' }).uninstall).toBe('brew uninstall gh');
   });

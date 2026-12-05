@@ -1,0 +1,1 @@
+- **CLI updates** now run the detected package manager’s upgrade command, not Repair. Hypergate disables unavailable managers and explains when an installed copy needs to be updated outside the app.

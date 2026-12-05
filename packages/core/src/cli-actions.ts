@@ -205,7 +205,7 @@ const stripVersion = (pkg: string): string => {
  * one install route. Only mechanical inverses: a script or download route has
  * no derivable uninstall, so it gets none.
  */
-export function lifecycleFor(option: CliInstallOption): Pick<CliInstallOption, 'uninstall' | 'repair'> {
+export function lifecycleFor(option: CliInstallOption): Pick<CliInstallOption, 'uninstall' | 'repair' | 'upgrade'> {
   const argv = parseCuratedCommand(option.command);
   if (!argv) return {};
   const manager = managerOf(option);
@@ -214,32 +214,32 @@ export function lifecycleFor(option: CliInstallOption): Pick<CliInstallOption, '
   const pkg = stripVersion(raw);
   switch (manager) {
     case 'npm':
-      return { uninstall: `npm uninstall -g ${pkg}` };
+      return { uninstall: `npm uninstall -g ${pkg}`, upgrade: `npm update -g ${pkg}` };
     case 'pnpm':
-      return { uninstall: `pnpm remove -g ${pkg}` };
+      return { uninstall: `pnpm remove -g ${pkg}`, upgrade: `pnpm update -g ${pkg}` };
     case 'yarn':
-      return { uninstall: `yarn global remove ${pkg}` };
+      return { uninstall: `yarn global remove ${pkg}`, upgrade: `yarn global upgrade ${pkg}` };
     case 'bun':
-      return { uninstall: `bun remove -g ${pkg}` };
+      return { uninstall: `bun remove -g ${pkg}`, upgrade: `bun update -g ${pkg}` };
     case 'brew': {
       // `raw`, not `pkg`: a tap path like supabase/tap/supabase has no version to strip.
       // `--cask` rides along so the reverse command names the cask that was
       // installed rather than a formula that happens to share its name.
       const cask = argv.includes('--cask') ? '--cask ' : '';
-      return { uninstall: `brew uninstall ${cask}${raw}`, repair: `brew reinstall ${cask}${raw}` };
+      return { uninstall: `brew uninstall ${cask}${raw}`, repair: `brew reinstall ${cask}${raw}`, upgrade: `brew upgrade ${cask}${raw}` };
     }
     case 'winget':
-      return { uninstall: `winget uninstall ${raw}` };
+      return { uninstall: `winget uninstall ${raw}`, upgrade: `winget upgrade --id ${raw} --exact --disable-interactivity` };
     case 'scoop':
-      return { uninstall: `scoop uninstall ${raw}` };
+      return { uninstall: `scoop uninstall ${raw}`, upgrade: `scoop update ${raw}` };
     case 'choco':
-      return { uninstall: `choco uninstall ${raw}` };
+      return { uninstall: `choco uninstall ${raw}`, upgrade: `choco upgrade ${raw} --yes --skip-if-not-installed` };
     case 'pipx':
-      return { uninstall: `pipx uninstall ${pkg}`, repair: `pipx reinstall ${pkg}` };
+      return { uninstall: `pipx uninstall ${pkg}`, repair: `pipx reinstall ${pkg}`, upgrade: `pipx upgrade ${pkg}` };
     case 'cargo':
       return { uninstall: `cargo uninstall ${raw}` };
     case 'uv':
-      return { uninstall: `uv tool uninstall ${pkg}` };
+      return { uninstall: `uv tool uninstall ${pkg}`, upgrade: `uv tool upgrade ${pkg}` };
     default:
       return {};
   }

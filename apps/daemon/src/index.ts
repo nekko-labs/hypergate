@@ -104,6 +104,7 @@ import { CredentialRequestStore } from './requests.ts';
 import { ServerInstallRequestStore } from './server-requests.ts';
 import { CliInstallRequestStore } from './cli-requests.ts';
 import { CliJobRunner } from './cli-jobs.ts';
+import { probeCliManager, resolveCliUpgrade } from './cli-upgrade.ts';
 import { GithubLogin } from './github-login.ts';
 import { createAmbientService } from './ambient-service.ts';
 import { hostname, userInfo } from 'node:os';
@@ -784,13 +785,24 @@ const detectClisCached = async (): Promise<CliStatus[]> => {
  * rescanning PATH ~80 times per catalog build.
  */
 const LAUNCHER_NAMES = [...new Set([...CLI_MANAGERS.map((m) => m.command), 'npx', 'pip', 'curl', 'wget', 'powershell'])];
-let launcherMemo: { at: number; found: Set<string> } | undefined;
-const availableLaunchers = (): Set<string> => {
-  if (launcherMemo && Date.now() - launcherMemo.at < 10_000) return launcherMemo.found;
-  const found = new Set(LAUNCHER_NAMES.filter((name) => !!resolveOnPath(name)));
-  launcherMemo = { at: Date.now(), found };
-  return found;
+const managerNames = new Set(CLI_MANAGERS.map((m) => m.command));
+let launcherMemo: { at: number; files: Promise<Map<string, string>> } | undefined;
+const availableLaunchers = (): Promise<Map<string, string>> => {
+  if (launcherMemo && Date.now() - launcherMemo.at < 10_000) return launcherMemo.files;
+  const files = Promise.all(LAUNCHER_NAMES.map(async (name) => [
+    name, managerNames.has(name) ? await probeCliManager(name) : resolveOnPath(name),
+  ] as const)).then((entries) => new Map(entries.filter((entry): entry is readonly [string, string] => !!entry[1])));
+  launcherMemo = { at: Date.now(), files };
+  return files;
 };
+
+const withCliUpgradePlans = async (clis: CliStatus[]): Promise<CliStatus[]> => Promise.all(clis.map(async (cli) => {
+  const tool = cli.updateAvailable && knownCli(cli.id);
+  if (!tool) return cli;
+  const entry = enrichCliInstalls(cliCatalogEntry(tool, process.platform));
+  const { plan } = await resolveCliUpgrade(entry, cli.path, async (name) => (await availableLaunchers()).get(name));
+  return { ...cli, upgrade: plan };
+}));
 
 const annotateCli = async (entry: CliCatalogEntry): Promise<CliCatalogEntry> => {
   const path = resolveOnPath(entry.command);
@@ -804,7 +816,7 @@ const annotateCli = async (entry: CliCatalogEntry): Promise<CliCatalogEntry> => 
   const enriched = enrichCliInstalls(entry);
   // Only the daemon can say what this machine has, so it answers `available`
   // and re-ranks with it; core stays pure and every surface reads one order.
-  const here = availableLaunchers();
+  const here = await availableLaunchers();
   const installs = enriched.installs && orderInstalls(enriched.installs.map((o) => ({ ...o, available: o.requires ? here.has(o.requires) : undefined })));
   const annotated = { ...enriched, installs, ...known };
   // `install` is what the CLI prints and what `hypergate cli install` runs, so
@@ -1497,7 +1509,18 @@ const deriveCliJob = async (
   | { error: string; status: number }
 > => {
   const action = input.action;
-  if (!['install', 'uninstall', 'repair', 'reauth'].includes(action)) return { error: 'unknown action', status: 400 };
+  if (!['install', 'uninstall', 'repair', 'upgrade', 'reauth'].includes(action)) return { error: 'unknown action', status: 400 };
+
+  if (action === 'upgrade') {
+    // Re-resolve both binaries at execution time; a cached UI choice is not authority.
+    const tool = input.cliId && knownCli(String(input.cliId));
+    if (!tool) return { error: 'unknown tool: upgrade needs an installed curated cliId', status: 404 };
+    const entry = enrichCliInstalls(cliCatalogEntry(tool, process.platform));
+    const { plan, argv } = await resolveCliUpgrade(entry, resolveOnPath(tool.command), probeCliManager);
+    if (!argv || !plan.command) return { error: plan.reason ?? 'no upgrade route', status: 409 };
+    if (input.manager && input.manager !== plan.manager) return { error: 'selected manager does not match this installation', status: 409 };
+    return { cliId: entry.id, name: entry.name, action, argv, command: plan.command };
+  }
 
   let entry: CliCatalogEntry | undefined;
   if (input.cliId) {
@@ -2876,7 +2899,7 @@ if (STDIO_MODE) {
     // CLIs section: which command-line tools are installed (local, no network).
     if (pathname === '/api/clis' && req.method === 'GET') {
       const clis = await detectClisCached();
-      return json(res, 200, withCliUpdates(clis));
+      return json(res, 200, await withCliUpgradePlans(withCliUpdates(clis)));
     }
     // The curated CLI catalog with install routes for this platform. Local too:
     // the rows are built in, only `/api/clis/search` reaches out.
@@ -2916,12 +2939,13 @@ if (STDIO_MODE) {
     // Which package managers this machine has, so the UI can offer real choices
     // (an install picker showing brew on a machine without brew is a dead end).
     if (pathname === '/api/clis/managers' && req.method === 'GET') {
+      const launchers = await availableLaunchers();
       const managers: CliManagerInfo[] = CLI_MANAGERS.filter(
         (m) => !m.platforms || m.platforms.includes(process.platform),
-      ).map((m) => ({ id: m.id, label: m.label, command: m.command, found: !!resolveOnPath(m.command) }));
+      ).map((m) => ({ id: m.id, label: m.label, command: m.command, found: launchers.has(m.command) }));
       return json(res, 200, managers);
     }
-    // CLI lifecycle jobs: install / uninstall / repair / reauth, run by the
+    // CLI lifecycle jobs: install / uninstall / repair / upgrade / reauth, run by the
     // daemon with output captured for the UI. Reads are open like the rest of
     // /api/clis; starting or killing one is master-only, like the updater.
     if (pathname === '/api/clis/jobs' && req.method === 'GET') return json(res, 200, cliJobs.list());

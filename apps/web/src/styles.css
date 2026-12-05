@@ -912,6 +912,8 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 .seg button { border: none; background: none; color: var(--ink-3); font-size: 12.5px; font-weight: 550; padding: 5px 13px; border-radius: var(--r-pill); cursor: pointer; font-family: inherit; transition: color .14s, background .14s; }
 .seg button:hover { color: var(--ink-2); }
 .seg button.active { background: var(--card-3); color: var(--ink); box-shadow: var(--shadow), var(--edge-violet); }
+.cli-installs .seg button:disabled,
+.cli-tool-row .seg button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 
 /* ── settings toggles ───────────────────────────────────────────────────── */
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
