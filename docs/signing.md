@@ -5,9 +5,11 @@ still needs a human with an account.
 
 Everything below is **secret-gated**. On-demand artifact builds may remain
 unsigned for local testing, but a tagged release now fails before building the
-macOS jobs when any signing credential is missing. A partially configured set
-also fails instead of producing a signed but unnotarized package. All secrets
-live on the `nekko-labs/hypergate` repo (`gh secret set <NAME>`), and the steps
+macOS or Windows jobs when any signing credential is missing. A partially
+configured set also fails instead of producing a signed but unnotarized package.
+The Linux and macOS secrets live on the `nekko-labs/hypergate` repo
+(`gh secret set <NAME>`); the Windows ones are `nekko-labs` org secrets and
+variables shared with Nekko Agent (see "Windows" below). The steps
 that use them are in `.github/workflows/build-artifacts.yml` and `release.yml`.
 
 ## Status at a glance
@@ -15,7 +17,7 @@ that use them are in `.github/workflows/build-artifacts.yml` and `release.yml`.
 | Platform | Mechanism | Wired | Blocked on |
 | --- | --- | --- | --- |
 | Linux | SHA256SUMS + GPG detached signature | ✅ done, active | nothing, the key is set |
-| Windows | Authenticode via Azure Artifact Signing | ✅ wired, dormant | a signing account (see the geography note) |
+| Windows | Authenticode via Azure Artifact Signing | ✅ done, active | nothing, tagged releases require every signing setting |
 | macOS | Developer ID codesign + notarization | ✅ done, active | nothing, tagged releases require every signing secret |
 
 ## Linux: active now
@@ -44,38 +46,41 @@ If the key is ever lost or leaked, rotate: generate a new one the same way,
 replace the secret and the public key file, note the change in the release
 notes. (The workspace `rotate-keys` skill covers this.)
 
-## Windows: wired, needs a signing account
+## Windows: Azure Artifact Signing, shared with Nekko Agent
 
 The workflow signs `hypergate.exe`, `hypergated.exe` and the NSIS installer
 with [Azure Artifact Signing](https://azure.microsoft.com/en-us/products/artifact-signing)
-(formerly "Trusted Signing", ~$10/month) whenever the `AZURE_*` secrets exist.
+(formerly "Trusted Signing") as **Nekko Labs LLC** (a Wyoming LLC, so the
+US-only public-trust rule is satisfied). A "Verify the Windows signatures" step
+then fails the build unless every exe is `Valid`, signed by that publisher, and
+timestamped. Tagged releases (`require_windows_signing: true`) refuse to build
+when any setting below is missing.
 
-**The geography catch:** public-trust Artifact Signing is currently limited to
-organizations and self-employed individuals in the **US, Canada, EU and UK**.
-Nekko Labs is a Japanese company, so it cannot onboard directly today. (The old
-3-years-of-history requirement is gone since GA; the geo restriction is the one
-that bites.)
+The signing account, certificate profile and CI service principal are the ones
+Nekko Agent uses, stored once at the `nekko-labs` **org** level (visibility:
+all repositories), so a rotation covers both products. Do not add repo-level
+copies: a repo secret silently overrides the org one.
 
-Options, in order of recommendation:
+| Name | Kind | Value |
+| --- | --- | --- |
+| `AZURE_SIGNING_TENANT_ID` | org secret | Nekko Labs Azure tenant |
+| `AZURE_SIGNING_CLIENT_ID` | org secret | app `nekko-agent-release-signing` (role: Artifact Signing Certificate Profile Signer on the account) |
+| `AZURE_SIGNING_CLIENT_SECRET` | org secret | that app's client secret (expires 2028-11-22) |
+| `AZURE_SIGNING_ENDPOINT` | org variable | `https://eus.codesigning.azure.net` |
+| `AZURE_SIGNING_ACCOUNT` | org variable | `nekkolabs-signing` |
+| `AZURE_SIGNING_PROFILE` | org variable | `nekko-agent-public` (Public Trust, `CN=Nekko Labs LLC`) |
+| `AZURE_SIGNING_PUBLISHER` | org variable | `Nekko Labs LLC` (checked against the signer; never change it) |
 
-1. **SignPath Foundation** (free, no geo restriction). SignPath gives free
-   code signing to open-source projects, and Hypergate (MIT) qualifies. Apply at
-   <https://signpath.org/apply>. Approval usually takes days. Their GitHub
-   Action then replaces the three `azure/trusted-signing-action@v2` steps in
-   `build-artifacts.yml`; the gating pattern stays identical.
-2. **Azure Artifact Signing through an eligible entity**. If a US/EU entity
-   ever exists (or Microsoft expands the list; track [their docs](https://learn.microsoft.com/en-us/azure/trusted-signing/)),
-   set these secrets and signing turns on with no code change:
-   `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` (an app
-   registration with the Artifact Signing Certificate Profile Signer role),
-   `AZURE_SIGNING_ENDPOINT` (e.g. `https://eus.codesigning.azure.net`),
-   `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE`.
-3. **A traditional OV certificate** (Certum ~€90/yr has an open-source
-   program and sells to Japan; SSL.com eSigner): cloud-hosted keys, CI-able,
-   but paid and more setup than SignPath for the same result.
+Certificates from Artifact Signing live three days and rotate on their own;
+the RFC 3161 timestamp keeps each signature valid after its certificate
+expires. SmartScreen reputation belongs to the publisher identity, so it is
+shared with Nekko Agent's installers rather than starting from zero.
 
-Until one of these lands, Windows users see the usual SmartScreen "unknown
-publisher" warning; reputation accrues to the certificate once signing starts.
+Check a downloaded build with
+`Get-AuthenticodeSignature .\hypergate-windows-x64-setup.exe`, which should
+report `Valid` and `CN=Nekko Labs LLC, ...`. Releases up to v1.38.6 shipped
+unsigned: until this change the workflow read differently named repo secrets
+that were never set, so every signing step was skipped.
 
 ## macOS: active Developer ID signing and notarization
 

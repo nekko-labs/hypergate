@@ -13,6 +13,9 @@ on:
       require_macos_signing:
         type: boolean
         default: false
+      require_windows_signing:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 jobs:
@@ -23,8 +26,12 @@ jobs:
     # signing step below is skipped and the build ships unsigned, exactly as
     # before. The env indirection exists because `secrets` cannot be read in a
     # step-level `if`. Secret names and setup steps: docs/signing.md.
+    #
+    # Windows reads the `nekko-labs` org-level Azure Artifact Signing settings
+    # shared with Nekko Agent: the service principal as org secrets and the
+    # account/profile as org variables, so one rotation covers every product.
     env:
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SIGNING_CLIENT_ID: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
       MACOS_SIGNING_CERTS_P12: ${{ secrets.MACOS_SIGNING_CERTS_P12 }}
       APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
     strategy:
@@ -77,6 +84,49 @@ jobs:
             exit 1
           fi
 
+      - name: Validate Windows signing configuration
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          REQUIRE_WINDOWS_SIGNING: ${{ inputs.require_windows_signing }}
+          AZURE_SIGNING_TENANT_ID: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          AZURE_SIGNING_CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+        run: |
+          set -euo pipefail
+          names=(
+            AZURE_SIGNING_TENANT_ID
+            AZURE_SIGNING_CLIENT_ID
+            AZURE_SIGNING_CLIENT_SECRET
+            AZURE_SIGNING_ENDPOINT
+            AZURE_SIGNING_ACCOUNT
+            AZURE_SIGNING_PROFILE
+            AZURE_SIGNING_PUBLISHER
+          )
+          missing=()
+          configured=0
+          for name in "${names[@]}"; do
+            if [ -n "${!name:-}" ]; then
+              configured=$((configured + 1))
+            else
+              missing+=("$name")
+            fi
+          done
+          if { [ "$REQUIRE_WINDOWS_SIGNING" = "true" ] || [ "$configured" -gt 0 ]; } \
+            && [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Windows signing configuration is incomplete. Missing: %s\n' "${missing[*]}" >&2
+            echo 'Org secrets and variables are listed in docs/signing.md, "Windows".' >&2
+            exit 1
+          fi
+          if [ "$configured" -gt 0 ]; then
+            echo "Windows: signing with Azure Artifact Signing as $AZURE_SIGNING_PUBLISHER."
+          else
+            echo 'Windows: no signing configuration, building unsigned.'
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -121,15 +171,15 @@ jobs:
       # ── Signing, part 1: the shell binary, so the bare-binary artifact is
       # signed too, not just the installer. ─────────────────────────────────────
       - name: Sign the shell binary (Windows)
-        if: runner.os == 'Windows' && env.AZURE_TENANT_ID != ''
+        if: runner.os == 'Windows' && env.AZURE_SIGNING_CLIENT_ID != ''
         uses: azure/trusted-signing-action@v2
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          azure-tenant-id: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
           files-folder: apps/shell/target/${{ matrix.target }}/release
           files-folder-filter: exe
           file-digest: SHA256
@@ -187,15 +237,15 @@ jobs:
       # can only be signed now. (The shell copy in the payload is already
       # signed; Windows re-signs it harmlessly.) ────────────────────────────────
       - name: Sign the daemon binary (Windows)
-        if: runner.os == 'Windows' && env.AZURE_TENANT_ID != ''
+        if: runner.os == 'Windows' && env.AZURE_SIGNING_CLIENT_ID != ''
         uses: azure/trusted-signing-action@v2
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          azure-tenant-id: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
           files-folder: dist-standalone
           files-folder-filter: exe
           file-digest: SHA256
@@ -244,20 +294,47 @@ jobs:
 
       # ── Signing, part 3: the installers themselves. ──────────────────────────
       - name: Sign the installer (Windows)
-        if: runner.os == 'Windows' && env.AZURE_TENANT_ID != ''
+        if: runner.os == 'Windows' && env.AZURE_SIGNING_CLIENT_ID != ''
         uses: azure/trusted-signing-action@v2
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          azure-tenant-id: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
           files-folder: dist-installers
           files-folder-filter: exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+
+      # A signing step that quietly signs nothing (wrong folder, filter, or a
+      # skipped step) must fail the build, not ship an unsigned installer.
+      - name: Verify the Windows signatures
+        if: runner.os == 'Windows' && env.AZURE_SIGNING_CLIENT_ID != ''
+        shell: pwsh
+        env:
+          AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+          TARGET_DIR: apps/shell/target/${{ matrix.target }}/release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(
+            Get-Item "$env:TARGET_DIR/hypergate.exe"
+            Get-ChildItem dist-standalone -Filter *.exe
+            Get-ChildItem dist-installers -Filter *.exe
+          )
+          if ($files.Count -lt 3) { throw "Expected the shell, daemon and installer, found $($files.Count) exe(s)." }
+          $bad = 0
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            $subject = $sig.SignerCertificate.Subject
+            "{0}: {1} {2} (timestamped: {3})" -f $file.Name, $sig.Status, $subject, [bool]$sig.TimeStamperCertificate
+            if ($sig.Status -ne 'Valid' -or $subject -notmatch "CN=$([regex]::Escape($env:AZURE_SIGNING_PUBLISHER))(,|$)" -or -not $sig.TimeStamperCertificate) {
+              $bad++
+            }
+          }
+          if ($bad -gt 0) { throw "$bad file(s) are not validly signed and timestamped by $env:AZURE_SIGNING_PUBLISHER." }
 
       - name: Notarize, staple, and verify the installer (macOS)
         if: runner.os == 'macOS' && env.APPLE_API_KEY_P8 != ''
