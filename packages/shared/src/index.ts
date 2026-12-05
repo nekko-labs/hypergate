@@ -506,6 +506,16 @@ export interface CliInstallOption {
   uninstall?: string;
   /** The matching reinstall/repair command, when the manager has a better verb than install. */
   repair?: string;
+  /** The matching update/upgrade command, never an install or repair. */
+  upgrade?: string;
+}
+
+export interface CliUpgradePlan {
+  manager?: string;
+  label?: string;
+  command?: string;
+  /** Why this installed copy cannot be upgraded in-app. */
+  reason?: string;
 }
 
 /**
@@ -551,6 +561,7 @@ export interface CliStatus extends CliTool {
    * or the last check failed or has never run).
    */
   updateAvailable?: boolean;
+  upgrade?: CliUpgradePlan;
 }
 
 /** Result of an ad-hoc "is this command available?" search (any command name). */
@@ -573,7 +584,7 @@ export interface CliManagerInfo {
 }
 
 /** What a CLI job is doing to the tool. */
-export type CliJobAction = 'install' | 'uninstall' | 'repair' | 'reauth';
+export type CliJobAction = 'install' | 'uninstall' | 'repair' | 'upgrade' | 'reauth';
 
 export type CliJobStatus = 'running' | 'succeeded' | 'failed' | 'killed';
 

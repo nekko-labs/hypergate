@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import type { CliJob, CliJobAction } from '@hypergate/shared';
+import { managerInvocation } from './cli-upgrade.ts';
 
 /**
  * Lifecycle commands the daemon runs against CLIs on the user's behalf:
@@ -89,7 +91,9 @@ export class CliJobRunner {
     const [file, ...args] = opts.argv;
     // A curated vendor script is a pipeline, so it needs an interpreter; every
     // other job is an argv list spawned with no shell at all.
-    const resolved = opts.script
+    const resolved = opts.action === 'upgrade'
+      ? managerInvocation(file, args)
+      : opts.script
       ? WIN
         ? { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', opts.command] }
         : { file: '/bin/sh', args: ['-c', opts.command] }
@@ -103,7 +107,8 @@ export class CliJobRunner {
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-        env: file === 'brew' ? { ...process.env, HOMEBREW_NO_ASK: '1' } : undefined,
+        windowsVerbatimArguments: 'windowsVerbatimArguments' in resolved && !!resolved.windowsVerbatimArguments,
+        env: basename(file ?? '') === 'brew' ? { ...process.env, HOMEBREW_NO_ASK: '1' } : undefined,
       });
     } catch (e) {
       this.finish(record, 'failed', undefined, e instanceof Error ? e.message : String(e));

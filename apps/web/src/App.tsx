@@ -5231,6 +5231,7 @@ function CliJobPane({ job, onKill, onDismiss }: { job: CliJob; onKill: () => voi
     install: 'installing…',
     uninstall: 'uninstalling…',
     repair: 'repairing…',
+    upgrade: 'upgrading…',
     reauth: 'setting up…',
   };
   return (
@@ -5372,7 +5373,7 @@ function CliInstallRow({ c, token, onJobDone }: {
   // An unprobed route reads as available, not missing: the daemon is the judge,
   // so a hiccup on one request can never dead-end every Install button.
   const pick =
-    routes.find((o) => o.label === sel) ??
+    routes.find((o) => o.label === sel && o.available !== false) ??
     routes.find((o) => o.runner && o.available !== false) ??
     routes.find((o) => o.runner) ??
     routes[0];
@@ -5415,6 +5416,9 @@ function CliInstallRow({ c, token, onJobDone }: {
                     <button
                       key={o.label}
                       className={pick.label === o.label ? 'active' : ''}
+                      disabled={o.available === false}
+                      title={o.available === false ? `${o.label} is unavailable` : undefined}
+                      aria-pressed={pick.label === o.label}
                       onClick={() => {
                         setSel(o.label);
                         setArmed(false);
@@ -5466,7 +5470,7 @@ function CliInstallRow({ c, token, onJobDone }: {
               )}
               {missing && (
                 <div className="small muted">
-                  {pick.requires ?? pick.label} isn't on this machine, so Hypergate can't run this route; copy it or pick another.
+                  {pick.label} is unavailable, so Hypergate can't run this route; copy it or pick another.
                 </div>
               )}
               {pick.note && <div className="small muted">{pick.note}</div>}
@@ -5523,21 +5527,15 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
     void start({ action, cliId: c.id, manager: chosen?.manager }, c.name);
     setArmed(false);
   };
-  // An update reinstalls over the route the tool came from, which brings in the
-  // newest release; the log shows in the Manage pane. Without a route Hypergate
-  // can drive, it only opens the pane, which says how to manage it instead.
-  const [updateAsked, setUpdateAsked] = useState(false);
+  const upgrade = c.upgrade;
+  const showUpgrade = c.updateAvailable && c.latestVersion;
+  const upgradeReason = upgrade?.reason ?? 'No in-app upgrade route is available.';
   const update = (): void => {
+    if (!upgrade?.command || !upgrade.manager) return;
     if (!managing) onOpenManage();
     setManaging(true);
-    setUpdateAsked(true);
+    void start({ action: 'upgrade', cliId: c.id, manager: upgrade.manager }, c.name);
   };
-  // The catalog (and so the route) may still be loading when Update is pressed.
-  useEffect(() => {
-    if (!updateAsked || !entry) return;
-    setUpdateAsked(false);
-    if (chosen) runAction('repair');
-  }, [updateAsked, entry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="list-row cli-tool-row">
@@ -5557,6 +5555,9 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
           </div>
           {c.description && <div className="small muted" style={{ marginTop: 3 }}>{c.description}</div>}
           {c.path && <div className="small muted mono" style={{ marginTop: 3, wordBreak: 'break-all' }}>{c.path}</div>}
+          {showUpgrade && !upgrade?.command && (
+            <div className="small muted" style={{ marginTop: 3 }}>{upgradeReason}</div>
+          )}
           {c.auth && (
             <CliSetupStep
               auth={c.auth}
@@ -5570,6 +5571,15 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
           )}
           {managing && (
             <div style={{ marginTop: 8 }}>
+              {showUpgrade && upgrade?.command && (
+                <div className="cli-install" style={{ marginBottom: 8 }}>
+                  <span className="small muted">update</span>
+                  <code className="mono">{upgrade.command}</code>
+                  <button className="btn sm btn-ghost" onClick={() => copy(`up-${c.id}`, upgrade.command!)}>
+                    {copied === `up-${c.id}` ? 'Copied!' : 'Copy'}
+                  </button>
+                </div>
+              )}
               {routes.length > 1 && (
                 <div className="row wrap-gap" style={{ gap: 8, marginBottom: 8 }}>
                   <span className="small muted">via</span>
@@ -5578,7 +5588,10 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
                       <button
                         key={o.manager}
                         className={chosen?.manager === o.manager ? 'active' : ''}
-                        onClick={() => setManager(o.manager)}
+                        disabled={o.available === false}
+                        title={o.available === false ? `${o.label} is unavailable` : undefined}
+                        aria-pressed={chosen?.manager === o.manager}
+                        onClick={() => { setManager(o.manager); setArmed(false); }}
                       >
                         {o.label}
                       </button>
@@ -5591,7 +5604,7 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
                   <div className="cli-install" style={{ marginBottom: 6 }}>
                     <span className="small muted">repair</span>
                     <code className="mono">{chosen.repair ?? chosen.command}</code>
-                    <button className="btn sm" disabled={busy} onClick={() => runAction('repair')}>Run</button>
+                    <button className="btn sm" disabled={busy || chosen.available === false} onClick={() => runAction('repair')}>Run</button>
                     <button className="btn sm btn-ghost" onClick={() => copy(`rep-${c.id}`, chosen.repair ?? chosen.command)}>
                       {copied === `rep-${c.id}` ? 'Copied!' : 'Copy'}
                     </button>
@@ -5602,11 +5615,11 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
                       <code className="mono">{chosen.uninstall}</code>
                       {armed ? (
                         <>
-                          <button className="btn sm btn-danger" disabled={busy} onClick={() => runAction('uninstall')}>Uninstall {c.name}</button>
+                          <button className="btn sm btn-danger" disabled={busy || chosen.available === false} onClick={() => runAction('uninstall')}>Uninstall {c.name}</button>
                           <button className="btn sm btn-ghost" onClick={() => setArmed(false)}>Cancel</button>
                         </>
                       ) : (
-                        <button className="btn sm btn-warn" disabled={busy} onClick={() => setArmed(true)}>Uninstall…</button>
+                        <button className="btn sm btn-warn" disabled={busy || chosen.available === false} onClick={() => setArmed(true)}>Uninstall…</button>
                       )}
                       <button className="btn sm btn-ghost" onClick={() => copy(`un-${c.id}`, chosen.uninstall!)}>
                         {copied === `un-${c.id}` ? 'Copied!' : 'Copy'}
@@ -5624,11 +5637,11 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
           )}
         </div>
         <div className="row" style={{ gap: 8 }}>
-          {c.updateAvailable && c.latestVersion && (
+          {showUpgrade && (
             <button
               className="btn sm btn-accent"
-              disabled={busy}
-              title={chosen ? `Reinstalls through ${chosen.label}, which brings in v${c.latestVersion}` : 'Shows how to update it'}
+              disabled={busy || !upgrade?.command}
+              title={upgrade?.command ? `Update through ${upgrade.label}` : upgradeReason}
               onClick={update}
             >
               Update
