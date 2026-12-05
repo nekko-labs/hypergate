@@ -28,6 +28,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripAuthenticode } from './strip-authenticode.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'dist-standalone');
@@ -126,13 +127,11 @@ function seaBinary(mainScript, baseBinary = process.execPath) {
   chmodSync(target, 0o755);
 
   // A signature over the original Node binary cannot survive us appending to
-  // it. Strip it first where we can, so the result is cleanly unsigned rather
-  // than signed-and-invalid, which is the worse of the two for SmartScreen and
-  // outright fatal to Gatekeeper on arm64 Macs.
+  // it. Strip it first, so the result is cleanly unsigned rather than
+  // signed-and-invalid: on Windows a stale certificate table makes release
+  // signing fail outright, and on arm64 Macs Gatekeeper refuses to run it.
   if (process.platform === 'win32') {
-    if (!quiet('signtool', ['remove', '/s', target])) {
-      console.log('  note: signtool not found, leaving the Node signature to be invalidated');
-    }
+    stripAuthenticode(target);
   }
   if (process.platform === 'darwin') {
     quiet('codesign', ['--remove-signature', target]);

@@ -21,10 +21,11 @@ jobs:
   # with the on-demand build so a release and a test build are the same thing.
   build:
     uses: ./.github/workflows/build-artifacts.yml
-    # The signing secrets (docs/signing.md). With none configured the build
-    # runs unsigned, exactly as before.
+    # The signing secrets (docs/signing.md). A tagged release refuses to build
+    # unsigned macOS or Windows installers.
     with:
       require_macos_signing: true
+      require_windows_signing: true
     secrets: inherit
 
   publish:
