@@ -864,9 +864,16 @@ pub fn run_with_credentials(
     profile: Option<&str>,
     argv: &[String],
 ) -> Result<ExitCode, String> {
-    let (program, rest) = argv
+    let (argv0, rest) = argv
         .split_first()
         .ok_or("nothing to run — pass the command after `--`")?;
+    // A caller's shell often hands the program over already quoted; argv
+    // carries no shell syntax, so a matched pair of quotes is noise. Strip
+    // them before resolving, and name the file actually attempted when it
+    // is not found: quoting a path the shell never unwrapped used to surface
+    // as ``could not find `"C:\Program` on PATH``, which reads like a broken
+    // credential grant rather than a mangled argument.
+    let program = strip_quotes(argv0);
     // Resolve the program ourselves, then run exactly that file. Under
     // credential lockdown the daemon checks this path is the real program the
     // key is bound to, so what it approves and what we start must be the same.
@@ -876,7 +883,10 @@ pub fn run_with_credentials(
         &std::env::current_dir().unwrap_or_default(),
         &path_exts(),
     )
-    .ok_or_else(|| format!("could not find `{program}` on PATH"))?;
+    .ok_or_else(|| match program.contains('/') || program.contains('\\') {
+        true => format!("could not find `{program}`"),
+        false => format!("could not find `{program}` on PATH"),
+    })?;
     let path_str = path.to_string_lossy().into_owned();
     let (cwd, remote) = here();
     let ctx = api::RunContext {
@@ -909,6 +919,18 @@ pub fn run_with_credentials(
         Some(code) => ExitCode::from(u8::try_from(code.clamp(0, 255)).unwrap_or(1)),
         None => ExitCode::from(1),
     })
+}
+
+/// Drop a matched pair of surrounding double quotes. argv never goes through
+/// a shell, so a program named `"C:\Program Files\x\gh.exe"` arrives with the
+/// quotes as part of the string; a lone quote is left alone rather than guessed.
+fn strip_quotes(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    if bytes.len() >= 2 && bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"' {
+        &s[1..s.len() - 1]
+    } else {
+        s
+    }
 }
 
 /// Executable extensions to try for a bare name: PATHEXT on Windows (then the
@@ -2420,6 +2442,36 @@ mod tests {
             abs
         );
         assert!(resolve_program("./nope", None, &root, &[String::new()]).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn strip_quotes_drops_a_matched_pair() {
+        assert_eq!(
+            strip_quotes("\"C:\\Program Files\\gh.exe\""),
+            "C:\\Program Files\\gh.exe"
+        );
+        assert_eq!(strip_quotes("gh"), "gh");
+        assert_eq!(strip_quotes("\"gh"), "\"gh", "a lone quote is not a pair");
+        assert_eq!(strip_quotes("gh\""), "gh\"");
+        assert_eq!(strip_quotes(""), "");
+    }
+
+    #[test]
+    fn resolve_program_takes_a_quoted_path_as_a_path() {
+        let root = scratch("quoted-path");
+        let spaced = root.join("with space");
+        std::fs::create_dir_all(&spaced).unwrap();
+        exe(spaced.join("my tool"));
+        let real = spaced.join("my tool");
+        // What a caller whose shell left the quotes in the string passes.
+        let quoted = format!("\"{}\"", real.to_string_lossy());
+        assert_eq!(
+            resolve_program(strip_quotes(&quoted), None, &root, &[String::new()]).unwrap(),
+            real
+        );
+        // Without the strip it is one file that does not exist.
+        assert!(resolve_program(&quoted, None, &root, &[String::new()]).is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 
