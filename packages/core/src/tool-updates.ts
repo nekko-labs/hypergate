@@ -127,6 +127,25 @@ export function extractPypiPackage(command: string, args: string[]): PypiPackage
   return { package: spec };
 }
 
+/**
+ * The server's args with its pinned package moved to `version`, or undefined when
+ * the command is not a pinned `npx`/`bunx` or `uvx`/`pipx run` package (nothing
+ * to move). Only the package argument changes; every other arg stays as it was.
+ */
+export function repinServerArgs(command: string, args: string[], version: string): string[] | undefined {
+  const npm = extractNpmPackage(command, args);
+  if (npm?.pinnedVersion) {
+    const at = args.findIndex((a) => a && !a.startsWith('-'));
+    return args.map((a, i) => (i === at ? `${npm.package}@${version}` : a));
+  }
+  const pypi = extractPypiPackage(command, args);
+  if (pypi?.pinnedVersion) {
+    const at = command.trim().toLowerCase() === 'pipx' ? 1 : 0;
+    return args.map((a, i) => (i === at ? `${pypi.package}==${version}` : a));
+  }
+  return undefined;
+}
+
 // ── Registry fetchers ─────────────────────────────────────────────────────────
 
 type FetchFn = typeof fetch;

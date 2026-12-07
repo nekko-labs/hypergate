@@ -70,6 +70,13 @@ export const api = {
     j<ServerStatus & { authUrl?: string }>('/api/servers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cfg) }),
   action: (id: string, action: 'start' | 'stop' | 'restart') => j<ServerStatus>(`/api/servers/${id}/${action}`, { method: 'POST' }),
   // Remote OAuth: (re)start the browser login. Returns { authUrl } to open.
+  /** Move a pinned server to the latest version the update check found, and restart it. */
+  updateServer: async (id: string): Promise<ServerStatus> => {
+    const res = await fetch(`${BASE}/api/servers/${encodeURIComponent(id)}/update`, { method: 'POST' });
+    const out = (await res.json().catch(() => ({}))) as ServerStatus & { error?: string };
+    if (!res.ok) throw new Error(out.error ?? `the daemon answered ${res.status}`);
+    return out;
+  },
   authorize: (id: string) => j<ServerStatus>(`/api/servers/${id}/authorize`, { method: 'POST' }),
   // Remote bearer auth: the token is sent only in this request body and is never
   // returned by the daemon or included in ManagedServerConfig.
