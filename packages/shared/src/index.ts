@@ -2186,3 +2186,4 @@ export interface ResolveCredentialsResponse {
   /** The profile that narrowed the credentials, when one applied. */
   profile?: ActiveProfile;
 }
+export * from './manager-updates.js';

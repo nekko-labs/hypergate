@@ -94,6 +94,7 @@ import {
   checkToolUpdates as runToolUpdateChecks,
   cliCheckInputs,
   serverCheckInputs,
+  repinServerArgs,
   currentToolUpdates,
 } from '@hypergate/core';
 import { registryConnections } from '@hypergate/shared';
@@ -4266,6 +4267,31 @@ if (STDIO_MODE) {
       } catch {
         return json(res, 400, { error: 'invalid_json' });
       }
+    }
+
+    // Take a pinned server to the latest version the update check found: move the
+    // pin in its args and restart it. If the new version does not come up, put the
+    // old pin back so one click never leaves a working server broken.
+    const upM = /^\/api\/servers\/([^/]+)\/update$/.exec(pathname);
+    if (upM && req.method === 'POST') {
+      const cfg = servers.find((s) => s.id === upM[1]);
+      if (!cfg) return json(res, 404, { error: 'not_found' });
+      const latest = loadToolUpdatesCache()?.items?.[`server:${cfg.id}`]?.latestVersion;
+      if (!latest) return json(res, 409, { error: 'no_update_known' });
+      const previous = cfg.args ?? [];
+      const next = cfg.runtime === 'process' ? repinServerArgs(cfg.command, previous, latest) : undefined;
+      if (!next) return json(res, 409, { error: 'not_pinned' });
+      cfg.args = next;
+      saveConfig(servers);
+      if (!cfg.enabled) return json(res, 200, statusFor(cfg));
+      const status = await supervisor.restart(cfg);
+      if (status.state === 'errored') {
+        cfg.args = previous;
+        saveConfig(servers);
+        await supervisor.restart(cfg);
+        return json(res, 502, { error: `v${latest} did not start (${status.error ?? 'unknown error'}); kept the previous version` });
+      }
+      return json(res, 200, statusFor(cfg));
     }
 
     const m = /^\/api\/servers\/([^/]+)\/(start|stop|restart)$/.exec(pathname);

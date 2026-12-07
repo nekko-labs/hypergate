@@ -6,6 +6,7 @@ import {
   extractPypiPackage,
   cliCheckInputs,
   serverCheckInputs,
+  repinServerArgs,
   checkToolUpdates,
   type ToolUpdateCheckInput,
 } from './tool-updates.js';
@@ -269,5 +270,21 @@ describe('currentToolUpdates', () => {
   it('keeps the cached answer when a version is unknown', () => {
     const items = { 'cli:x': { latestVersion: '2.0.0', updateAvailable: true, checkedAt: at } };
     expect(currentToolUpdates(items, [{ key: 'cli:x' }])['cli:x'].updateAvailable).toBe(true);
+  });
+});
+
+describe('repinServerArgs', () => {
+  it('moves a pinned npx package and keeps the other args', () => {
+    expect(repinServerArgs('npx', ['-y', '@scope/pkg@1.2.3', '--flag', 'x'], '2.0.0')).toEqual(['-y', '@scope/pkg@2.0.0', '--flag', 'x']);
+    expect(repinServerArgs('npx', ['-y', 'pkg@1.0.0'], '1.1.0')).toEqual(['-y', 'pkg@1.1.0']);
+  });
+  it('moves a pinned uvx or pipx run package', () => {
+    expect(repinServerArgs('uvx', ['pkg==1.0.0', '--opt'], '1.1.0')).toEqual(['pkg==1.1.0', '--opt']);
+    expect(repinServerArgs('pipx', ['run', 'pkg==1.0.0'], '1.1.0')).toEqual(['run', 'pkg==1.1.0']);
+  });
+  it('returns undefined when nothing is pinned or the command is not a package runner', () => {
+    expect(repinServerArgs('npx', ['-y', 'pkg@latest'], '2.0.0')).toBeUndefined();
+    expect(repinServerArgs('uvx', ['pkg'], '2.0.0')).toBeUndefined();
+    expect(repinServerArgs('node', ['server.js'], '2.0.0')).toBeUndefined();
   });
 });

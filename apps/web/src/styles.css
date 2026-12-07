@@ -1178,3 +1178,8 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 .gh-login { padding: 14px 16px; }
 .gh-login-code { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
 .gh-login-digits { font-size: 20px; letter-spacing: 0.12em; color: var(--ink); margin-right: auto; }
+
+/* Update-all section */
+.upd-bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 0 0 8px; }
+.upd-bar > span { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
+.upd-bar > span.has-failed { background: var(--warning); }

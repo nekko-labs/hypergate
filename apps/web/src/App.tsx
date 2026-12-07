@@ -52,6 +52,8 @@ import {
   TOOL_UPDATE_CHECK_INTERVAL_MS,
   looksSecret,
   mergeCatalogSearch,
+  rankSearchResults,
+  visibleSearchResults,
   registryConnections,
   resolveRegistryConnection,
   searchGuides,
@@ -64,6 +66,7 @@ import { CloseButton, DropdownChevron } from './components/DismissIcons';
 import { EmptyState } from './components/EmptyState';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LogConsole } from './components/LogConsole';
+import { UpdatesSection } from './components/UpdatesSection';
 import { LockdownToggle } from './components/LockdownToggle';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { WindowButtons } from './components/WindowButtons';
@@ -135,6 +138,18 @@ function useRevealOnMount<T extends HTMLElement>() {
     ref.current?.scrollIntoView({ block: 'nearest' });
   }, []);
   return ref;
+}
+
+/**
+ * Scroll the row marked `data-reveal={key}` into the middle of the list's scroll
+ * window. Used when something has just been installed or is installing, so the
+ * row that is changing is the one on screen. Returns whether the row existed yet.
+ */
+function revealRow(key: string): boolean {
+  const el = document.querySelector(`[data-reveal="${CSS.escape(key)}"]`);
+  if (!el) return false;
+  el.scrollIntoView({ block: 'center' });
+  return true;
 }
 
 const fmtNum = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : `${n}`);
@@ -492,6 +507,12 @@ export function App() {
   // keep a separate copy here only to drive the nav count badges.
   const [toolUpdates, setToolUpdates] = useState<ToolUpdatesInfo | null>(null);
 
+  // A server that was just added is scrolled to when its row first exists and
+  // again once it has settled (ready, errored or waiting for sign-in), so the
+  // install can be watched without hunting for the row.
+  const pendingReveal = useRef<{ id: string; shown: boolean } | null>(null);
+  const revealServer = useCallback((id: string) => { pendingReveal.current = { id, shown: false }; }, []);
+
   const refresh = useCallback(async () => {
     try {
       const [s, a, c] = await Promise.all([api.servers(), api.analytics().catch(() => null), api.clients().catch(() => null)]);
@@ -513,6 +534,17 @@ export function App() {
     const t = setInterval(refresh, 2000);
     return () => clearInterval(t);
   }, [refresh]);
+
+  useEffect(() => {
+    const p = pendingReveal.current;
+    const s = p && servers?.find((x) => x.id === p.id);
+    if (!p || !s) return;
+    const settled = s.state !== 'starting';
+    if (p.shown && !settled) return;
+    requestAnimationFrame(() => { revealRow(`server:${p.id}`); });
+    p.shown = true;
+    if (settled) pendingReveal.current = null;
+  }, [servers]);
 
   useEffect(() => {
     void checkUpdate();
@@ -565,6 +597,7 @@ export function App() {
         return;
       }
       openAuth(status.authUrl, popup);
+      revealServer(e.id);
       trackManagerFeature('server_added');
       toast.show(`Added ${e.name} — finish signing in to connect`, 'success');
     } catch {
@@ -582,7 +615,7 @@ export function App() {
       }
     }
     void refresh();
-  }, [refresh, servers, toast]);
+  }, [refresh, revealServer, servers, toast]);
 
   /**
    * A provider that registers no OAuth client of its own can't be signed into
@@ -802,6 +835,13 @@ export function App() {
                   </div>
                 </div>
 
+                <UpdatesSection
+                  servers={servers}
+                  token={gateway?.token}
+                  toolUpdates={toolUpdates}
+                  onFinished={() => { void refresh(); void api.checkToolUpdates().then(setToolUpdates).catch(() => {}); }}
+                />
+
                 <section id="agents" className="dashboard-section">
                   <ConnectedAgents agents={machineAgents} servers={servers ?? []} onChange={refreshAgents} />
                 </section>
@@ -862,7 +902,7 @@ export function App() {
                       entry={adding === 'custom' ? null : adding}
                       token={gateway?.token}
                       onClose={() => setAdding(null)}
-                      onAdded={() => { setAdding(null); setShowCatalog(false); void refresh(); }}
+                      onAdded={(id) => { setAdding(null); setShowCatalog(false); revealServer(id); void refresh(); }}
                     />
                   )}
                   {oauthApp && (
@@ -907,6 +947,7 @@ export function App() {
                           });
                           if (status.state === 'authorizing') throw new Error(status.error ?? 'token rejected');
                           trackManagerFeature('server_added');
+                          revealServer(e.id);
                           toast.show(`Connected ${e.name}`, 'success');
                         }
                         setTokenTarget(null);
@@ -1432,7 +1473,7 @@ function Caret({ open }: { open: boolean }) {
  * and for assistive tech; clicking the head is the mouse's shortcut to it.
  */
 function ExpandRow({
-  open, onToggle, label, head, sub, actions, className, animated = false, children,
+  open, onToggle, label, head, sub, actions, className, revealKey, animated = false, children,
 }: {
   open: boolean;
   onToggle: () => void;
@@ -1447,11 +1488,13 @@ function ExpandRow({
   animated?: boolean;
   /** Extra classes on the row, e.g. a transient highlight from a deep link. */
   className?: string;
+  /** Marks the row so something that was just added can be scrolled to (see revealRow). */
+  revealKey?: string;
   children: ReactNode;
 }) {
   const panelId = useId();
   return (
-    <div className={`list-row expandable ${open ? 'open' : ''} ${className ?? ''}`}>
+    <div className={`list-row expandable ${open ? 'open' : ''} ${className ?? ''}`} data-reveal={revealKey}>
       <div className="row-top" onClick={onToggle}>
         <div className="list-head between">
           <div className="row wrap-gap row-ident">
@@ -1575,6 +1618,7 @@ function ServerRow({ s, agents, onChange, onToken, onOAuthApp }: {
       open={open}
       onToggle={() => setOpen((v) => !v)}
       label={s.name}
+      revealKey={`server:${s.id}`}
       head={
         <>
           <span className={`pill ${STATE_PILL[s.state] ?? 'pill-stopped'}`}><span className="dot" />{s.state}</span>
@@ -3331,7 +3375,7 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
   );
 }
 
-function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | null; token?: string; onClose: () => void; onAdded: () => void }) {
+function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | null; token?: string; onClose: () => void; onAdded: (id: string) => void }) {
   const reveal = useRevealOnMount<HTMLElement>();
   const [runtime, setRuntime] = useState<RuntimeKind>(entry?.runtime ?? 'process');
   const [name, setName] = useState(entry?.name ?? '');
@@ -3412,7 +3456,7 @@ function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | 
       await api.add(cfg);
       trackManagerFeature('server_added');
       toast.show(`Added ${cfg.name} — starting…`, 'success');
-      onAdded();
+      onAdded(cfg.id);
     } catch (e) {
       setErr(e instanceof Error && e.message === '409' ? 'A server with that id already exists.' : 'Could not add the server, check the daemon logs.');
       toast.show(`Could not add ${cfg.name}`, 'error');
@@ -3612,6 +3656,9 @@ function AddCatalog({ curated, onPick, onPrefer }: {
   const [searching, setSearching] = useState(false);
   const seq = useRef(0);
   const reveal = useRevealOnMount<HTMLDivElement>();
+  const searchInput = useRef<HTMLInputElement>(null);
+  // Opening Add is a request to search, so the cursor goes in the box.
+  useEffect(() => { searchInput.current?.focus({ preventScroll: true }); }, []);
 
   // Popularity is fetched here — i.e. only when the catalog is opened — so the
   // daemon never reaches out on boot. The recommended set shows first instantly
@@ -3622,13 +3669,15 @@ function AddCatalog({ curated, onPick, onPrefer }: {
 
   useEffect(() => {
     const query = q.trim();
+    // Bump first: a request still in flight for the old query must not bring the
+    // list back after it was cleared.
+    const mine = ++seq.current;
     if (!query) {
       setResults(null);
       setSearching(false);
       return;
     }
     setSearching(true);
-    const mine = ++seq.current;
     const t = setTimeout(() => {
       void api
         .searchRegistry(query)
@@ -3641,7 +3690,7 @@ function AddCatalog({ curated, onPick, onPrefer }: {
 
   const searchingLive = q.trim().length > 0;
   const visibleResults = useMemo(
-    () => (results ? sortCatalog(mergeCatalogSearch(sortedCurated, results, q), pop) : null),
+    () => visibleSearchResults(q, results ? rankSearchResults(sortCatalog(mergeCatalogSearch(sortedCurated, results, q), pop)) : null),
     [q, results, sortedCurated, pop],
   );
   return (
@@ -3651,12 +3700,14 @@ function AddCatalog({ curated, onPick, onPrefer }: {
         <div className="catalog-search">
           <span className="cs-ic">🔎</span>
           <input
+            ref={searchInput}
+            aria-label="Search the MCP registry"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search the official MCP registry (github, postgres, slack…)"
           />
           {searching && <span className="small muted">searching…</span>}
-          {q && <button className="btn sm btn-ghost" onClick={() => setQ('')}>Clear</button>}
+          {q && <button className="btn sm btn-ghost" onClick={() => { setQ(''); searchInput.current?.focus(); }}>Clear</button>}
         </div>
         <div className="list">
           {searchingLive ? (
@@ -5014,6 +5065,9 @@ function CliSection({ token, requests, onRequestsChange }: {
   // just installed (or removed) flips its state instead of showing a stale offer.
   const [jobTick, setJobTick] = useState(0);
   const seq = useRef(0);
+  const searchInput = useRef<HTMLInputElement>(null);
+  // A CLI that just finished installing is scrolled to once its row is in the list.
+  const pendingReveal = useRef<string | null>(null);
 
   const refreshClis = useCallback(() => {
     // Which managers this machine has is no longer asked for separately: the
@@ -5027,7 +5081,8 @@ function CliSection({ token, requests, onRequestsChange }: {
 
   // A finished install/uninstall changes both lists; the catalog only reloads
   // if it was ever opened.
-  const onJobDone = useCallback(() => {
+  const onJobDone = useCallback((job?: CliJob) => {
+    if (job?.status === 'succeeded' && job.action !== 'uninstall') pendingReveal.current = job.cliId;
     refreshClis();
     setJobTick((t) => t + 1);
     setCatalog((was) => {
@@ -5044,13 +5099,15 @@ function CliSection({ token, requests, onRequestsChange }: {
   useEffect(() => {
     const query = q.trim();
     setCheck(null);
+    // Bump first, so a lookup still in flight cannot bring the list back after
+    // the box was cleared.
+    const mine = ++seq.current;
     if (!query) {
       setResults(null);
       setSearching(false);
       return;
     }
     setSearching(true);
-    const mine = ++seq.current;
     const t = setTimeout(() => {
       void api
         .checkCli(query)
@@ -5070,8 +5127,16 @@ function CliSection({ token, requests, onRequestsChange }: {
   // open rather than with the page.
   const openOffer = useCallback(() => {
     setOffering((v) => !v);
+    searchInput.current?.focus({ preventScroll: true });
     if (!catalog) void api.cliCatalog().then(setCatalog).catch(() => setCatalog([]));
   }, [catalog]);
+
+  useEffect(() => {
+    const id = pendingReveal.current;
+    if (!id || !clis?.some((c) => c.id === id && c.found)) return;
+    pendingReveal.current = null;
+    requestAnimationFrame(() => { revealRow(`cli:${id}`); });
+  }, [clis]);
 
   const installed = (clis ?? []).filter((c) => c.found);
   const query = q.trim().toLowerCase();
@@ -5110,13 +5175,14 @@ function CliSection({ token, requests, onRequestsChange }: {
           <div className="catalog-search cli-search">
             <span className="cs-ic" aria-hidden="true">🔎</span>
             <input
+              ref={searchInput}
               aria-label="Find or check a CLI tool"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Find a tool to install, or check one you have (playwright, docker, jq…)"
             />
             {searching && <span className="small muted">searching…</span>}
-            {q && <button className="btn sm btn-ghost" onClick={() => setQ('')}>Clear</button>}
+            {q && <button className="btn sm btn-ghost" onClick={() => { setQ(''); searchInput.current?.focus(); }}>Clear</button>}
           </div>
           <div className="panel"><div className="list">
             {!clis ? (
@@ -5180,7 +5246,7 @@ const CLI_CHANNEL_CHIP: Record<string, string> = { curated: 'curated', npm: 'npm
  * cadence (400ms) only while a job is live; the returned `job` snapshot drives
  * the status line and the log pane.
  */
-function useCliJob(token: string | undefined, onDone?: () => void) {
+function useCliJob(token: string | undefined, onDone?: (job: CliJob) => void) {
   const toast = useToast();
   const [job, setJob] = useState<CliJob | null>(null);
   const [starting, setStarting] = useState(false);
@@ -5201,7 +5267,7 @@ function useCliJob(token: string | undefined, onDone?: () => void) {
     const action = job.action === 'reauth' ? 'setup' : job.action;
     if (job.status === 'succeeded') toast.show(`${job.name}: ${action} finished`, 'success');
     else if (job.status === 'failed') toast.show(`${job.name}: ${action} failed${job.error ? `: ${job.error}` : ''}`, 'error');
-    onDone?.();
+    onDone?.(job);
   }, [job, onDone, toast]);
 
   const start = useCallback(async (body: StartCliJobRequest, name: string) => {
@@ -5222,6 +5288,15 @@ function useCliJob(token: string | undefined, onDone?: () => void) {
 
   const dismiss = useCallback(() => setJob(null), []);
   return { job, starting, start, kill, dismiss };
+}
+
+/** Keep a row on screen while its job runs: scroll it into view when a job starts. */
+function useScrollOnJob<T extends HTMLElement>(job: CliJob | null) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (job) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [job?.id]);
+  return ref;
 }
 
 /** The live (or finished) job under a row: status, the exact command, the log, and Stop. */
@@ -5351,12 +5426,13 @@ function guessManager(path: string | undefined, routes: CliInstallOption[]): str
 function CliInstallRow({ c, token, onJobDone }: {
   c: CliCatalogEntry;
   token?: string;
-  onJobDone: () => void;
+  onJobDone: (job?: CliJob) => void;
 }) {
   const [copied, copy] = useCopy();
   const [sel, setSel] = useState<string | null>(null);
   const [armed, setArmed] = useState(false);
   const { job, starting, start, kill, dismiss } = useCliJob(token, onJobDone);
+  const rowRef = useScrollOnJob<HTMLDivElement>(job);
   const autoSetupFor = useRef<string | null>(null);
   useEffect(() => {
     if (!c.auth?.runnable || !job || job.action !== 'install' || job.status !== 'succeeded' || autoSetupFor.current === job.id) return;
@@ -5390,7 +5466,7 @@ function CliInstallRow({ c, token, onJobDone }: {
   };
 
   return (
-    <div className="list-row">
+    <div className="list-row" ref={rowRef}>
       <div className="row between wrap-gap">
         <div style={{ flex: 1, minWidth: 200 }}>
           <div className="row wrap-gap" style={{ gap: 8 }}>
@@ -5511,13 +5587,14 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
   token?: string;
   entry?: CliCatalogEntry;
   onOpenManage: () => void;
-  onJobDone: () => void;
+  onJobDone: (job?: CliJob) => void;
 }) {
   const [copied, copy] = useCopy();
   const [managing, setManaging] = useState(false);
   const [manager, setManager] = useState<string | undefined>();
   const [armed, setArmed] = useState(false);
   const { job, starting, start, kill, dismiss } = useCliJob(token, onJobDone);
+  const rowRef = useScrollOnJob<HTMLDivElement>(job);
 
   const routes = (entry?.installs ?? []).filter((o) => o.manager);
   const chosen = routes.find((o) => o.manager === (manager ?? guessManager(c.path, routes))) ?? routes[0];
@@ -5538,7 +5615,7 @@ function CliRow({ c, token, entry, onOpenManage, onJobDone }: {
   };
 
   return (
-    <div className="list-row cli-tool-row">
+    <div className="list-row cli-tool-row" data-reveal={`cli:${c.id}`} ref={rowRef}>
       <div className="list-head between wrap-gap">
         <div className="cli-tool-info">
           <div className="row wrap-gap" style={{ gap: 8 }}>
@@ -5668,7 +5745,7 @@ function CliRequestRow({ r, token, onAnswered, onJobDone }: {
   r: CliInstallRequest;
   token?: string;
   onAnswered: () => void;
-  onJobDone: () => void;
+  onJobDone: (job?: CliJob) => void;
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -5709,7 +5786,7 @@ function CliRequestRow({ r, token, onAnswered, onJobDone }: {
             <CliJobFollower
               initial={job}
               followUp={setup?.runnable ? { action: 'reauth', cliId: r.cliId } : undefined}
-              onDone={() => { onAnswered(); onJobDone(); }}
+              onDone={(j) => { onAnswered(); onJobDone(j); }}
               token={token}
             />
           )}
@@ -5799,7 +5876,7 @@ function CliJobFollower({
 }: {
   initial: CliJob;
   followUp?: StartCliJobRequest;
-  onDone: () => void;
+  onDone: (job?: CliJob) => void;
   token?: string;
 }) {
   const [job, setJob] = useState<CliJob>(initial);
@@ -5811,10 +5888,10 @@ function CliJobFollower({
     if (job.status !== 'running') {
       if (job.status === 'succeeded' && job.action === 'install' && followUpRef.current && token && !continued.current) {
         continued.current = true;
-        void api.startCliJob(followUpRef.current, token).then(setJob).catch(onDone);
+        void api.startCliJob(followUpRef.current, token).then(setJob).catch(() => onDone());
       } else if (!done.current) {
         done.current = true;
-        onDone();
+        onDone(job);
       }
       return;
     }
