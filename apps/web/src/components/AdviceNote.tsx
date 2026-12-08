@@ -14,9 +14,12 @@ import type { Advice } from '@hypergate/shared';
  */
 export function AdviceNote({
   advice,
+  publisher,
   onPrefer,
 }: {
   advice?: Advice;
+  /** Who published it (a registry namespace, npm scope or vendor), shown beside the verdict. */
+  publisher?: string;
   /** Act on the recommendation (switch to the entry, or copy its install). */
   onPrefer?: (advice: Advice) => void;
 }) {
@@ -27,7 +30,10 @@ export function AdviceNote({
     <div className={`advice advice-${advice.kind}`}>
       <span className="advice-ic" aria-hidden="true">{GLYPH[advice.kind]}</span>
       <span className="advice-body">
-        <span className="advice-label">{LABEL[advice.kind]}</span>
+        <span className="advice-head">
+          <span className="advice-label">{LABEL[advice.kind]}</span>
+          {publisher && <span className="advice-publisher mono">{publisher}</span>}
+        </span>
         <span className="advice-msg">{advice.message}</span>
         {prefer && (
           <span className="advice-prefer">
@@ -37,7 +43,8 @@ export function AdviceNote({
             ) : (
               <b>{prefer.name}</b>
             )}
-            {onPrefer && (
+            {/* Only a CLI or a catalog entry can be switched to; anything else is just the link. */}
+            {onPrefer && (prefer.kind === 'cli' || prefer.entryId) && (
               <button className="btn sm btn-ghost" onClick={() => onPrefer(advice)}>
                 {prefer.kind === 'cli' ? (prefer.install ? 'Copy install' : 'Show it') : 'Switch to it'}
               </button>

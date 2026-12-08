@@ -601,7 +601,9 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 }
 .advice-ic { flex: none; font-size: 11px; line-height: 1.6; opacity: 0.9; }
 .advice-body { min-width: 0; }
-.advice-label { font-weight: 650; margin-right: 5px; }
+.advice-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.advice-label { font-weight: 650; }
+.advice-publisher { color: var(--ink-2); font-size: 11.5px; }
 .advice-msg { color: var(--ink-3); }
 .advice-prefer { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: 6px; }
 .advice-prefer b, .advice-prefer a { color: var(--ink); }
