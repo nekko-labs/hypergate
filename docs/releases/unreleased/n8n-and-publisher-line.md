@@ -1,0 +1,2 @@
+- Search results name the publisher beside the trust label (for example "Verified publisher com.myclawn"), with the explanation on its own line, and the note no longer repeats the label.
+- Searching for n8n now points to n8n's own MCP server, which is built into every n8n instance and so is never listed in the registry. Third-party n8n servers are marked as wrappers instead of looking like the answer.

@@ -156,6 +156,14 @@ export const OFFICIAL_ALTERNATIVES: AlternativeRule[] = [
     reason: 'the Fly CLI ships an MCP server',
     prefer: { name: 'Fly.io', entryId: 'fly', kind: 'mcp', url: 'https://fly.io/docs/flyctl/mcp/' },
   },
+  // n8n's own server is built into every n8n instance (Settings > Instance-level
+  // MCP), so it can never appear in the registry at one fixed URL: without this
+  // rule a search for n8n has no official row and a wrapper looks like the answer.
+  {
+    match: /\bn8n\b/i,
+    reason: 'n8n builds its own MCP server into every n8n instance',
+    prefer: { name: "n8n's instance-level MCP server", kind: 'mcp', url: 'https://docs.n8n.io/advanced-ai/accessing-n8n-mcp-server/' },
+  },
   // Nekko Labs publishes under com.nekkolabs, and its products are not called
   // "nekkolabs": these are the aliases that let that namespace own a search for
   // "floop" or "hypergate", the way com.atlassian owns one for "jira".
@@ -296,14 +304,14 @@ export function adviceForServer(entry: RegistryEntry, query = ''): Advice {
     if (entry.recommended) {
       return {
         kind: 'recommended',
-        message: `Recommended. ${entry.name}'s own server, and the connection Hypergate suggests starting with.`,
+        message: `${entry.name}'s own server, and the connection Hypergate suggests starting with.`,
         prefer: alsoConsider,
       };
     }
     if (entry.official) {
       return {
         kind: 'official',
-        message: `Official. This is ${entry.name}'s own server, configured the way its docs describe.`,
+        message: `${entry.name}'s own server, configured the way its docs describe.`,
         prefer: alsoConsider,
       };
     }
@@ -320,12 +328,12 @@ export function adviceForServer(entry: RegistryEntry, query = ''): Advice {
     if (vendor && namespaceOwnsService(vendor, entry.name, entry.description, query)) {
       return {
         kind: 'official',
-        message: `Official. Published under the domain-verified namespace ${vendor}, which only that domain's owner can publish to.`,
+        message: `Its domain-verified namespace belongs to the service itself, and only that domain's owner can publish to it.`,
       };
     }
     return {
       kind: 'verified',
-      message: `Verified publisher ${vendor ?? 'domain'}, which proves who published it and not that it's the service's own server. Third-party wrappers are legitimate; check whose credentials it wants.`,
+      message: `The domain-verified namespace proves who published it, not that it's the service's own server. Third-party wrappers are legitimate; check whose credentials it wants.`,
       prefer: alternative?.prefer,
     };
   }
@@ -334,13 +342,13 @@ export function adviceForServer(entry: RegistryEntry, query = ''): Advice {
     if (alternative) {
       return {
         kind: 'superseded',
-        message: `Community server${vendor ? ` from ${vendor}` : ''}, and ${alternative.reason} — use the official one unless you need this implementation specifically.`,
+        message: `Community server, and ${alternative.reason}. Use the official one unless you need this implementation specifically.`,
         prefer: alternative.prefer,
       };
     }
     return {
       kind: 'community',
-      message: `Community server${vendor ? ` published under ${vendor}` : ''}, not by the service it connects to. Read its source before you hand it credentials.`,
+      message: `Community server, not published by the service it connects to. Read its source before you hand it credentials.`,
     };
   }
 
@@ -373,11 +381,11 @@ export function adviceForCli(entry: CliCatalogEntry): Advice {
     if (entry.recommended) {
       return {
         kind: 'recommended',
-        message: `Recommended. ${entry.publisher ? `${entry.publisher}'s own tool` : 'A first-party tool'}, and the one Hypergate suggests for this job.`,
+        message: `${entry.publisher ? `${entry.publisher}'s own tool` : 'A first-party tool'}, and the one Hypergate suggests for this job.`,
       };
     }
     if (entry.official) {
-      return { kind: 'official', message: `Official. Distributed by ${entry.publisher ?? 'the project itself'}; this is the install its docs describe.` };
+      return { kind: 'official', message: `Distributed by ${entry.publisher ?? 'the project itself'}; this is the install its docs describe.` };
     }
   }
 
@@ -386,8 +394,8 @@ export function adviceForCli(entry: CliCatalogEntry): Advice {
     return {
       kind: 'official',
       message: entry.package?.startsWith('@')
-        ? `Official. Published to the ${entry.package.split('/')[0]} npm scope, which only ${vendor} can publish to.`
-        : `Official. ${vendor}'s own package, checked against its repository.`,
+        ? `Published to the ${entry.package.split('/')[0]} npm scope, which only ${vendor} can publish to.`
+        : `${vendor}'s own package, checked against its repository.`,
     };
   }
 

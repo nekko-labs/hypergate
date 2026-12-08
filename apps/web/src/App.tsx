@@ -3613,7 +3613,7 @@ function CatalogRow({
             {(selected.requires ?? []).map((r) => <span key={r} className="chip mono">{r}</span>)}
           </div>
           {e.description && <div className="small muted" style={{ marginTop: 3 }}>{e.description}</div>}
-          <AdviceNote advice={e.advice} onPrefer={onPrefer} />
+          <AdviceNote advice={e.advice} publisher={e.publisher} onPrefer={onPrefer} />
           {selectedOption?.description && <div className="small muted" style={{ marginTop: 3 }}>{selectedOption.description}</div>}
           {selected.note && <div className="small" style={{ marginTop: 3, color: 'var(--warning)' }}>{selected.note}</div>}
           {options.length > 1 && (
@@ -5482,7 +5482,7 @@ function CliInstallRow({ c, token, onJobDone }: {
             )}
           </div>
           {c.description && <div className="small muted" style={{ marginTop: 3 }}>{c.description}</div>}
-          <AdviceNote advice={c.advice} onPrefer={(advice) => advice.prefer?.install && copy(`pref-${c.id}`, advice.prefer.install)} />
+          <AdviceNote advice={c.advice} publisher={c.publisher} onPrefer={(advice) => advice.prefer?.install && copy(`pref-${c.id}`, advice.prefer.install)} />
           {prose && <div className="small muted" style={{ marginTop: 3 }}>{prose}</div>}
           {pick && (
             <div className="cli-installs">

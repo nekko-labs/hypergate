@@ -50,7 +50,6 @@ describe('adviceForServer', () => {
   it('trusts a domain-verified registry namespace that matches the entry', () => {
     const advice = adviceForServer(searchHit({ name: 'Atlassian Jira', official: true, publisher: 'com.atlassian' }));
     expect(advice.kind).toBe('official');
-    expect(advice.message).toContain('com.atlassian');
   });
 
   it('redirects a community lookalike to the provider’s own server', () => {
@@ -62,7 +61,6 @@ describe('adviceForServer', () => {
   it('still says something useful about a community server with no official rival', () => {
     const advice = adviceForServer(searchHit({ name: 'weather-mcp', official: false, publisher: 'io.github.someone' }));
     expect(advice.kind).toBe('community');
-    expect(advice.message).toContain('io.github.someone');
   });
 
   it('admits when it cannot verify a publisher at all', () => {
@@ -159,7 +157,6 @@ describe('namespace verification vs first-party', () => {
     // in a trust badge.
     const wrapper = adviceForServer(searchHit({ name: 'notion', description: 'Notion workspace tools', official: true, publisher: 'com.mcparmory' }));
     expect(wrapper.kind).toBe('verified');
-    expect(wrapper.message).toContain('com.mcparmory');
   });
 
   it('does not call a publisher that names itself Official for the service it wraps', () => {
@@ -172,7 +169,10 @@ describe('namespace verification vs first-party', () => {
     });
     const advice = adviceForServer(hit, 'n8n');
     expect(advice.kind).toBe('verified');
-    expect(advice.message).toContain('com.myclawn');
+    // n8n's own server lives inside each n8n instance, so no registry row can be
+    // it: the note points there instead, with or without a search query.
+    expect(advice.prefer?.url).toContain('docs.n8n.io');
+    expect(adviceForServer(hit).kind).toBe('verified');
   });
 
   it('still calls the service’s own server Official when searched by an alias', () => {
