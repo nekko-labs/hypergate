@@ -1,5 +1,5 @@
 // Version 1 is a closed wire format: never reuse a local config or accept free-form strings.
-export const catalogIds = ["nekko-agent","context7","supabase","linear","figma","vercel","github","playwright","cloudflare","cloudflare-docs","atlassian","azure","aws","gcp-toolbox","higgsfield","meta-ads","figma-devmode","filesystem","fetch","postgres","fly","nekko-vault"] as const;
+export const catalogIds = ["nekko-agent","context7","supabase","linear","figma","vercel","github","playwright","cloudflare","cloudflare-docs","atlassian","azure","aws","gcp-toolbox","higgsfield","meta-ads","freee","freee-sign","figma-devmode","filesystem","fetch","postgres","fly","nekko-vault"] as const;
 const catalog = new Set<string>(catalogIds);
 export interface PortableSetup {
   version: 1; startMinimized: boolean; closeAction: 'ask' | 'tray' | 'quit';

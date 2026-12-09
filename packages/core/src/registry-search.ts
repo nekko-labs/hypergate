@@ -176,6 +176,37 @@ export function mapRegistryServer(srv: RegistryServer): RegistryEntry {
   return { ...base, note: 'No installable package listed.' };
 }
 
+/**
+ * Did the registry return this server only because the query is a fragment of
+ * its publisher's namespace?
+ *
+ * The registry's `search` is a substring match on the full name, namespace
+ * included, so a search for `freee` returns `com.freeelatech/oneda`: a memory
+ * product that has nothing to do with freee and matched on five letters of
+ * someone else's domain. That is noise, and it reads as an answer, so such a
+ * hit is marked `publisherOnlyMatch` and ranks after every other result. It is
+ * demoted rather than dropped because a prefix is often a search in progress:
+ * `aether` is on its way to `ai.aetherwealth`.
+ *
+ * Not flagged, because the match means something:
+ * - the query is in the server's own name segment, title or description;
+ * - the query is a whole label of the namespace (`freeelatech`, `atlassian` for
+ *   `com.atlassian`, `github` for `io.github.someone`), which is a search for
+ *   that publisher: demoting it would sink a vendor's own server below the
+ *   wrappers that mention the vendor by name;
+ * - the query itself contains `.` or `/`, so the person is typing a namespace.
+ */
+export function matchesOnlyInsideNamespace(srv: { name?: string; title?: string; description?: string }, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  const rawName = (srv.name ?? '').toLowerCase();
+  if (!needle || /[./]/.test(needle) || !rawName.includes('/')) return false;
+  const [namespace, ...rest] = rawName.split('/');
+  if (!namespace.includes(needle)) return false;
+  const ownText = [rest.join('/'), srv.title, srv.description].map((s) => (s ?? '').toLowerCase());
+  if (ownText.some((s) => s.includes(needle))) return false;
+  return !namespace.split('.').includes(needle);
+}
+
 /** Search the registry and return mapped catalog entries. */
 export async function searchRegistry(
   query: string,
@@ -203,7 +234,13 @@ export async function searchRegistry(
     if (group) group.push(srv);
     else byName.set(key, [srv]);
   }
-  return [...byName.values()].map((group) => mapRegistryServer(bestRow(group) ?? group[0]));
+  const entries = [...byName.values()].map((group) => {
+    const srv = bestRow(group) ?? group[0];
+    const entry = mapRegistryServer(srv);
+    return matchesOnlyInsideNamespace(srv, query) ? { ...entry, publisherOnlyMatch: true } : entry;
+  });
+  // Coincidental matches last; the registry's order otherwise.
+  return [...entries.filter((e) => !e.publisherOnlyMatch), ...entries.filter((e) => e.publisherOnlyMatch)];
 }
 
 /** What `resolveServer` needs beyond the query. */

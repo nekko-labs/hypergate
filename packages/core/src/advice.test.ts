@@ -200,6 +200,24 @@ describe('namespace verification vs first-party', () => {
     expect(adviceForServer(wrapper, 'hypergate').kind).toBe('verified');
   });
 
+  it('points a freee wrapper at freee’s own server, and leaves freeelatech alone', () => {
+    // The report: searching "freee" showed only a wrapper and an unrelated
+    // product, because freee's own server is not in the MCP registry.
+    const wrapper = searchHit({
+      name: 'freee MCP by usefulapi',
+      description: 'Read deals, invoices, manual journals, bank lines and reports; create partners and deals in freee.',
+      official: true,
+      publisher: 'io.usefulapi',
+    });
+    const advice = adviceForServer(wrapper, 'freee');
+    expect(advice.kind).toBe('verified');
+    expect(advice.prefer).toMatchObject({ entryId: 'freee', kind: 'mcp', url: 'https://github.com/freee/freee-mcp' });
+    expect(registryEntry(advice.prefer!.entryId!)?.official).toBe(true);
+    // "freeelatech" contains "freee" but is a different company.
+    expect(officialAlternative('com.freeelatech oneda')).toBeUndefined();
+    expect(officialAlternative('freee-mcp')?.prefer.entryId).toBe('freee');
+  });
+
   it('does not call a verified publisher Official for a known service it is not', () => {
     const advice = adviceForServer(searchHit({ name: 'Acme Figma tools', description: 'Figma files', official: true, publisher: 'com.acme' }));
     expect(advice.kind).toBe('verified');

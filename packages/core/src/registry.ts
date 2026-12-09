@@ -276,6 +276,65 @@ export const REGISTRY: RegistryEntry[] = [
     official: true,
     homepage: 'https://developers.facebook.com/documentation/mcp',
   },
+  // freee's own server. Evidence it is freee's, and what each piece proves:
+  // - freee's knowledge base on its own corporate domain
+  //   (https://www.freee.co.jp/kb/kb-ai/freee-mcp/, "Copyright freee K.K.")
+  //   names both the hosted endpoint below and github.com/freee/freee-mcp. That
+  //   page is the vendor-docs check every curated entry rests on.
+  // - The hosted endpoint is on mcp.freee.co.jp, freee's own domain. That proves
+  //   who runs the server, and it is the route freee's README recommends.
+  // - The local package `freee-mcp` is unscoped, so npm enforces nothing about
+  //   its publisher. Its repository is github.com/freee/freee-mcp and its npm
+  //   maintainers include `freee_developers` (a freee.co.jp address), but the
+  //   freee GitHub org is not domain-verified and the maintainer list also has
+  //   personal accounts. So the local option is freee's because freee's own page
+  //   points at it, not because of the package name or the maintainer list.
+  // freee-sign-mcp is not a separate npm package: it is a second bin inside
+  // `freee-mcp`, and freee has no hosted endpoint for it yet (README, 2026-12).
+  {
+    id: 'freee',
+    name: 'freee',
+    description: 'freee accounting, HR and payroll, invoices, time tracking and sales: deals, journals, expenses, employees and more. Browser sign-in.',
+    runtime: 'remote',
+    command: '',
+    url: 'https://mcp.freee.co.jp/mcp',
+    transport: 'http',
+    auth: 'oauth',
+    official: true,
+    connections: [
+      {
+        id: 'oauth',
+        label: 'Sign in with freee',
+        description: "freee's hosted server. Browser sign-in, nothing to register.",
+        runtime: 'remote',
+        command: '',
+        url: 'https://mcp.freee.co.jp/mcp',
+        transport: 'http',
+        auth: 'oauth',
+      },
+      {
+        id: 'local',
+        label: 'Run locally',
+        description: "freee's open-source server (npm freee-mcp) on this machine, with your own freee app.",
+        runtime: 'process',
+        command: 'npx',
+        args: ['-y', 'freee-mcp'],
+        note: 'Run `npx freee-mcp configure` in a terminal once first: it saves your freee app’s client ID and secret (callback http://127.0.0.1:54321/callback) and signs you in.',
+      },
+    ],
+    homepage: 'https://github.com/freee/freee-mcp',
+  },
+  {
+    id: 'freee-sign',
+    name: 'freee Sign',
+    description: 'freee Sign (電子契約) e-contracts: documents, folders, templates and seals. Runs locally; freee has no hosted server for Sign yet.',
+    runtime: 'process',
+    command: 'npx',
+    args: ['-y', '--package=freee-mcp', '--', 'freee-sign-mcp'],
+    official: true,
+    note: 'Run `npx --package=freee-mcp -- freee-sign-mcp configure` in a terminal once first: it saves your freee Sign app credentials and signs you in.',
+    homepage: 'https://github.com/freee/freee-mcp',
+  },
   {
     id: 'figma-devmode',
     name: 'Figma (Dev Mode, local)',

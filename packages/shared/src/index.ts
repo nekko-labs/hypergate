@@ -284,6 +284,13 @@ export interface RegistryEntry {
    */
   publisher?: string;
   /**
+   * A registry search hit that matched the query only as a fragment of its
+   * publisher's namespace (`freee` inside `com.freeelatech`), not in anything
+   * the server says about itself. Search results rank these after every other
+   * row. Set by `searchRegistry`; never on curated entries.
+   */
+  publisherOnlyMatch?: boolean;
+  /**
    * Popularity signal used to order non-recommended entries: npm downloads/month
    * when the entry is an npm package, else GitHub stars. Filled in lazily by the
    * daemon's `/api/registry/popularity` when the catalog opens; absent until then.

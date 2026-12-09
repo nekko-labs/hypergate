@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapRegistryServer, searchRegistry, officialFromNamespace, isNekkoLabsNamespace, resolveServer } from './registry-search.js';
+import { mapRegistryServer, matchesOnlyInsideNamespace, searchRegistry, officialFromNamespace, isNekkoLabsNamespace, resolveServer } from './registry-search.js';
 
 describe('mapRegistryServer', () => {
   it('maps an npm package to an npx process command with env requires', () => {
@@ -167,6 +167,63 @@ describe('searchRegistry', () => {
   it('throws on a non-ok response', async () => {
     const fakeFetch = (async () => ({ ok: false, status: 503, json: async () => ({}) })) as unknown as typeof fetch;
     await expect(searchRegistry('x', { fetchImpl: fakeFetch })).rejects.toThrow(/503/);
+  });
+});
+
+describe('namespace-only matches', () => {
+  // The live registry's answer to `search=freee` (2026-12), trimmed.
+  const oneda = { name: 'com.freeelatech/oneda', description: 'Persistent, governed institutional memory for Claude Code.' };
+  const usefulapi = {
+    name: 'io.usefulapi/freee',
+    title: 'freee MCP by usefulapi',
+    description: 'Read deals, invoices, manual journals, bank lines and reports; create partners and deals in freee.',
+  };
+
+  it('flags a hit whose only match is a fragment of its publisher’s domain', () => {
+    expect(matchesOnlyInsideNamespace(oneda, 'freee')).toBe(true);
+    expect(matchesOnlyInsideNamespace(oneda, '  FREEE ')).toBe(true);
+    // A prefix of the publisher is flagged too, which is why the flag demotes
+    // rather than drops: this is also what a search still being typed looks like.
+    expect(matchesOnlyInsideNamespace({ name: 'ai.aetherwealth/mcp' }, 'ae')).toBe(true);
+  });
+
+  it('keeps a hit whose own name, title or description carries the query', () => {
+    expect(matchesOnlyInsideNamespace(usefulapi, 'freee')).toBe(false);
+    expect(matchesOnlyInsideNamespace({ name: 'com.freeelatech/freee-sync' }, 'freee')).toBe(false);
+    expect(matchesOnlyInsideNamespace({ name: 'com.freeelatech/x', title: 'Freee bridge' }, 'freee')).toBe(false);
+    expect(matchesOnlyInsideNamespace({ name: 'com.freeelatech/x', description: 'Syncs freee deals' }, 'freee')).toBe(false);
+  });
+
+  it('keeps a search for the publisher itself', () => {
+    // A whole namespace label is a search for that publisher, not a coincidence.
+    expect(matchesOnlyInsideNamespace(oneda, 'freeelatech')).toBe(false);
+    expect(matchesOnlyInsideNamespace({ name: 'io.github.someone/weather' }, 'github')).toBe(false);
+    expect(matchesOnlyInsideNamespace({ name: 'io.github.someone/weather' }, 'someone')).toBe(false);
+    // Typing a namespace out is the same request.
+    expect(matchesOnlyInsideNamespace(oneda, 'com.freee')).toBe(false);
+    expect(matchesOnlyInsideNamespace(oneda, 'freeelatech/one')).toBe(false);
+  });
+
+  it('leaves rows it cannot judge alone', () => {
+    expect(matchesOnlyInsideNamespace(oneda, '')).toBe(false);
+    expect(matchesOnlyInsideNamespace({ name: 'no-namespace-freeelatech' }, 'freee')).toBe(false);
+    expect(matchesOnlyInsideNamespace({}, 'freee')).toBe(false);
+  });
+
+  it('marks the coincidence and moves it last, keeping the order of the rest', async () => {
+    const fetchImpl = (async () => ({
+      ok: true,
+      json: async () => ({
+        servers: [oneda, usefulapi, { name: 'io.github.acme/freee-tools' }].map((server) => ({ server })),
+      }),
+    })) as unknown as typeof fetch;
+    const out = await searchRegistry('freee', { fetchImpl });
+    expect(out.map((e) => e.id)).toEqual(['io-usefulapi-freee', 'io-github-acme-freee-tools', 'com-freeelatech-oneda']);
+    expect(out.map((e) => e.publisherOnlyMatch)).toEqual([undefined, undefined, true]);
+    // Searching for the publisher itself leaves the registry's order alone.
+    const byPublisher = await searchRegistry('freeelatech', { fetchImpl });
+    expect(byPublisher[0].id).toBe('com-freeelatech-oneda');
+    expect(byPublisher.some((e) => e.publisherOnlyMatch)).toBe(false);
   });
 });
 
