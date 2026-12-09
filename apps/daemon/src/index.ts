@@ -8,6 +8,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { projectSetup } from './cloud-setup.ts';
+import { catalogFromEnv } from './catalog.ts';
 import { isSetup, fields } from '@hypergate/shared';
 import { resolveUserPath } from './login-path.ts';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -22,7 +23,7 @@ import {
   agentNameFromKey,
   agentSlug,
   matchAgents,
-  REGISTRY,
+  registryEntry,
   searchRegistry,
   resolveServer,
   planSetup,
@@ -230,6 +231,8 @@ const ANALYTICS_PATH = join(DATA_DIR, 'analytics.json');
 const CLIENTS_PATH = join(DATA_DIR, 'clients.json');
 const SETTINGS_PATH = join(DATA_DIR, 'settings.json');
 const POPULARITY_PATH = join(DATA_DIR, 'popularity.json');
+/** The curated MCP catalog: Vaizer's list over the bundled snapshot, cached to catalog.json (see catalog.ts). */
+const curatedCatalog = catalogFromEnv(DATA_DIR);
 const UPDATE_PATH = join(DATA_DIR, 'update.json');
 const TOOL_UPDATES_PATH = join(DATA_DIR, 'tool-updates.json');
 const OAUTH_DIR = join(DATA_DIR, 'oauth');
@@ -520,7 +523,7 @@ const computePopularity = async (): Promise<PopularityMap> => {
   const scores: PopularityMap = {};
   try {
     await Promise.allSettled(
-      REGISTRY.map(async (e) => {
+      (await curatedCatalog.get()).map(async (e) => {
         const pkg = npmPackage(e);
         let score = pkg ? await fetchNpmDownloads(pkg, ctrl.signal).catch(() => undefined) : undefined;
         if (score === undefined) {
@@ -1703,12 +1706,14 @@ const runSummary = (entry: RegistryEntry): string => {
 };
 
 /** The setup context for this machine: what is on PATH and what is in the vault. */
-const machineSetupContext = async (): Promise<{ installedCommands: string[]; storedCredentials: { envVar: string; id: string }[] }> => ({
+const machineSetupContext = async (): Promise<{ installedCommands: string[]; storedCredentials: { envVar: string; id: string }[]; catalog: RegistryEntry[] }> => ({
   installedCommands: (await detectClisCached()).filter((c) => c.found).map((c) => c.command),
   storedCredentials: vault
     .list()
     .filter((c) => c.envVar)
     .map((c) => ({ envVar: c.envVar as string, id: c.id })),
+  // What the curated catalog knows a server needs, from the merged list.
+  catalog: await curatedCatalog.get(),
 });
 
 /**
@@ -2824,7 +2829,14 @@ if (STDIO_MODE) {
         servers: supervisor.list().length,
         bootComplete,
       });
-    if (pathname === '/api/registry') return json(res, 200, withAdvice(REGISTRY));
+    // The curated catalog: Vaizer's list merged over the bundled snapshot,
+    // fetched the first time it's asked for (never on boot) and cached 6h. The
+    // header says which copy answered, for debugging a stale catalog.
+    if (pathname === '/api/registry') {
+      const entries = await curatedCatalog.get();
+      res.setHeader('X-Hypergate-Catalog', curatedCatalog.source);
+      return json(res, 200, withAdvice(entries));
+    }
 
     // Search the official MCP Registry. The one deliberate outbound call, and only
     // on an explicit user search — never on boot. Soft-fails to [] so the UI degrades.
@@ -2868,7 +2880,8 @@ if (STDIO_MODE) {
           .filter((c) => c.envVar)
           .map((c) => ({ envVar: c.envVar as string, id: c.id }));
         const entry = { ...resolved.entry, advice: adviceForServer(resolved.entry) };
-        return json(res, 200, { ...resolved, entry, plan: planSetup(entry, { installedCommands, storedCredentials }) });
+        const catalog = await curatedCatalog.get();
+        return json(res, 200, { ...resolved, entry, plan: planSetup(entry, { installedCommands, storedCredentials, catalog }) });
       } catch (e) {
         process.stderr.write(`[registry] resolve failed: ${e instanceof Error ? e.message : String(e)}\n`);
         return json(res, 502, { error: 'resolve_failed' });
@@ -3075,12 +3088,12 @@ if (STDIO_MODE) {
     if (pathname === '/api/cloud-setup') {
       res.setHeader('Cache-Control','no-store');
       if (authScope(req)?.kind !== 'master') return json(res, 401, {error:'unauthorized'});
-      if (req.method === 'GET') return json(res,200,projectSetup(loadSettings(),servers));
+      if (req.method === 'GET') return json(res,200,projectSetup(loadSettings(),servers,curatedCatalog.entries()));
       if (req.method === 'POST') {
         let b: unknown;
         try { b=JSON.parse(await readBody(req)); } catch { return json(res,400,{error:'invalid_json'}); }
         if (!fields(b,['reviewed','desired']) || !isSetup(b.reviewed) || !isSetup(b.desired)) return json(res,400,{error:'invalid_setup'});
-        const cur=loadSettings(), local=projectSetup(cur,servers);
+        const cur=loadSettings(), local=projectSetup(cur,servers,curatedCatalog.entries());
         if (JSON.stringify(b.reviewed)!==JSON.stringify(local)) return json(res,409,{error:'local_setup_changed'});
         const wanted=new Map(b.desired.servers.map(s=>[s.catalogId,s.enabled]));
         const installed=new Set(local.servers.map(s=>s.catalogId));
@@ -3090,7 +3103,7 @@ if (STDIO_MODE) {
         try { saveSettings({...cur,startMinimized:b.desired.startMinimized,closeAction:b.desired.closeAction}); }
         catch { try { saveConfig(servers); } catch { /* config keeps the new flags; reported below */ } return json(res,500,{error:'apply_failed'}); }
         servers=next;
-        return json(res,200,projectSetup(loadSettings(),servers));
+        return json(res,200,projectSetup(loadSettings(),servers,curatedCatalog.entries()));
       }
       return json(res,405,{error:'method_not_allowed'});
     }
@@ -4186,7 +4199,7 @@ if (STDIO_MODE) {
     const oauthAppM = /^\/api\/oauth\/app\/([A-Za-z0-9._-]{1,64})$/.exec(pathname);
     if (oauthAppM) {
       const id = oauthAppM[1];
-      const entry = REGISTRY.find((e) => e.id === id);
+      const entry = registryEntry(id, await curatedCatalog.get());
       if (!entry) return json(res, 404, { error: 'unknown_provider' });
       const cfg = servers.find((s) => s.id === id) ?? ({ id, name: entry.name } as ManagedServerConfig);
       const requirement = registryConnections(entry).find((connection) => connection.oauthApp)?.oauthApp ?? entry.oauthApp;

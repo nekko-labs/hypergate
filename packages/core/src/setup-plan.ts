@@ -80,6 +80,8 @@ export interface SetupContext {
   signedInClis?: string[];
   /** Vault credentials, by the env var they are injected as. */
   storedCredentials?: { envVar: string; id: string }[];
+  /** The curated catalog to borrow `requires` from; the daemon passes its merged one. Defaults to the bundled snapshot. */
+  catalog?: RegistryEntry[];
 }
 
 /**
@@ -177,11 +179,11 @@ export function ambientAuthFor(entry: RegistryEntry): AmbientAuthRule | undefine
  * already carries that knowledge for the servers Hypergate ships, so a
  * registry-resolved entry borrows it when the packages match.
  */
-export function curatedRequires(entry: RegistryEntry): string[] {
+export function curatedRequires(entry: RegistryEntry, catalog: RegistryEntry[] = REGISTRY): string[] {
   const tokens = identityTokens(entry);
   if (!tokens.size) return [];
   const found = new Set<string>();
-  for (const curated of REGISTRY) {
+  for (const curated of catalog) {
     // Check the entry and every connection it offers: GitHub's token
     // requirement lives on its `local` connection, not the top-level row.
     for (const variant of [curated, ...registryConnections(curated)]) {
@@ -251,7 +253,7 @@ export function planSetup(entry: RegistryEntry, ctx: SetupContext = {}): SetupPl
   // 2. Credentials the server needs — the ones it declares, plus the ones the
   //    curated catalog knows about when the registry entry under-declares.
   const declared = entry.requires ?? [];
-  const required = [...new Set([...declared, ...curatedRequires(entry)])];
+  const required = [...new Set([...declared, ...curatedRequires(entry, ctx.catalog)])];
   for (const envVar of required) {
     const guide = guideForEnvVar(envVar);
     const credentialId = stored.get(envVar.toUpperCase());

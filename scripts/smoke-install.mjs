@@ -77,6 +77,7 @@ const shellPkg = `hypergate-shell-${process.platform}-${process.arch}`;
 const env = {
   ...process.env,
   HYPERGATE_DIR: DATA,
+  HYPERGATE_NO_REMOTE_CATALOG: '1',
   HYPERGATE_PORT: String(PORT),
   HYPERGATE_KEYCHAIN_NAMESPACE: NAMESPACE,
 };
