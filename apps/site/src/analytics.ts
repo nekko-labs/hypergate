@@ -120,7 +120,7 @@ export function initSiteAnalytics(page: Page): void {
   if (!analytics.available()) return;
   const recordDownload = (event: MouseEvent) => {
     if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof Element)) return;
-    const link = event.target.closest<HTMLAnchorElement>('a:is([data-download-primary], [data-linux-format], [data-release-installer])[href]');
+    const link = event.target.closest<HTMLAnchorElement>('a:is([data-download-primary], [data-download-option], [data-release-installer])[href]');
     if (!link || link.closest('[hidden], [inert]') || link.getAttribute('aria-disabled') === 'true' || !link.getClientRects().length) return;
     const platform = installerPlatform(link.href);
     if (platform) analytics.track('download_clicked', platform);

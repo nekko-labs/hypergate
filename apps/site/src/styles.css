@@ -219,27 +219,50 @@ code { font-family: var(--font-m); font-size: 0.92em; }
   font-family: var(--font-m); font-size: 11px; font-weight: 500;
 }
 .download-primary small:empty { display: none; }
-.download-picker { position: relative; margin-left: -18px; }
-.download-picker summary {
-  position: relative; z-index: 2; display: grid; place-items: center;
-  width: 36px; height: 100%; cursor: pointer; list-style: none; color: #04060e;
+/* Split button: one gradient pill, the build for this machine on the left and
+   a caret for every other build on the right. The gradient sits on the
+   container so it runs unbroken across both halves. */
+.download-control:has(> .download-picker:not([hidden])) {
+  border-radius: 999px; background: var(--grad);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
+.download-control:has(> .download-picker:not([hidden])):hover {
+  transform: translateY(-1px); box-shadow: 0 8px 40px rgba(34, 211, 238, 0.35);
+}
+.download-control:has(> .download-picker:not([hidden])) > .download-primary {
+  background: transparent; padding-right: 18px; box-shadow: none; transform: none;
+}
+.download-picker { position: relative; display: flex; }
+.download-picker summary {
+  display: grid; place-items: center; width: 46px; height: 100%;
+  border-left: 1px solid rgba(4, 6, 14, 0.28); border-radius: 0 999px 999px 0;
+  cursor: pointer; list-style: none; color: #04060e; transition: background 0.2s ease;
+}
+.download-picker summary:hover, .download-picker[open] summary { background: rgba(4, 6, 14, 0.12); }
 .download-picker summary::-webkit-details-marker { display: none; }
-.download-picker[open] summary span { transform: rotate(180deg); }
-.download-picker summary span { transition: transform 0.2s ease; }
+.download-picker summary svg { margin-left: -3px; transition: transform 0.2s ease; }
+.download-picker[open] summary svg { transform: rotate(180deg); }
 .download-menu {
   position: absolute; z-index: 20; top: calc(100% + 10px); right: 0;
-  width: 220px; padding: 8px; border: 1px solid var(--line); border-radius: 14px;
+  width: 290px; max-width: calc(100vw - 32px); max-height: 560px; overflow-y: auto; overscroll-behavior: contain;
+  padding: 8px; border: 1px solid var(--line); border-radius: 14px;
   background: #151a31; box-shadow: 0 18px 50px rgba(2, 4, 12, 0.7); text-align: left;
 }
 .download-menu-up { top: auto; bottom: calc(100% + 10px); }
+.download-menu .download-group {
+  padding: 10px 10px 4px; color: var(--dim);
+  font: 500 10px/1 var(--font-m); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.download-menu .download-group:first-child { padding-top: 4px; }
 .download-menu a {
   display: flex; align-items: baseline; justify-content: space-between; gap: 14px;
-  padding: 9px 10px; border-radius: 8px; color: var(--ink); font-size: 14px; font-weight: 600;
+  padding: 8px 10px; border-radius: 8px; color: var(--ink); font-size: 14px; font-weight: 600;
 }
+.download-menu a > span { font-family: var(--font-m); font-size: 13px; }
 .download-menu a:hover { background: rgba(109, 94, 252, 0.14); }
+.download-menu a[aria-current="true"] { background: rgba(34, 211, 238, 0.1); box-shadow: inset 2px 0 0 var(--ice); }
 .download-menu small { color: var(--mut); font-size: 11px; font-weight: 400; }
-.download-menu a[aria-disabled] { opacity: 0.45; pointer-events: none; }
+.download-menu hr { margin: 8px 4px; border: 0; border-top: 1px solid var(--line); }
 html[data-download-platform="mobile"] .repo-cta {
   background: var(--grad); color: #04060e; border-color: transparent;
 }
