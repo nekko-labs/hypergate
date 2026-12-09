@@ -19,6 +19,9 @@
 //! Nekko Labs). Design: nekko-designs/installer-card-design.html.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
+// Off Windows only pack, inspect and snapshot run (so a release host can build
+// and check a setup file); the install machinery is compiled but unused there.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 mod backdrop;
 mod card;
