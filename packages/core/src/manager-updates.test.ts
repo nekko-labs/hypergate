@@ -26,6 +26,19 @@ describe('rankSearchResults', () => {
     ]);
     expect(ranked.map((e) => e.id)).toEqual(['o1', 'o2', 'legacy', 'v1', 'v2', 'c1', 'c2']);
   });
+  it('puts publisher-only matches after everything else, still ranked by trust among themselves', () => {
+    // Searching "freee": com.freeelatech's verified server is not about freee,
+    // so it goes below even an unverified row that is.
+    const ranked = rankSearchResults([
+      entry('oneda', { advice: advice('verified'), publisherOnlyMatch: true }),
+      entry('wrapper', { advice: advice('verified') }),
+      entry('community', { advice: advice('community') }),
+      entry('noise-community', { advice: advice('community'), publisherOnlyMatch: true }),
+      entry('freee', { advice: advice('official') }),
+      entry('noise-official', { advice: advice('official'), publisherOnlyMatch: true }),
+    ]);
+    expect(ranked.map((e) => e.id)).toEqual(['freee', 'wrapper', 'community', 'noise-official', 'oneda', 'noise-community']);
+  });
   it('does not mutate its input', () => {
     const input = [entry('a'), entry('b', { advice: advice('official') })];
     rankSearchResults(input);

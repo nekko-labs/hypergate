@@ -156,6 +156,14 @@ export const OFFICIAL_ALTERNATIVES: AlternativeRule[] = [
     reason: 'the Fly CLI ships an MCP server',
     prefer: { name: 'Fly.io', entryId: 'fly', kind: 'mcp', url: 'https://fly.io/docs/flyctl/mcp/' },
   },
+  // freee's own server is not in the MCP registry, so without this rule a search
+  // for freee shows only third-party wrappers. `\b` matters: `com.freeelatech`
+  // (an unrelated memory product) must not read as freee.
+  {
+    match: /\bfreee\b/i,
+    reason: 'freee runs its own MCP server',
+    prefer: { name: 'freee', entryId: 'freee', kind: 'mcp', url: 'https://github.com/freee/freee-mcp' },
+  },
   // n8n's own server is built into every n8n instance (Settings > Instance-level
   // MCP), so it can never appear in the registry at one fixed URL: without this
   // rule a search for n8n has no official row and a wrapper looks like the answer.

@@ -40,6 +40,31 @@ describe('REGISTRY catalog', () => {
     });
   });
 
+  it('offers freee’s hosted server first, its npm package locally, and Sign separately', () => {
+    // freee's own server is not in the MCP registry, so without these entries a
+    // search for freee could only turn up third parties.
+    const freee = registryEntry('freee');
+    expect(freee).toMatchObject({
+      official: true,
+      runtime: 'remote',
+      url: 'https://mcp.freee.co.jp/mcp',
+      transport: 'http',
+      auth: 'oauth',
+      homepage: 'https://github.com/freee/freee-mcp',
+    });
+    expect(freee?.connections?.map((c) => c.id)).toEqual(['oauth', 'local']);
+    expect(resolveRegistryConnection(freee!, 'local')).toMatchObject({ runtime: 'process', command: 'npx', args: ['-y', 'freee-mcp'] });
+    expect(resolveRegistryConnection(freee!, 'local').url).toBeUndefined();
+    // freee-sign-mcp is a second bin inside the same package, not its own package.
+    expect(registryEntry('freee-sign')).toMatchObject({
+      official: true,
+      runtime: 'process',
+      command: 'npx',
+      args: ['-y', '--package=freee-mcp', '--', 'freee-sign-mcp'],
+    });
+    expect(mergeCatalogSearch(REGISTRY, [], 'freee').map((e) => e.id)).toEqual(['freee', 'freee-sign']);
+  });
+
   it('groups GitHub OAuth, token, and local connections with OAuth as default', () => {
     expect(registryEntry('github')).toMatchObject({
       runtime: 'remote',

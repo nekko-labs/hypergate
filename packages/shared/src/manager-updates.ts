@@ -22,12 +22,15 @@ function trustRank(e: RegistryEntry): number {
 
 /**
  * Search results, official entries first, then verified-publisher entries, then
- * the rest. The order inside each group is kept as it came in.
+ * the rest. The order inside each group is kept as it came in. Hits that matched
+ * only inside their publisher's namespace (`publisherOnlyMatch`) go after all of
+ * that, ranked the same way among themselves: a verified publisher whose domain
+ * happens to contain the query is still not an answer to it.
  */
 export function rankSearchResults(entries: RegistryEntry[]): RegistryEntry[] {
   return entries
-    .map((e, i) => ({ e, i, r: trustRank(e) }))
-    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((e, i) => ({ e, i, r: trustRank(e), last: e.publisherOnlyMatch ? 1 : 0 }))
+    .sort((a, b) => a.last - b.last || a.r - b.r || a.i - b.i)
     .map((x) => x.e);
 }
 
