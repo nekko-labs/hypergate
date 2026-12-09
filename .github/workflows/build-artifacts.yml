@@ -286,11 +286,46 @@ jobs:
       # The macOS application identity flows into build-dmg.sh, which signs the
       # app bundle and disk image when it is set.
       - name: Build the installer
+        if: runner.os != 'Windows'
         shell: bash
         env:
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
           HYPERGATE_BUILD_TARGET: ${{ matrix.target }}
         run: node scripts/build-installers.mjs --skip-payload
+
+      # Windows ships the NSIS installer inside the installer card
+      # (apps/setup), so it builds in two stages and signs the inner NSIS
+      # installer in between: the card runs it from %TEMP%, where an unsigned
+      # exe is what SmartScreen and antivirus look at hardest.
+      - name: Build the NSIS installer (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          HYPERGATE_BUILD_TARGET: ${{ matrix.target }}
+        run: node scripts/build-installers.mjs --skip-payload --stage nsis
+
+      - name: Sign the NSIS installer (Windows)
+        if: runner.os == 'Windows' && env.AZURE_SIGNING_CLIENT_ID != ''
+        uses: azure/trusted-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: dist-installers-work
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Build the installer card (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          HYPERGATE_BUILD_TARGET: ${{ matrix.target }}
+        run: node scripts/build-installers.mjs --skip-payload --stage setup
 
       # ── Signing, part 3: the installers themselves. ──────────────────────────
       - name: Sign the installer (Windows)
@@ -322,9 +357,10 @@ jobs:
           $files = @(
             Get-Item "$env:TARGET_DIR/hypergate.exe"
             Get-ChildItem dist-standalone -Filter *.exe
+            Get-ChildItem dist-installers-work -Filter *.exe
             Get-ChildItem dist-installers -Filter *.exe
           )
-          if ($files.Count -lt 3) { throw "Expected the shell, daemon and installer, found $($files.Count) exe(s)." }
+          if ($files.Count -lt 4) { throw "Expected the shell, daemon, NSIS installer and installer card, found $($files.Count) exe(s)." }
           $bad = 0
           foreach ($file in $files) {
             $sig = Get-AuthenticodeSignature $file.FullName
@@ -369,6 +405,24 @@ jobs:
             export HYPERGATE_MACOS_GATEKEEPER=1
           fi
           npm run smoke:standalone
+
+      # Install through the card for real (headless: same worker, no window),
+      # then take it out again with the uninstaller the install wrote.
+      - name: Install and uninstall through the installer card (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-ChildItem dist-installers -Filter *-setup.exe | Select-Object -First 1).FullName
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Hypergate'
+          $run = Start-Process $setup -ArgumentList '--headless' -Wait -PassThru -NoNewWindow
+          if ($run.ExitCode -ne 0) { Get-Content "$env:TEMP\hypergate-setup.log" -ErrorAction SilentlyContinue; throw "The card's install exited $($run.ExitCode)." }
+          foreach ($exe in 'hypergate.exe', 'hypergated.exe', 'uninstall.exe') {
+            if (-not (Test-Path (Join-Path $dir $exe))) { throw "$exe is missing from $dir." }
+          }
+          $un = Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
+          if ($un.ExitCode -ne 0) { throw "The uninstaller exited $($un.ExitCode)." }
+          if (Test-Path (Join-Path $dir 'hypergate.exe')) { throw 'hypergate.exe is still installed after uninstalling.' }
 
       - uses: actions/upload-artifact@v4
         with:
