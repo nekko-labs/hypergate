@@ -44,6 +44,11 @@ objc2 = "0.6.4"
 objc2-foundation = "0.3.2"
 objc2-local-authentication = { version = "0.3.2", features = ["LAContext", "LAError", "block2"] }
 
+# The exe's icon and version resource (build.rs, windows/hypergate.rc), so
+# Explorer, a taskbar pin and Installed apps show the mark, not a generic glyph.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [target."cfg(windows)".dependencies]
 # WinRT async types (IAsyncOperation and friends). They live in their own crate
 # and `windows` references them as `windows_future::…` rather than re-exporting

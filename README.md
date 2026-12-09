@@ -220,7 +220,7 @@ hypergate autostart on               # login item: HKCU Run key / LaunchAgent / 
 hypergate secret check               # is an OS keychain available here?
 ```
 
-**Clicking an icon to turn Hypergate on.** `hypergate shortcut install` creates a real launcher that runs the tray agent: a `.lnk` in the Start Menu (and optionally on the desktop) on Windows, a `Hypergate.app` in `~/Applications` on macOS, an XDG desktop entry plus a themed icon on Linux. All per-user, so nothing needs elevation, and `hypergate shortcut uninstall` takes them away again. The Windows shortcut carries a real multi-resolution `.ico` generated from the same code that draws the tray icon, and launching it opens no console window.
+**Clicking an icon to turn Hypergate on.** `hypergate shortcut install` creates a real launcher that runs the tray agent: a `.lnk` in the Start Menu (and optionally on the desktop) on Windows, a `Hypergate.app` in `~/Applications` on macOS, an XDG desktop entry plus a themed icon on Linux. All per-user, so nothing needs elevation, and `hypergate shortcut uninstall` takes them away again. The Windows shortcut takes its icon from `hypergate.exe` itself, which carries the same multi-resolution `.ico` the tray draws from, and launching it opens no console window.
 
 `tools` and `call` go over `/mcp` with the bearer token, the same path a connected agent takes, so they verify the real gateway rather than an internal shortcut. A tool that reports an error exits non-zero.
 
