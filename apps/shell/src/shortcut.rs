@@ -59,6 +59,26 @@ pub fn install_once(desktop: bool) -> Result<Vec<PathBuf>, String> {
     install(desktop)
 }
 
+/// Put `bytes` at `path`, unless it already holds exactly them. The new copy is
+/// written beside it and renamed over it, so Explorer or an icon theme reading
+/// the file mid-install sees the old icon or the new one, never half of one.
+/// (Explorer that read a truncated `.ico` cached the generic image-file icon in
+/// its place.) Returns whether anything was written.
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
+fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<bool> {
+    if std::fs::read(path).is_ok_and(|current| current == bytes) {
+        return Ok(false);
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    Ok(true)
+}
+
 pub fn uninstall() -> Result<Vec<PathBuf>, String> {
     let mut removed = Vec::new();
     for entry in platform::entries(true)? {
@@ -109,7 +129,9 @@ mod platform {
         CoUninitialize, IPersistFile,
     };
     use windows::Win32::UI::Shell::{
-        FOLDERID_Desktop, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHGetKnownFolderPath, ShellLink,
+        FOLDERID_Desktop, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHCNE_ASSOCCHANGED, SHCNE_DELETE, SHCNE_ID,
+        SHCNE_UPDATEITEM, SHCNF_FLUSHNOWAIT, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify, SHGetKnownFolderPath,
+        ShellLink,
     };
     use windows::core::{GUID, Interface, PCWSTR};
 
@@ -168,18 +190,43 @@ mod platform {
         ])
     }
 
-    /// Write the brand mark next to the rest of our state, so the shortcut has
-    /// an icon to point at. The binary itself carries no icon resource yet, and
-    /// a `.lnk` can reference any `.ico` on disk.
-    fn write_icon() -> Result<PathBuf, String> {
+    /// Keep `~/.hypergate/hypergate.ico` current for launchers made by older
+    /// versions, which point at it rather than at the binary. New launchers use
+    /// the icon resource embedded in `hypergate.exe` (build.rs), so this is best
+    /// effort: a locked or read-only file must not fail the install.
+    fn refresh_legacy_icon() {
         let dir = crate::paths::data_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
         let path = dir.join("hypergate.ico");
-        std::fs::write(&path, crate::icon::ico_bytes()).map_err(|e| format!("could not write the icon: {e}"))?;
-        Ok(path)
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| write_if_changed(&path, &crate::icon::ico_bytes())) {
+            eprintln!("[hypergate] could not refresh {}: {e}", path.display());
+        }
     }
 
-    fn create_link(target: &Entry, exe: &Path, icon: &Path) -> Result<(), String> {
+    /// Tell Explorer a launcher changed, so it drops whatever icon it cached for
+    /// it. Without this a desktop or Start Menu entry can keep showing a stale
+    /// (or generic) icon until the icon cache happens to be rebuilt.
+    fn notify_shell(event: SHCNE_ID, path: &Path) {
+        let path_w = wide(&path.to_string_lossy());
+        unsafe {
+            SHChangeNotify(
+                event,
+                SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                Some(path_w.as_ptr().cast()),
+                None,
+            )
+        };
+    }
+
+    /// The broad version: file associations and icons changed, so the shell
+    /// re-reads them everywhere, including a taskbar pin's cached icon.
+    fn notify_icons_changed() {
+        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, None, None) };
+    }
+
+    /// `exe,0`: the launcher shows the icon resource compiled into the binary
+    /// it runs, so the two can never disagree and there is no separate file to
+    /// go missing or be read half-written.
+    fn create_link(target: &Entry, exe: &Path) -> Result<(), String> {
         if let Some(dir) = target.path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
         }
@@ -192,7 +239,6 @@ mod platform {
             // so the manager window opens. The login item stays on `tray`.
             let args_w = wide("app");
             let desc_w = wide(DESCRIPTION);
-            let icon_w = wide(&icon.to_string_lossy());
             // Working directory: the user's home, not wherever this ran from.
             // A launcher must not pin a directory that may later be deleted.
             let cwd = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -204,7 +250,7 @@ mod platform {
                 .map_err(|e| format!("SetArguments: {e}"))?;
             link.SetDescription(PCWSTR(desc_w.as_ptr()))
                 .map_err(|e| format!("SetDescription: {e}"))?;
-            link.SetIconLocation(PCWSTR(icon_w.as_ptr()), 0)
+            link.SetIconLocation(PCWSTR(exe_w.as_ptr()), 0)
                 .map_err(|e| format!("SetIconLocation: {e}"))?;
             link.SetWorkingDirectory(PCWSTR(cwd_w.as_ptr()))
                 .map_err(|e| format!("SetWorkingDirectory: {e}"))?;
@@ -221,19 +267,61 @@ mod platform {
     pub fn install(desktop: bool) -> Result<Vec<PathBuf>, String> {
         let _com = Com::init()?;
         let exe = target_exe()?;
-        let icon = write_icon()?;
+        refresh_legacy_icon();
         let all = entries(true)?;
         let wanted: Vec<&Entry> = all.iter().filter(|e| desktop || e.label != "Desktop").collect();
         let mut made = Vec::new();
         for entry in wanted {
-            create_link(entry, &exe, &icon)?;
+            create_link(entry, &exe)?;
+            notify_shell(SHCNE_UPDATEITEM, &entry.path);
             made.push(entry.path.clone());
         }
+        notify_icons_changed();
         Ok(made)
     }
 
     pub fn remove(entry: &Entry) -> Result<(), String> {
-        std::fs::remove_file(&entry.path).map_err(|e| format!("could not remove {}: {e}", entry.path.display()))
+        std::fs::remove_file(&entry.path).map_err(|e| format!("could not remove {}: {e}", entry.path.display()))?;
+        notify_shell(SHCNE_DELETE, &entry.path);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::System::Com::STGM_READ;
+
+        /// A launcher written into a scratch folder (never the real Start Menu)
+        /// reads back with the binary as its icon source, ordinal 0.
+        #[test]
+        fn link_takes_its_icon_from_the_exe() {
+            let dir = std::env::temp_dir().join(format!("hypergate-shortcut-link-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let entry = Entry {
+                label: "Start Menu",
+                path: dir.join(LINK_NAME),
+            };
+            let exe = std::env::current_exe().unwrap();
+
+            let _com = Com::init().unwrap();
+            create_link(&entry, &exe).unwrap();
+
+            let (icon, index) = unsafe {
+                let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                let persist: IPersistFile = link.cast().unwrap();
+                let path_w = wide(&entry.path.to_string_lossy());
+                persist.Load(PCWSTR(path_w.as_ptr()), STGM_READ).unwrap();
+                let mut buf = [0u16; 512];
+                let mut index = -1;
+                link.GetIconLocation(&mut buf, &mut index).unwrap();
+                let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                (String::from_utf16_lossy(&buf[..len]), index)
+            };
+            std::fs::remove_dir_all(&dir).unwrap();
+
+            assert_eq!(icon, exe.to_string_lossy());
+            assert_eq!(index, 0);
+        }
     }
 }
 
@@ -439,7 +527,7 @@ mod platform {
         if let Some(dir) = icon.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
         }
-        std::fs::write(&icon, crate::icon::svg()).map_err(|e| format!("could not write the icon: {e}"))?;
+        write_if_changed(&icon, crate::icon::svg().as_bytes()).map_err(|e| format!("could not write the icon: {e}"))?;
 
         let entry = desktop_entry();
         if let Some(dir) = entry.parent() {
@@ -467,5 +555,37 @@ mod platform {
 
     pub fn remove(entry: &Entry) -> Result<(), String> {
         std::fs::remove_file(&entry.path).map_err(|e| format!("could not remove {}: {e}", entry.path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_if_changed_replaces_whole_files_and_skips_identical_ones() {
+        let dir = std::env::temp_dir().join(format!("hypergate-shortcut-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hypergate.ico");
+
+        assert!(write_if_changed(&path, b"first").unwrap());
+        assert!(
+            !write_if_changed(&path, b"first").unwrap(),
+            "identical bytes are not rewritten"
+        );
+        assert!(write_if_changed(&path, b"second, longer").unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"second, longer");
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            names,
+            ["hypergate.ico"],
+            "the temporary copy is renamed, not left behind"
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

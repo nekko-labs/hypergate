@@ -1,0 +1,41 @@
+// Compiled into hypergate.exe by build.rs (embed-resource).
+
+// The first icon group is what `hypergate.exe,0` resolves to: Explorer, the
+// Start Menu and desktop launchers (src/shortcut.rs), a taskbar pin, Task
+// Manager and the installer's DisplayIcon all read it. The same .ico the tray
+// and window draw from (src/icon.rs), so they cannot disagree.
+1 ICON "../assets/hypergate.ico"
+
+// The version is the crate's, passed in by build.rs as HYPERGATE_VERSION
+// (a,b,c,0) and HYPERGATE_VERSION_STR. FileDescription is the name Task Manager
+// lists the process under, so it is the product name rather than a tagline.
+// Keep the FileVersion string: readers that choose the string table by it
+// (.NET's FileVersionInfo, PowerShell's Get-Item) see none of these without it.
+1 VERSIONINFO
+FILEVERSION HYPERGATE_VERSION
+PRODUCTVERSION HYPERGATE_VERSION
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Nekko Labs"
+      VALUE "FileDescription", "Hypergate"
+      VALUE "ProductName", "Hypergate"
+      VALUE "InternalName", "hypergate"
+      VALUE "OriginalFilename", "hypergate.exe"
+      VALUE "FileVersion", HYPERGATE_VERSION_STR
+      VALUE "ProductVersion", HYPERGATE_VERSION_STR
+      VALUE "LegalCopyright", "Copyright (c) 2026 Nekko Labs"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

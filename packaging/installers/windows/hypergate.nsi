@@ -98,8 +98,11 @@ Section "Hypergate (required)" SecCore
   WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
 
   ; The launcher is created by Hypergate itself rather than NSIS: it resolves
-  ; known folders properly (a redirected OneDrive desktop is normal) and writes
-  ; the multi-resolution icon from the same code that draws the tray icon.
+  ; known folders properly (a redirected OneDrive desktop is normal), points the
+  ; icon at the resource compiled into hypergate.exe (the same one DisplayIcon
+  ; above uses), and tells Explorer to drop any icon it cached for an older
+  ; launcher. Running it again for the desktop icon below only re-saves the
+  ; Start Menu entry with identical contents.
   nsExec::ExecToLog '"$INSTDIR\hypergate.exe" shortcut install'
   Pop $0
 SectionEnd
