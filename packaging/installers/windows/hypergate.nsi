@@ -138,6 +138,25 @@ LangString DESC_SecAutostart ${LANG_ENGLISH} "Start Hypergate automatically when
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} $(DESC_SecAutostart)
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
+; Switches that leave an optional component out. The installer card
+; (apps/setup) runs this installer with /S and passes them so an update keeps
+; what the existing install had turned off; scripts can pass them too.
+; GetOptions is case-insensitive.
+!macro SkipWhenAsked SWITCH SECTION
+  ClearErrors
+  ${GetOptions} $R0 "${SWITCH}" $R1
+  ${IfNot} ${Errors}
+    SectionSetFlags ${SECTION} 0
+  ${EndIf}
+!macroend
+
+Function .onInit
+  ${GetParameters} $R0
+  !insertmacro SkipWhenAsked "/NODESKTOP" ${SecDesktop}
+  !insertmacro SkipWhenAsked "/NOPATH" ${SecPath}
+  !insertmacro SkipWhenAsked "/NOAUTOSTART" ${SecAutostart}
+FunctionEnd
+
 Section "Uninstall"
   ; Let Hypergate remove what Hypergate created, so the launcher and login item
   ; are cleaned up wherever they actually ended up.
