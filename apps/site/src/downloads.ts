@@ -32,6 +32,151 @@ export type InstallCommand = {
 const API = 'https://api.github.com/repos/nekko-labs/hypergate/releases';
 const LATEST_ASSET = 'https://github.com/nekko-labs/hypergate/releases/latest/download';
 export const RELEASES_URL = 'https://github.com/nekko-labs/hypergate/releases/latest';
+const SITE_RELEASE = '/api/release';
+
+/** One build in the caret menu. `asset` is the stable name every release carries. */
+export type DownloadOption = {
+  platform: 'windows' | 'macos' | 'linux';
+  architecture: Architecture;
+  format: string;
+  hint: string;
+  asset: string;
+};
+
+const OS_LABEL: Record<DownloadOption['platform'], string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+
+/**
+ * Every build the site offers, in menu order. Each `asset` is a stable alias
+ * the release workflow uploads alongside the versioned files, so
+ * /releases/latest/download/<asset> works without asking the API anything.
+ */
+export const DOWNLOAD_OPTIONS: DownloadOption[] = [
+  { platform: 'windows', architecture: 'x64', format: '.exe', hint: 'x64 installer', asset: 'hypergate-windows-x64-setup.exe' },
+  { platform: 'windows', architecture: 'arm64', format: '.exe', hint: 'ARM64 installer', asset: 'hypergate-windows-arm64-setup.exe' },
+  { platform: 'macos', architecture: 'arm64', format: '.dmg', hint: 'Apple silicon', asset: 'hypergate-macos-apple-silicon.dmg' },
+  { platform: 'linux', architecture: 'x64', format: '.deb', hint: 'x64 · Debian, Ubuntu', asset: 'hypergate-linux-x64.deb' },
+  { platform: 'linux', architecture: 'x64', format: '.rpm', hint: 'x64 · Fedora, RHEL', asset: 'hypergate-linux-x64.rpm' },
+  { platform: 'linux', architecture: 'x64', format: '.tar.gz', hint: 'x64 · other distros', asset: 'hypergate-linux-x64.tar.gz' },
+  { platform: 'linux', architecture: 'arm64', format: '.deb', hint: 'ARM64 · Debian, Ubuntu', asset: 'hypergate-linux-arm64.deb' },
+  { platform: 'linux', architecture: 'arm64', format: '.rpm', hint: 'ARM64 · Fedora, RHEL', asset: 'hypergate-linux-arm64.rpm' },
+  { platform: 'linux', architecture: 'arm64', format: '.tar.gz', hint: 'ARM64 · other distros', asset: 'hypergate-linux-arm64.tar.gz' },
+];
+
+/** Where an option downloads from: the release's own asset when we have it, else the latest alias. */
+export function optionUrl(option: DownloadOption, release?: GithubRelease): string | null {
+  if (!release) return `${LATEST_ASSET}/${option.asset}`;
+  return release.assets.find((asset) => asset.name === option.asset)?.browser_download_url ?? null;
+}
+
+/** The option the primary button already offers on this device, if any. */
+export function currentOption(device: Device): DownloadOption | undefined {
+  const url = installerUrlFor(device);
+  return url ? DOWNLOAD_OPTIONS.find((option) => url.endsWith(`/${option.asset}`)) : undefined;
+}
+
+/** Fill a caret menu: builds grouped by OS, then every release on GitHub. */
+export function renderDownloadMenu(menu: HTMLElement, device: Device, release?: GithubRelease): void {
+  const current = currentOption(device);
+  const nodes: HTMLElement[] = [];
+  for (const platform of ['windows', 'macos', 'linux'] as const) {
+    const rows = DOWNLOAD_OPTIONS.filter((option) => option.platform === platform)
+      .map((option) => ({ option, url: optionUrl(option, release) }))
+      .filter((row): row is { option: DownloadOption; url: string } => !!row.url);
+    if (!rows.length) continue;
+    const head = document.createElement('p');
+    head.className = 'download-group';
+    head.textContent = OS_LABEL[platform];
+    nodes.push(head);
+    for (const { option, url } of rows) {
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('role', 'menuitem');
+      link.dataset.downloadOption = option.asset;
+      if (option === current) link.setAttribute('aria-current', 'true');
+      const format = document.createElement('span');
+      format.textContent = option.format;
+      const hint = document.createElement('small');
+      hint.textContent = option.hint;
+      link.append(format, hint);
+      nodes.push(link);
+    }
+  }
+  const sep = document.createElement('hr');
+  const all = document.createElement('a');
+  all.href = release?.html_url ?? RELEASES_URL;
+  all.setAttribute('role', 'menuitem');
+  all.innerHTML = '<span>All downloads</span><small>GitHub Releases</small>';
+  const notes = document.createElement('a');
+  notes.href = '/release-notes.html';
+  notes.setAttribute('role', 'menuitem');
+  notes.innerHTML = '<span>Release notes</span><small>What changed</small>';
+  menu.replaceChildren(...nodes, sep, all, notes);
+}
+
+/** The box a menu must fit in: the viewport, cut by any ancestor that clips (the hero does). */
+function roomFor(picker: HTMLElement): { top: number; bottom: number } {
+  let top = document.querySelector('.nav')?.getBoundingClientRect().bottom ?? 0;
+  let bottom = window.innerHeight;
+  for (let el = picker.parentElement; el && el !== document.body; el = el.parentElement) {
+    if (getComputedStyle(el).overflowY === 'visible') continue;
+    const box = el.getBoundingClientRect();
+    top = Math.max(top, box.top);
+    bottom = Math.min(bottom, box.bottom);
+  }
+  return { top, bottom };
+}
+
+/** Open the menu toward the side with more room, and cap it to that room so it scrolls instead of being cut off. */
+function placeMenu(picker: HTMLElement): void {
+  const menu = picker.querySelector<HTMLElement>('[data-download-menu]');
+  if (!menu) return;
+  menu.style.maxHeight = '';
+  const gap = 12;
+  const button = picker.getBoundingClientRect();
+  const room = roomFor(picker);
+  const below = room.bottom - button.bottom - gap * 2;
+  const above = button.top - room.top - gap * 2;
+  const up = menu.scrollHeight > below && above > below;
+  menu.classList.toggle('download-menu-up', up);
+  menu.style.maxHeight = `${Math.max(160, Math.min(560, up ? above : below))}px`;
+}
+
+/** Caret menus close on Escape, on a click outside, and when another one opens. */
+function wirePickers(): void {
+  const pickers = [...document.querySelectorAll<HTMLDetailsElement>('[data-download-picker]')];
+  for (const picker of pickers) {
+    picker.addEventListener('toggle', () => {
+      if (!picker.open) return;
+      for (const other of pickers) if (other !== picker) other.open = false;
+      placeMenu(picker);
+    });
+  }
+  window.addEventListener('resize', () => {
+    for (const picker of pickers) if (picker.open) placeMenu(picker);
+  });
+  document.addEventListener('click', (event) => {
+    for (const picker of pickers) {
+      if (picker.open && !(event.target instanceof Node && picker.contains(event.target))) picker.open = false;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    for (const picker of pickers) {
+      if (!picker.open) continue;
+      picker.open = false;
+      picker.querySelector('summary')?.focus();
+    }
+  });
+}
+
+function hydratePickers(device: Device, release?: GithubRelease): void {
+  for (const picker of document.querySelectorAll<HTMLDetailsElement>('[data-download-picker]')) {
+    const menu = picker.querySelector<HTMLElement>('[data-download-menu]');
+    if (!menu) continue;
+    renderDownloadMenu(menu, device, release);
+    picker.hidden = false;
+  }
+}
 
 function normalizeArchitecture(value: string): Architecture {
   return /arm|aarch64/i.test(value) ? 'arm64' : 'x64';
@@ -84,8 +229,29 @@ async function fetchJson<T>(url: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function fetchLatestRelease(): Promise<GithubRelease> {
-  return fetchJson<GithubRelease>(`${API}/latest`);
+/**
+ * The latest release, from the site's own cached copy first.
+ *
+ * Asking api.github.com from the browser is unauthenticated, so GitHub allows
+ * 60 calls an hour per visitor IP and then answers 403. Offices, VPNs and
+ * anyone who opened the site a few times hit that, and the button lost its
+ * version. `/api/release` is served from the CDN cache, so a visitor never
+ * spends GitHub's budget; the direct call is only the fallback (local preview,
+ * or the function being down).
+ */
+export async function fetchLatestRelease(get: typeof fetch = fetch): Promise<GithubRelease> {
+  try {
+    const response = await get(SITE_RELEASE, { headers: { Accept: 'application/json' } });
+    if (response.ok) {
+      const release = (await response.json()) as GithubRelease;
+      if (typeof release?.tag_name === 'string' && Array.isArray(release.assets)) return release;
+    }
+  } catch {
+    // fall through to GitHub
+  }
+  const response = await get(`${API}/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+  if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+  return response.json() as Promise<GithubRelease>;
 }
 
 export async function fetchReleases(): Promise<GithubRelease[]> {
@@ -225,6 +391,8 @@ export async function hydrateDownloadCtas(onCommandCopied?: () => void): Promise
   }
 
   const fallbackUrl = installerUrlFor(device);
+  wirePickers();
+  hydratePickers(device);
   for (const group of groups) {
     const link = group.querySelector<HTMLAnchorElement>('[data-download-primary]');
     const label = group.querySelector<HTMLElement>('[data-download-label]');
@@ -245,23 +413,7 @@ export async function hydrateDownloadCtas(onCommandCopied?: () => void): Promise
       // offer, so the chip stays empty when there is nothing to download.
       if (version) version.textContent = unsupportedMac(device) ? '' : release.tag_name;
     }
-
-    if (device.platform === 'linux') {
-      for (const picker of document.querySelectorAll<HTMLElement>('[data-linux-picker]')) {
-        picker.hidden = false;
-        for (const link of picker.querySelectorAll<HTMLAnchorElement>('[data-linux-format]')) {
-          const format = link.dataset.linuxFormat as LinuxFormat;
-          const alternate = findInstaller(release, device, format);
-          if (alternate) {
-            link.href = alternate.browser_download_url;
-            link.removeAttribute('aria-disabled');
-          } else {
-            link.removeAttribute('href');
-            link.setAttribute('aria-disabled', 'true');
-          }
-        }
-      }
-    }
+    hydratePickers(device, release);
   } catch {
     for (const group of groups) {
       const link = group.querySelector<HTMLAnchorElement>('[data-download-primary]');
