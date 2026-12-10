@@ -82,6 +82,7 @@ import {
   releaseUrlFor,
   shellPackageFor,
   updatePlan,
+  windowsInstallerFromGithub,
   GITHUB_FEED_URL,
   NPM_FEED_URL,
   accountFromTokens,
@@ -605,6 +606,9 @@ const fetchText = async (url: string, signal: AbortSignal): Promise<string | und
   return res.text();
 };
 
+/** Where an `installer` channel copy updates itself from its release's own installer. */
+const NATIVE_UPDATE_PLATFORMS = new Set(['darwin', 'win32']);
+
 /** The platform shell package for this machine, on whichever registry we use. */
 const SHELL_PKG = shellPackageFor(process.platform, process.arch);
 const SHELL_NPM_URL = NPM_URL.replace(/\/[^/]+$/, `/${SHELL_PKG}`);
@@ -621,8 +625,10 @@ const fetchLatest = async (): Promise<UpdateCache> => {
   const timer = setTimeout(() => ctrl.abort(), 8000);
   const checkedAt = new Date().toISOString();
   try {
-    const macosApp = installChannel() === 'installer' && process.platform === 'darwin';
-    const npmDoc = macosApp ? undefined : await fetchJson(NPM_URL, ctrl.signal).catch(() => undefined);
+    // A native install replaces itself from the release's own signed installer,
+    // which only the GitHub release carries, so it skips the npm feed entirely.
+    const nativeInstaller = installChannel() === 'installer' && NATIVE_UPDATE_PLATFORMS.has(process.platform);
+    const npmDoc = nativeInstaller ? undefined : await fetchJson(NPM_URL, ctrl.signal).catch(() => undefined);
     const fromNpm = latestFromNpm(npmDoc);
     if (fromNpm) {
       const newer = isNewerVersion(fromNpm, VERSION);
@@ -637,19 +643,22 @@ const fetchLatest = async (): Promise<UpdateCache> => {
     const ghDoc = await fetchJson(GITHUB_URL, ctrl.signal).catch(() => undefined);
     const fromGithub = latestFromGithub(ghDoc);
     if (fromGithub) {
-      // The release carries both the npm tarballs and the signed macOS disk
-      // images, so each install channel downloads the artifact it can replace.
+      // The release carries the npm tarballs, the signed macOS disk images and
+      // the signed Windows setups, so each install channel downloads the
+      // artifact it can replace itself with.
       const sumsAsset = (ghDoc as { assets?: { name?: string; browser_download_url?: string }[] } | undefined)?.assets?.find(
         (a) => a.name === 'SHA256SUMS',
       );
       const sums = sumsAsset?.browser_download_url
         ? await fetchText(sumsAsset.browser_download_url, ctrl.signal).catch(() => undefined)
         : undefined;
-      const assets = isNewerVersion(fromGithub, VERSION)
-        ? macosApp
-          ? macosInstallerFromGithub(ghDoc, fromGithub, process.arch, sums)
-          : assetsFromGithub(ghDoc, fromGithub, process.platform, process.arch, sums)
-        : [];
+      const assets = !isNewerVersion(fromGithub, VERSION)
+        ? []
+        : !nativeInstaller
+          ? assetsFromGithub(ghDoc, fromGithub, process.platform, process.arch, sums)
+          : process.platform === 'darwin'
+            ? macosInstallerFromGithub(ghDoc, fromGithub, process.arch, sums)
+            : windowsInstallerFromGithub(ghDoc, fromGithub, process.arch, sums);
       return { checkedAt, latest: fromGithub, source: 'github', releaseUrl: releaseUrlFor(fromGithub), releaseNotes: releaseNotesFromGithub(ghDoc, fromGithub), assets };
     }
     // Neither feed has a release. Today that is simply the truth (nothing is
@@ -690,8 +699,16 @@ const updateInfo = (cache = loadUpdateCache()): UpdateInfo => {
     canDownload: assets.length > 0,
     downloadSize: size || undefined,
     ...plan,
-    ...(available && channel === 'installer' && process.platform === 'darwin' && assets.length === 0
-      ? { canApply: false, note: 'This release does not carry a signed disk image for this Mac.' }
+    // No checksummed native installer for this machine in the release: say so
+    // instead of offering a button that can only fail.
+    ...(available && channel === 'installer' && NATIVE_UPDATE_PLATFORMS.has(process.platform) && assets.length === 0
+      ? {
+          canApply: false,
+          note:
+            process.platform === 'darwin'
+              ? 'This release does not carry a signed disk image for this Mac.'
+              : 'This release does not carry a signed installer for this PC. Download it from the release page and run it.',
+        }
       : {}),
   };
 };
