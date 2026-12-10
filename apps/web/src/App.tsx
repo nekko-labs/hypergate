@@ -1181,8 +1181,8 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
   const canOpen = offered || busy || failed;
   const expanded = canOpen && open;
   const latest = info?.latest ?? progress?.version;
-  const label = ready ? 'Ready to install' : offered ? 'Update available' : failed ? 'Update failed'
-    : stage === 'installing' ? 'Installing' : 'Downloading';
+  // One word for the whole job, fetch included: it is an update, not a download.
+  const label = ready ? 'Ready to update' : offered ? 'Update available' : failed ? 'Update failed' : 'Updating';
 
   useEffect(() => {
     if (!canOpen) setOpen(false);
@@ -1252,9 +1252,8 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
               <button className="btn sm" onClick={() => { setOpen(false); onOpenUpdates(); }}>Details</button>
             </> : <>
               {!info?.canApply ? <button className="btn sm btn-accent" onClick={() => { setOpen(false); onOpenUpdates(); }}>How to update</button>
-                : <button className="btn sm btn-primary" onClick={() => void u.install()}>{ready ? 'Install & restart' : 'Download & install'}</button>}
-              {info?.canApply && !ready && <button className="btn sm" disabled={!info.canDownload}
-                title={info.downloadSize ? fmtBytes(info.downloadSize) : undefined} onClick={() => void u.download()}>Download only</button>}
+                : <button className="btn sm btn-primary" onClick={() => void u.install()}
+                  title={info.downloadSize && !ready ? fmtBytes(info.downloadSize) : undefined}>{ready ? 'Restart to update' : 'Update'}</button>}
               <button className="btn sm btn-ghost" onClick={() => void u.skip()}>Skip</button>
             </>}
           </footer>}
@@ -3026,11 +3025,11 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
   const skipped = info.skipped && info.skipped === info.latest;
 
   const headline = busy
-    ? `${stage === 'downloading' ? 'Downloading' : 'Installing'} Hypergate ${progress?.version ?? info.latest}`
+    ? `Updating to Hypergate ${progress?.version ?? info.latest}`
     : stage === 'installed'
       ? `Updated to Hypergate ${version}`
       : stage === 'staged'
-        ? `Hypergate ${info.latest} is downloaded and ready to install`
+        ? `Hypergate ${info.latest} is ready: restart to finish updating`
         : info.updateAvailable
           ? `Hypergate ${info.latest} is available`
           : info.latest
@@ -3046,7 +3045,7 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
           {info.latest && !info.updateAvailable && <> · latest is <b>v{info.latest}</b></>}
           {' · '}
           {CHANNEL_LABEL[info.channel]}
-          {info.downloadSize && info.updateAvailable && <> · {fmtBytes(info.downloadSize)} download</>}
+          {info.downloadSize && info.updateAvailable && <> · {fmtBytes(info.downloadSize)}</>}
           {info.checkedAt && <> · checked {fmtRel(info.checkedAt)}</>}
         </div>
         {!info.latest && (
@@ -3063,7 +3062,7 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
             <div className="small muted" style={{ marginTop: 5 }}>
               {stage === 'downloading' ? (
                 <>
-                  {progress?.file ?? 'package'} · {fmtBytes(progress?.received ?? 0)}
+                  {fmtBytes(progress?.received ?? 0)}
                   {progress?.total ? ` of ${fmtBytes(progress.total)}` : ''}
                 </>
               ) : (
@@ -3094,16 +3093,13 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
         )}
         {info.updateAvailable && info.canApply && !busy && (
           <>
-            {stage !== 'staged' && info.canDownload && (
-              <button className="btn sm" onClick={() => void u.download()}>Download only</button>
-            )}
             {skipped ? (
               <button className="btn sm" onClick={() => void u.unskip()}>Un-skip</button>
             ) : (
               <button className="btn sm btn-ghost" onClick={() => void u.skip()}>Skip</button>
             )}
             <button className="btn btn-primary" onClick={() => void u.install()}>
-              {stage === 'staged' ? 'Install & restart' : 'Download & install'}
+              {stage === 'staged' ? 'Restart to update' : 'Update'}
             </button>
           </>
         )}
