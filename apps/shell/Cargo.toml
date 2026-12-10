@@ -69,4 +69,12 @@ windows = { version = "0.62.2", features = [
     # Windows Hello, the reveal door's consent prompt (see src/authorize.rs).
     "Security_Credentials_UI",
     "Foundation",
+    # Authenticode checks on a downloaded update (src/update/windows.rs).
+    "Win32_Security_WinTrust",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
 ] }
+# Re-checks the downloaded installer's SHA-256 right before it runs. Already in
+# the lockfile through wry; MIT OR Apache-2.0.
+sha2 = "0.10.9"

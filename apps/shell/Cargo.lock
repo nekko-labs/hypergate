@@ -1392,6 +1392,7 @@ dependencies = [
  "open",
  "serde",
  "serde_json",
+ "sha2",
  "tao",
  "tray-icon",
  "ureq",

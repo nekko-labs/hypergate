@@ -91,6 +91,13 @@ enum Command {
         dmg: String,
         app: String,
     },
+    #[command(name = "internal-apply-windows", hide = true)]
+    InternalApplyWindows {
+        version: String,
+        sha256: String,
+        setup: String,
+        dir: String,
+    },
     /// Show whether the daemon is up, and what it is serving.
     Status,
     /// List managed MCP servers and their state.
@@ -817,6 +824,15 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             app,
         } => {
             update::apply_macos_detached(&version, &sha256, &dmg, &app)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::InternalApplyWindows {
+            version,
+            sha256,
+            setup,
+            dir,
+        } => {
+            update::apply_windows_detached(&version, &sha256, &setup, &dir)?;
             Ok(ExitCode::SUCCESS)
         }
 

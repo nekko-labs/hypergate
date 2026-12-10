@@ -15,10 +15,11 @@
 //! 3. Everything it does is appended to `~/.hypergate/update.log`, because an
 //!    update that fails after the UI has gone away is otherwise invisible.
 //!
-//! One-click updating supports npm installs and signed macOS app bundles. The
-//! macOS path replaces the whole bundle from the notarized release DMG so its
-//! signature stays intact. Windows installers remain manual until signing lands;
-//! Linux system packages still need root.
+//! One-click updating supports npm installs, signed macOS app bundles and the
+//! signed Windows setup. The macOS path replaces the whole bundle from the
+//! notarized release DMG so its signature stays intact; the Windows path runs
+//! the release's own signed setup silently (see `update/windows.rs`). Linux
+//! system packages still need root.
 
 use std::io::Write;
 #[cfg(target_os = "macos")]
@@ -27,6 +28,11 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{api, daemon, paths};
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::apply_detached as apply_windows_detached;
 
 /// The npm package that carries the daemon, the UI and this binary.
 const PACKAGE: &str = "hypergated";
@@ -268,7 +274,31 @@ pub fn apply() -> Result<(), String> {
             spawn_macos_updater(&latest, &sha256, &dmg, &app)?;
             log(&format!("macOS updater spawned for v{latest} ({})", dmg.display()));
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        {
+            let dir = match windows::installed_dir().filter(|_| info.can_apply) {
+                Some(dir) => dir,
+                None => {
+                    let error =
+                        "this copy was not installed by the Windows setup, so Hypergate cannot replace it in place";
+                    log(error);
+                    record_failure(&latest, error);
+                    return Err(error.to_string());
+                }
+            };
+            let (setup, sha256) = match windows::staged_setup(&latest) {
+                Some(payload) => payload,
+                None => {
+                    let error = "the signed Windows installer was not downloaded; retry the update from the manager";
+                    log(error);
+                    record_failure(&latest, error);
+                    return Err(error.to_string());
+                }
+            };
+            windows::spawn(&latest, &sha256, &setup, &dir)?;
+            log(&format!("Windows updater spawned for v{latest} ({})", setup.display()));
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             let mut msg = String::from("this copy cannot be replaced in place");
             if let Some(note) = info.note.as_deref() {
@@ -392,7 +422,7 @@ fn port_busy(port: u16) -> bool {
     .is_ok()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn wait_for_quiet() -> bool {
     let port = paths::port();
     for _ in 0..60 {
@@ -572,7 +602,7 @@ fn swap_macos_bundle(source: &Path, target: &Path, version: &str) -> Result<(), 
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn record_success(version: &str) {
     let path = paths::data_dir().join("updates").join("last-result.json");
     if let Some(parent) = path.parent() {
@@ -691,6 +721,11 @@ pub fn apply_macos_detached(version: &str, sha256: &str, dmg: &str, app: &str) -
 #[cfg(not(target_os = "macos"))]
 pub fn apply_macos_detached(_version: &str, _sha256: &str, _dmg: &str, _app: &str) -> Result<(), String> {
     Err("macOS app updates are only available on macOS".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn apply_windows_detached(_version: &str, _sha256: &str, _setup: &str, _dir: &str) -> Result<(), String> {
+    Err("Windows installer updates are only available on Windows".to_string())
 }
 
 /// Ask a running tray to quit, over the single-instance lock port. True when the

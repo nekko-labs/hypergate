@@ -3010,9 +3010,9 @@ const CHANNEL_LABEL: Record<InstallChannel, string> = {
  * The Updates row: what you're running, what's out there, and the one button
  * that closes the gap when we can do it for you.
  *
- * One-click covers npm installs and signed macOS app bundles (see `updatePlan`
- * in core). Windows and system-package installs stay manual, and every channel
- * still explains what it will do.
+ * One-click covers npm installs, signed macOS app bundles and the signed
+ * Windows setup (see `updatePlan` in core). Linux system-package installs stay
+ * manual, and every channel still explains what it will do.
  */
 function UpdateRow({ u, version }: { u: Updater; version: string }) {
   const [copied, copy] = useCopy();
