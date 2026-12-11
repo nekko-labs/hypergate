@@ -14,6 +14,7 @@ import {
   releaseUrlFor,
   shellPackageFor,
   updatePlan,
+  windowsInstallerFromGithub,
 } from './update.js';
 
 describe('compareVersions', () => {
@@ -86,20 +87,25 @@ describe('updatePlan', () => {
     expect(updatePlan('npm', undefined, 'linux').command).toBe('npm install -g hypergated@latest');
   });
 
-  it('updates a signed macOS app in place while keeping other native installers manual', () => {
+  it('updates signed Mac and Windows installs in place while keeping Linux packages manual', () => {
     const mac = updatePlan('installer', '0.12.0', 'darwin');
     expect(mac.canApply).toBe(true);
     expect(mac.note).toContain('signed release');
     expect(mac.note).toContain('app bundle');
     expect(mac.note).toContain('settings');
 
-    for (const platform of ['win32', 'linux']) {
-      const plan = updatePlan('installer', '0.12.0', platform);
-      expect(plan.canApply, platform).toBe(false);
-      expect(plan.note, platform).toBeTruthy();
-    }
+    const win = updatePlan('installer', '0.12.0', 'win32');
+    expect(win.canApply).toBe(true);
+    expect(win.note).toContain('signed installer');
+    expect(win.note).toContain('start-at-login');
+    // Nothing for the person to run: the app does it.
+    expect(win.command).toBeUndefined();
+
+    const linux = updatePlan('installer', '0.12.0', 'linux');
+    expect(linux.canApply).toBe(false);
+    expect(linux.note).toBeTruthy();
     // Linux additionally needs root, so the command is the package manager's.
-    expect(updatePlan('installer', '0.12.0', 'linux').command).toContain('apt install');
+    expect(linux.command).toContain('apt install');
   });
 
   it('tells a checkout to pull, and an unplaceable install nothing but the truth', () => {
@@ -238,6 +244,39 @@ describe('resolving what an update would download', () => {
     expect(macosInstallerFromGithub(doc, '0.15.0', 'x64')).toEqual([]);
     expect(macosInstallerFromGithub(doc, '0.15.0', 'ia32')).toEqual([]);
     expect(macosInstallerFromGithub({ assets: [] }, '0.15.0', 'arm64')).toEqual([]);
+  });
+
+  it('selects only the versioned, checksummed Windows setup for this architecture', () => {
+    const doc = {
+      assets: [
+        { name: 'hypergate-0.15.0-windows-x64-setup.exe', browser_download_url: 'https://github.com/x/x64.exe', size: 30_000_000 },
+        { name: 'hypergate-0.15.0-windows-arm64-setup.exe', browser_download_url: 'https://github.com/x/arm64.exe', size: 29_000_000 },
+        { name: 'hypergate-windows-x64-setup.exe', browser_download_url: 'https://github.com/x/latest.exe', size: 30_000_000 },
+      ],
+    };
+    const sums = [
+      `${'e'.repeat(64)}  hypergate-0.15.0-windows-x64-setup.exe`,
+      `${'f'.repeat(64)}  hypergate-0.15.0-windows-arm64-setup.exe`,
+      `${'0'.repeat(64)}  hypergate-windows-x64-setup.exe`,
+    ].join('\n');
+    expect(windowsInstallerFromGithub(doc, '0.15.0', 'x64', sums)).toEqual([{
+      name: 'hypergate-0.15.0-windows-x64-setup.exe',
+      url: 'https://github.com/x/x64.exe',
+      size: 30_000_000,
+      sha256: 'e'.repeat(64),
+      source: 'github',
+    }]);
+    expect(windowsInstallerFromGithub(doc, '0.15.0', 'arm64', sums).map((a) => a.url)).toEqual(['https://github.com/x/arm64.exe']);
+    // No checksum, no offer: the hash is what the download is checked against.
+    expect(windowsInstallerFromGithub(doc, '0.15.0', 'x64')).toEqual([]);
+    // Nothing is built for 32-bit Windows, and the stable alias is never a substitute.
+    expect(windowsInstallerFromGithub(doc, '0.15.0', 'ia32', sums)).toEqual([]);
+    expect(windowsInstallerFromGithub(doc, '0.16.0', 'x64', sums)).toEqual([]);
+    // Plaintext from the network is refused, as for every other payload.
+    expect(windowsInstallerFromGithub(
+      { assets: [{ name: 'hypergate-0.15.0-windows-x64-setup.exe', browser_download_url: 'http://example.com/x.exe' }] },
+      '0.15.0', 'x64', sums,
+    )).toEqual([]);
   });
 
   it('matches checksum entries emitted from the release-assets directory', () => {

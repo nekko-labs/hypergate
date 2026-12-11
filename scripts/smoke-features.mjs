@@ -38,6 +38,8 @@ const boot = async () => {
       PORT: String(PORT),
       HYPERGATE_NO_KEYCHAIN: '1',
       HYPERGATE_NO_AUTHORIZE: '1',
+      // The catalog answers from the bundled snapshot: no pull from vaizer.app.
+      HYPERGATE_NO_REMOTE_CATALOG: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -844,7 +846,7 @@ const proxy = spawn(
   process.execPath,
   ['--experimental-strip-types', join(ROOT, 'apps/daemon/src/index.ts'), '--stdio'],
   {
-    env: { ...process.env, HYPERGATE_DIR: DIR, PORT: String(PORT), HYPERGATE_STDIO_AGENT: 'desktop-probe' },
+    env: { ...process.env, HYPERGATE_DIR: DIR, PORT: String(PORT), HYPERGATE_STDIO_AGENT: 'desktop-probe', HYPERGATE_NO_REMOTE_CATALOG: '1' },
     stdio: ['pipe', 'pipe', 'pipe'],
   },
 );

@@ -118,10 +118,11 @@ export function detectInstallChannel(opts: { daemonPath: string; execPath?: stri
 /**
  * What updating would take on this channel.
  *
- * One-click supports npm installs and signed macOS app bundles. A macOS update
- * replaces the whole bundle from the release DMG so its code signature stays
- * intact. Windows installers remain manual until they are signed, and Linux
- * system packages need root, which a per-user agent does not have.
+ * One-click supports npm installs, signed macOS app bundles and the signed
+ * Windows installer. A macOS update replaces the whole bundle from the release
+ * DMG so its code signature stays intact; a Windows update runs the release's
+ * own signed setup silently, the same per-user install a person would run by
+ * hand. Linux system packages need root, which a per-user agent does not have.
  */
 export function updatePlan(channel: InstallChannel, latest?: string, platform: string = process.platform): UpdatePlan {
   const version = latest ? `@${latest}` : '@latest';
@@ -133,6 +134,12 @@ export function updatePlan(channel: InstallChannel, latest?: string, platform: s
         return {
           canApply: true,
           note: 'Hypergate will verify the signed release, replace the app bundle, and restart. Your servers and settings stay in ~/.hypergate.',
+        };
+      }
+      if (platform === 'win32') {
+        return {
+          canApply: true,
+          note: 'Hypergate will verify the signed installer, run it without any prompts, and restart. Your servers and settings stay in ~/.hypergate, and the desktop icon, PATH and start-at-login choices stay as they are.',
         };
       }
       return {
@@ -267,6 +274,37 @@ export function macosInstallerFromGithub(
   // would not run on the machine asking for it.
   if (arch !== 'arm64') return [];
   const name = `hypergate-${version}-macos-${arch}.dmg`;
+  const asset = assets.find((item) => item.name === name);
+  const sha256 = parseSha256Sums(checksumsText ?? '')[name];
+  if (!downloadableUrl(asset?.browser_download_url) || !sha256) return [];
+  return [{
+    name,
+    url: asset.browser_download_url,
+    size: typeof asset.size === 'number' ? asset.size : undefined,
+    sha256,
+    source: 'github',
+  }];
+}
+
+/**
+ * The signed Windows setup for this architecture, from a GitHub release.
+ *
+ * The versioned name only (`hypergate-<v>-windows-<arch>-setup.exe`), never the
+ * stable `hypergate-windows-<arch>-setup.exe` alias: the alias always means
+ * "whatever is latest", so it cannot be tied to the version this check found.
+ * Like the disk image, it needs a SHA256SUMS entry before it is offered at all.
+ */
+export function windowsInstallerFromGithub(
+  doc: unknown,
+  version: string,
+  arch: string,
+  checksumsText?: string,
+): UpdateAsset[] {
+  const assets = (doc as { assets?: { name?: string; browser_download_url?: string; size?: number }[] } | null)?.assets;
+  if (!Array.isArray(assets)) return [];
+  // x64 and Arm64 are both built; an ia32 machine has nothing it could run.
+  if (arch !== 'x64' && arch !== 'arm64') return [];
+  const name = `hypergate-${version}-windows-${arch}-setup.exe`;
   const asset = assets.find((item) => item.name === name);
   const sha256 = parseSha256Sums(checksumsText ?? '')[name];
   if (!downloadableUrl(asset?.browser_download_url) || !sha256) return [];

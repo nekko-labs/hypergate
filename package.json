@@ -39,7 +39,9 @@
     "smoke:update": "node scripts/smoke-update.mjs",
     "build:mcpb": "node scripts/build-mcpb.mjs",
     "version:bump": "node scripts/bump-version.mjs",
-    "version:check": "node scripts/bump-version.mjs --check"
+    "version:check": "node scripts/bump-version.mjs --check",
+    "catalog:sync": "npm run build:packages && node scripts/sync-catalog.mjs",
+    "catalog:check": "npm run build:packages && node scripts/sync-catalog.mjs --check"
   },
   "engines": {
     "node": ">=20"
