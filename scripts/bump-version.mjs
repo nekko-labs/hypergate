@@ -27,6 +27,9 @@ const SITES = [
   { file: 'apps/shell/Cargo.toml', find: /(\[package\][\s\S]*?\nversion = ")([^"]+)(")/ },
   // `\r?\n`: a Windows checkout (core.autocrlf) has CRLF here, and CI stamps there too.
   { file: 'apps/shell/Cargo.lock', find: /(name = "hypergate-shell"\r?\nversion = ")([^"]+)(")/ },
+  // The installer card: Windows shows this as the setup file's version.
+  { file: 'apps/setup/Cargo.toml', find: /(\[package\][\s\S]*?\nversion = ")([^"]+)(")/ },
+  { file: 'apps/setup/Cargo.lock', find: /(name = "hypergate-setup"\r?\nversion = ")([^"]+)(")/ },
   { file: '.claude-plugin/marketplace.json', find: /("version":\s*")([^"]+)(")/ },
   { file: 'plugins/hypergate/.claude-plugin/plugin.json', find: /("version":\s*")([^"]+)(")/ },
   // Two occurrences here — the server's own version and the npm package's — and

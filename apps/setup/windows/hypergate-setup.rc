@@ -1,0 +1,37 @@
+#define RT_MANIFEST 24
+
+// Ordinal 1 is also the window and taskbar icon (src/ui.rs, Icon::from_resource).
+1 ICON "../../shell/assets/hypergate.ico"
+1 RT_MANIFEST "hypergate-setup.manifest"
+
+// The version is the crate's, passed in by build.rs as SETUP_VERSION (a,b,c,0)
+// and SETUP_VERSION_STR. scripts/bump-version.mjs keeps it with the release.
+// Keep the FileVersion string: readers that choose the string table by it
+// (.NET's FileVersionInfo, PowerShell's Get-Item) see none of these without it.
+1 VERSIONINFO
+FILEVERSION SETUP_VERSION
+PRODUCTVERSION SETUP_VERSION
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Nekko Labs"
+      VALUE "FileDescription", "Hypergate Setup"
+      VALUE "ProductName", "Hypergate"
+      VALUE "OriginalFilename", "hypergate-setup.exe"
+      VALUE "FileVersion", SETUP_VERSION_STR
+      VALUE "ProductVersion", SETUP_VERSION_STR
+      VALUE "LegalCopyright", "Copyright (c) 2026 Nekko Labs. MIT license."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

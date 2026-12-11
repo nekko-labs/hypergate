@@ -1,0 +1,49 @@
+[package]
+name = "hypergate-setup"
+version = "1.38.0"
+edition = "2024"
+description = "The Hypergate installer card (nekko-designs/installer-card-design.html): one borderless window over the NSIS installer, which it runs silently."
+license = "MIT"
+publish = false
+
+# Ported from Nekko Agent's crates/nekko-setup (MIT, Copyright (c) 2026 Nekko
+# Labs): the stub-plus-payload layout, the worker and the window loop. The
+# scene, the copy and the options are Hypergate's own.
+
+[[bin]]
+name = "hypergate-setup"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[dependencies]
+anyhow = "1"
+# The card is drawn as SVG on the CPU (no GPU, no webview), so it opens the
+# same way in a VM, over Remote Desktop and on a PC with no WebView2 yet.
+resvg = { version = "0.50", default-features = false, features = ["text"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+softbuffer = { version = "0.4", default-features = false }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+# The .exe's icon, version and manifest (asInvoker: Windows' installer
+# detection elevates any .exe with "setup" in its name that has no manifest).
+embed-resource = "3"

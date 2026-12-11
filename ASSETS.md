@@ -7,6 +7,8 @@ Things we ship that no package manager tracks. Add a row before adding the asset
 | Inter (Latin subset, variable 400 to 700) | rsms/inter, https://github.com/rsms/inter | SIL OFL 1.1 | `apps/site/public/fonts/Inter-OFL.txt`, `apps/web/public/fonts/Inter-OFL.txt` | site, manager |
 | Space Grotesk (Latin subset, variable 400 to 700) | floriankarsten/space-grotesk, https://github.com/floriankarsten/space-grotesk | SIL OFL 1.1 | `apps/site/public/fonts/Space-Grotesk-OFL.txt`, `apps/web/public/fonts/Space-Grotesk-OFL.txt` | site, manager |
 | JetBrains Mono (Latin subset, variable 400 to 500) | JetBrains/JetBrainsMono, https://github.com/JetBrains/JetBrainsMono | SIL OFL 1.1 | `apps/site/public/fonts/JetBrains-Mono-OFL.txt`, `apps/web/public/fonts/JetBrains-Mono-OFL.txt` | site, manager |
+| Space Grotesk (full variable font, wght axis) | [google/fonts@00a38a5](https://github.com/google/fonts/tree/00a38a53f92aef923b9353f40128e8f4552ddae4/ofl/spacegrotesk) | SIL OFL 1.1 | `apps/setup/assets/Space-Grotesk-OFL.txt` | Windows setup |
+| Inter (full variable font, opsz and wght axes) | [google/fonts@dbfdcd6](https://github.com/google/fonts/tree/dbfdcd6cf817c18d0ea706577a40d9c490f2d821/ofl/inter) | SIL OFL 1.1 | `apps/setup/assets/Inter-OFL.txt` | Windows setup |
 
 | DeepSeek Harness icon | [Upstream favicon.svg](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/website/public/favicon.svg) | MIT | `apps/web/public/marks/NOTICE.txt` | manager |
 | Herdr icon | [Upstream logo.svg](https://github.com/herdrdev/herdr/blob/e8d7d9705a7a2c89cef4dd42079379f05685af87/assets/logo.svg) | Apache-2.0 | `apps/web/public/marks/NOTICE.txt` | manager |
@@ -14,4 +16,4 @@ Things we ship that no package manager tracks. Add a row before adding the asset
 | Nekko Agent light and dark marks | [Nekko Agent brand pack](https://github.com/nekko-labs/nekko-agent/tree/ecfb35034/apps/website/brand) | Nekko Labs trademark license | `apps/web/public/marks/NEKKO-TRADEMARKS.md` | manager |
 | Gentleface toolbar icons (`x` and `chevron-down`, line-round, 16px) | [2026 toolbar icon set](https://gentleface.com/gentleface-toolbar-icons.zip) | MIT | `apps/web/public/icons/Gentleface-MIT.txt` | manager |
 
-The manager serves the notices beside the fonts and icons, and links them in its footer. Product logos identify compatible tools; they do not imply endorsement.
+The manager serves the notices beside the fonts and icons, and links them in its footer. The Windows setup appends the font notices to the license it opens from its "MIT license" link. Product logos identify compatible tools; they do not imply endorsement.

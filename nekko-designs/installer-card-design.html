@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hypergate installer card</title>
+<!--
+  Issue #164: native installers get full-bleed Hyper artwork.
+
+  The card's whole background is the hypergate.app hero gate: the site's liquid
+  warp ring (apps/site/src/main.ts, FRAG) at its static pose, over the DMG's
+  deep-space gradient, corner pools and starfield. The backdrop below is
+  computed per pixel by the same functions the Rust installer uses
+  (apps/setup/src/scene.rs, `Field`), so this page is what the installer draws,
+  not an impression of it.
+
+  The progress bar is the gate itself: the ring lights clockwise from the top
+  as the install runs, and the full ring is the site's hero.
+-->
+<style>
+@font-face{font-family:"Space Grotesk";font-weight:400 700;src:url("../apps/site/public/fonts/space-grotesk-latin.woff2") format("woff2")}
+@font-face{font-family:"Inter";font-weight:400 700;src:url("../apps/site/public/fonts/inter-latin.woff2") format("woff2")}
+:root{
+  --paper:#0a0c16;--ink:#eef1ff;--mut:#99a3c8;--dim:#7c87b0;
+  --violet:#7c6bff;--cyan:#22d3ee;--ice:#a5f3fc;--danger:#fb7185;
+  --grad:linear-gradient(100deg,#7c6bff 0%,#22d3ee 100%);
+  --page:#05060b;--page-ink:#e6e9f8;--page-soft:#9aa3c4;
+}
+*{box-sizing:border-box}
+body{margin:0;padding:28px 24px 56px;background:var(--page);color:var(--page-ink);font:14px/1.5 Inter,system-ui,sans-serif}
+header.top{max-width:1360px;margin:0 0 26px}
+header.top h1{font:600 22px/1.2 "Space Grotesk",Inter,sans-serif;margin:0 0 6px}
+header.top p{margin:0;color:var(--page-soft);max-width:900px}
+h2.row{font:600 12px/1 Inter,sans-serif;color:var(--page-soft);text-transform:uppercase;letter-spacing:.08em;margin:38px 0 14px}
+.canvas{display:flex;flex-wrap:wrap;gap:30px 32px;align-items:flex-start}
+figure{margin:0}
+figcaption{font-size:12.5px;color:var(--page-soft);margin:0 0 9px;width:640px;min-height:38px}
+figcaption b{color:var(--page-ink);font-weight:600}
+
+/* ---------- the card: 640 by 440, the window itself ---------- */
+.card{position:relative;width:640px;height:440px;border-radius:8px;overflow:hidden;color:var(--ink);isolation:isolate;
+  background:var(--paper);box-shadow:0 0 0 1px rgba(165,180,255,.09) inset,0 26px 70px rgba(0,0,8,.55),0 2px 8px rgba(0,0,8,.4);
+  font-family:Inter,system-ui,sans-serif;user-select:none}
+.card canvas.bg{position:absolute;inset:0;width:640px;height:440px;z-index:-1}
+.card::after{content:"";position:absolute;inset:0;border-radius:8px;box-shadow:0 0 0 1px rgba(255,255,255,.07) inset;pointer-events:none}
+/* window controls, drawn by us (borderless window) */
+.tb{position:absolute;top:6px;right:6px;display:flex}
+.tb i{width:46px;height:32px;display:grid;place-items:center;border-radius:6px;color:#aab3d8}
+.tb i svg{width:10px;height:10px}
+.tb i.x.hot{background:#c42b1c;color:#fff}
+/* brand lockup, top left */
+.brand{position:absolute;left:22px;top:17px;display:flex;align-items:center;gap:9px;
+  font:600 12px/1 "Space Grotesk",sans-serif;letter-spacing:3.2px;color:#c5cdf0}
+.brand svg{width:18px;height:18px}
+/* the middle of the ring */
+.core{position:absolute;left:220px;top:76px;width:200px;height:200px;display:grid;place-items:center}
+.pct{font:600 38px/1 "Space Grotesk",sans-serif;letter-spacing:-.5px;font-variant-numeric:tabular-nums;color:#fff;
+  text-shadow:0 1px 18px rgba(10,12,22,.85)}
+.pct small{font-size:20px;font-weight:500;margin-left:2px;color:#d4f6ff}
+.check svg{width:46px;height:46px;filter:drop-shadow(0 0 14px rgba(165,243,252,.65))}
+.bang{width:46px;height:46px;border-radius:50%;border:2.5px solid var(--danger);display:grid;place-items:center;
+  font:700 26px/1 "Space Grotesk",sans-serif;color:var(--danger)}
+/* the words under the gate */
+.title{position:absolute;left:0;right:0;top:306px;text-align:center;font:600 21px/26px "Space Grotesk",sans-serif;letter-spacing:-.2px}
+.sub{position:absolute;left:40px;right:40px;top:340px;text-align:center;font-size:13.5px;line-height:18px;color:var(--mut)}
+.sub .err{color:var(--danger)}
+.lnk{color:var(--mut);text-decoration:underline;text-underline-offset:3px}
+.opts{position:absolute;left:0;right:0;top:340px;display:flex;justify-content:center;gap:20px;font-size:12.5px;line-height:18px;color:var(--mut)}
+.opt{display:flex;align-items:center;gap:7px}
+.opt b{width:14px;height:14px;border-radius:4px;display:grid;place-items:center;border:1.2px solid rgba(165,180,255,.38)}
+.opt.on b{border:0;background:var(--grad)}
+.opt.on b::after{content:"";width:7px;height:4px;border:solid #04060e;border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
+.opt.hot{color:var(--ink)}
+/* the command's name in ice, the way the manager shows values (no mono font ships in the installer) */
+.opt code{font:inherit;color:var(--ice)}
+.btn{position:absolute;top:374px;left:50%;transform:translateX(-50%);height:42px;min-width:196px;padding:0 28px;border-radius:21px;
+  display:grid;place-items:center;font:600 15px/1 "Space Grotesk",sans-serif;color:#04060e;background:var(--grad);
+  box-shadow:0 8px 30px -6px rgba(34,211,238,.45)}
+.btn.hot{box-shadow:0 8px 40px -2px rgba(34,211,238,.55);filter:brightness(1.06)}
+.meta{position:absolute;bottom:14px;font-size:11px;line-height:14px;color:var(--dim)}
+.meta.l{left:22px}.meta.r{right:22px}
+.meta .lnk{color:var(--dim)}
+
+/* ---------- notes ---------- */
+.notes{max-width:1312px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-top:8px}
+.notes section{border:1px solid #20253c;border-radius:12px;padding:14px 16px;background:#0a0c16}
+.notes h3{margin:0 0 6px;font:600 14px/1.3 "Space Grotesk",sans-serif}
+.notes p,.notes li{margin:0 0 6px;color:var(--page-soft);font-size:13px}
+.notes ul{margin:0;padding-left:18px}
+.notes code{color:var(--ice);font-size:12px}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Hypergate installer card</h1>
+  <p>Issue #164. One borderless 640 by 440 card in place of the five-page NSIS wizard. Page 1 installs by itself; page 2 says Open. The whole background is the hypergate.app gate, and the gate is the progress bar: its ring lights clockwise as the install runs, and the finished ring is the site's hero. The NSIS installer still does the work underneath, silently.</p>
+</header>
+
+<h2 class="row">Motion</h2>
+<div class="canvas">
+  <figure>
+    <figcaption><b>00 · Live.</b> The ring fills with the install (eased toward the real figure, never backwards), holds full for 350 ms, then the words cross-fade, the check lands with a small overshoot and Open rises 8 px into place.</figcaption>
+    <div class="card" id="live" data-p="0"></div>
+  </figure>
+</div>
+
+<h2 class="row">Installing</h2>
+<div class="canvas">
+  <figure>
+    <figcaption><b>01 · Getting ready.</b> Opens straight into the install: the setup file writes the installer out and checks the disk. The ring is a quiet violet track.</figcaption>
+    <div class="card" data-p="0.03" data-state="installing" data-step="Getting ready…"></div>
+  </figure>
+  <figure>
+    <figcaption><b>02 · Copying files.</b> The lit arc is the share of bytes the installer has written. The percentage sits in the gate, where the site's event horizon glows.</figcaption>
+    <div class="card" data-p="0.64" data-state="installing" data-step="Copying files…"></div>
+  </figure>
+  <figure>
+    <figcaption><b>03 · Finishing.</b> Files are in; the Start menu launcher, PATH and login item are being written. The arc creeps the last few percent so it never sits still.</figcaption>
+    <div class="card" data-p="0.96" data-state="installing" data-step="Adding to the Start menu…"></div>
+  </figure>
+</div>
+
+<h2 class="row">Done</h2>
+<div class="canvas">
+  <figure>
+    <figcaption><b>04 · Ready (new install).</b> The full gate, a check in its centre, and Open. The three choices the wizard used to ask up front are shown here, already applied; unticking one undoes it on the spot.</figcaption>
+    <div class="card" data-p="1" data-state="ready" data-hot="btn"></div>
+  </figure>
+  <figure>
+    <figcaption><b>05 · Updated, options changed.</b> Run over an existing install: the title says so, and the choices start from what that install had (here the desktop icon was removed earlier, so the update leaves it off). Hovering an option lights it.</figcaption>
+    <div class="card" data-p="1" data-state="updated" data-desktop="off" data-hot="path"></div>
+  </figure>
+</div>
+
+<h2 class="row">Failure</h2>
+<div class="canvas">
+  <figure>
+    <figcaption><b>06 · Could not install.</b> The ring goes back to its dark track; the centre shows the problem. The first sentence says what happened, the second what to do, and Open log opens the plain-text log.</figcaption>
+    <div class="card" data-p="0" data-state="failed" data-hot="close"></div>
+  </figure>
+</div>
+
+<h2 class="row">Decisions</h2>
+<div class="notes">
+  <section>
+    <h3>License page</h3>
+    <p>Dropped. Hypergate is MIT, which asks nothing of the person installing it, so there is nothing to accept. The license stays one click away: <b>MIT license</b> in the card's corner opens the text, and the installed folder keeps <code>LICENSE</code>.</p>
+  </section>
+  <section>
+    <h3>Desktop icon, PATH, start at login</h3>
+    <p>All three stay on by default, as the wizard had them. They show on the done card as ticked options; unticking one runs the same command the uninstaller would (<code>autostart off</code>, <code>shortcut</code>, the PATH edit). An update keeps whatever the existing install had, instead of switching everything back on.</p>
+  </section>
+  <section>
+    <h3>Install folder and scripts</h3>
+    <p>No folder page: Hypergate is per-user and lives in <code>%LOCALAPPDATA%\Programs\Hypergate</code>. <code>/S</code> runs the setup with no window at all, passing <code>/D=</code> and the rest straight to NSIS, so the site's one-line PowerShell install, scripts and fleet tools work unchanged.</p>
+  </section>
+  <section>
+    <h3>What did not change</h3>
+    <ul>
+      <li>The file names: <code>hypergate-windows-x64-setup.exe</code> and friends.</li>
+      <li>NSIS does the install: same folder, uninstaller, Add/Remove Programs entry, and stop-before-overwrite.</li>
+      <li>Per-user and no UAC prompt (an asInvoker manifest, since Windows elevates any file named "setup").</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+/* ---------- the backdrop: same math as apps/setup/src/scene.rs ---------- */
+const W = 640, H = 440, CX = 320, CY = 176, U = 330, R = 0.34, T = 1800 * 0.00016;
+const VIOLET = [0.427, 0.369, 0.988], CYAN = [0.133, 0.827, 0.933], ICE = [0.647, 0.953, 0.988];
+const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123; return s - Math.floor(s); };
+function noise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+  const top = a + (b - a) * ux, bot = c + (d - c) * ux;
+  return top + (bot - top) * uy;
+}
+function fbm(x, y) {
+  let v = 0, a = 0.5;
+  for (let i = 0; i < 4; i++) { v += a * noise(x, y); x = x * 2.03 + 17; y = y * 2.03 + 9.2; a *= 0.55; }
+  return v;
+}
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const BG0 = hex('#060917'), BG1 = hex('#0e0e29'), BG2 = hex('#061a28'), POOL_V = hex('#6d5efc'), POOL_C = hex('#22d3ee'), STAR = hex('#cdd8ff');
+
+/** The deep-space base at logical (x, y): the DMG's -18° gradient and the favicon's two corner pools. */
+function base(x, y) {
+  const t = Math.min(1, Math.max(0, (x / W) * 0.78 + (y / H) * 0.22));
+  const [a, b, k] = t < 0.5 ? [BG0, BG1, t / 0.5] : [BG1, BG2, (t - 0.5) / 0.5];
+  const c = a.map((v, i) => v + (b[i] - v) * k);
+  const pool = (px, py, rad, col, alpha) => {
+    const d = Math.hypot(x - px, y - py) / rad;
+    const s = Math.max(0, 1 - d) ** 2 * alpha;
+    for (let i = 0; i < 3; i++) c[i] += (col[i] - c[i]) * s;
+  };
+  pool(W * 0.88, H * 0.04, W * 0.62, POOL_V, 0.30);
+  pool(W * 0.06, H * 0.98, W * 0.56, POOL_C, 0.16);
+  return c;
+}
+
+/** The starfield: a fixed scatter, so every launch draws the same sky. */
+const STARS = (() => {
+  let s = 0x2f6e2b1;
+  const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  return Array.from({ length: 74 }, () => ({ x: rnd() * W, y: rnd() * H, r: 0.35 + rnd() * 0.95, a: 0.22 + rnd() * 0.55 }));
+})();
+
+/**
+ * The gate at logical (x, y), as two layers over the base: lit (the site's hero
+ * ring) and dim (the unlit track). Returns [lit rgb, dim rgb].
+ */
+function gate(x, y, b) {
+  const ux = (x - CX) / U, uy = (CY - y) / U;
+  const r = Math.hypot(ux, uy), ang = Math.atan2(uy, ux);
+  const s = smooth(0.12, 0.28, r);
+  const ox = Math.cos(ang) * (1 + r * 1.8), oy = Math.sin(ang) * (1 + r * 1.8);
+  const px = ux * 4 * (1 - s) + ox * s, py = uy * 4 * (1 - s) + oy * s;
+  const w1 = fbm(px * 2.2 + T * 2.4, py * 2.2 - T * 1.1);
+  const w2 = fbm(px * 3.6 - T * 1.7 + w1 * 1.8, py * 3.6 - T * 2.2 + w1 * 1.8);
+  const liquid = fbm(px * 2.8 + w2 * 2.2, py * 2.8 + w1 * 1.6 - T * 3);
+  const d = Math.abs(r - R - (liquid - 0.5) * 0.045);
+  const ring = smooth(0.075, 0, d), halo = smooth(0.34, 0, d) * 0.32;
+  const core = smooth(0.26, 0, r) * (0.5 + 0.5 * liquid) * 0.34;
+  const neb = fbm(ux * 2.4 + T * 0.8, uy * 2.4 - T * 0.5) * smooth(1.0, 0.35, r) * 0.1;
+  const mixc = (a, c, k) => a.map((v, i) => v + (c[i] - v) * k);
+  const ringCol = mixc(VIOLET, CYAN, 0.5 + 0.5 * Math.sin(ang + liquid * 4 + T * 6));
+  const crest = mixc(ringCol, ICE, liquid ** 3);
+  const coreCol = mixc(CYAN, ICE, liquid);
+  const layer = (kr, kh, kc) => {
+    const col = [0, 1, 2].map((i) => ring * kr * crest[i] * 1.15 + halo * kh * ringCol[i] + core * kc * coreCol[i] + neb * VIOLET[i]);
+    const a = Math.min(1, ring * kr + halo * kh + core * kc * 0.9 + neb) * 0.92;
+    return col.map((v, i) => Math.min(1, v * a + b[i] * (1 - a)));
+  };
+  return [layer(1, 1, 1), layer(0.2, 0.42, 0.55)];
+}
+
+/** Where (x, y) sits around the ring, 0 at the top and clockwise to 1. */
+const sweep = (x, y) => ((Math.atan2(x - CX, -(y - CY)) / (2 * Math.PI)) + 1) % 1;
+/**
+ * How much the arc's edge applies at (x, y): fully on the ring, fading out
+ * into the halo, where the glow brightens with the overall progress instead
+ * (so the lit arc never reads as a pie wedge cut through the sky).
+ */
+const near = (x, y) => smooth(0.17, 0.05, Math.abs(Math.hypot(x - CX, y - CY) / U - R));
+const EDGE = 0.02;
+
+let layers = null;
+function buildLayers(scale) {
+  const w = W * scale, h = H * scale;
+  const lit = new Float32Array(w * h * 3), dim = new Float32Array(w * h * 3), frac = new Float32Array(w * h), prox = new Float32Array(w * h);
+  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) {
+    const x = (dx + 0.5) / scale, y = (dy + 0.5) / scale;
+    const b = base(x, y);
+    for (const st of STARS) {
+      const dd = Math.hypot(x - st.x, y - st.y);
+      const k = Math.min(1, Math.max(0, st.r + 0.5 / scale - dd) * scale) * st.a;
+      if (k > 0) for (let i = 0; i < 3; i++) b[i] += (STAR[i] - b[i]) * k;
+    }
+    const [l, d] = gate(x, y, b);
+    const j = (dy * w + dx);
+    lit.set(l, j * 3); dim.set(d, j * 3); frac[j] = sweep(x, y); prox[j] = near(x, y);
+  }
+  return { w, h, scale, lit, dim, frac, prox };
+}
+
+/** The arc's leading spark: where the light is arriving, an ice glint on the ring. */
+function spark(x, y, p) {
+  if (p <= 0.004 || p >= 0.999) return 0;
+  const a = reachOf(p) * 2 * Math.PI, sx = CX + Math.sin(a) * R * U, sy = CY - Math.cos(a) * R * U;
+  const d2 = (x - sx) ** 2 + (y - sy) ** 2;
+  return Math.exp(-d2 / (2 * 11 * 11)) * 0.45 + Math.exp(-d2 / (2 * 3.2 * 3.2)) * 0.7;
+}
+
+/** The sweep position where the arc is half lit: the edge the spark rides. */
+const reachOf = (q) => (q >= 1 ? 2 : q * (1 + 2 * EDGE) - EDGE);
+
+function paint(canvas, p, failed) {
+  const { w, h, scale, lit, dim, frac, prox } = layers;
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  const q = failed ? 0 : p;
+  const reach = reachOf(q);
+  for (let j = 0; j < w * h; j++) {
+    // The arc starts soft at the top too, so 12 o'clock shows no seam.
+    const start = q >= 1 ? 1 : smooth(0, 1.5 * EDGE, frac[j]);
+    const arc = Math.min(1, Math.max(0, (reach - frac[j]) / EDGE + 0.5)) * start;
+    const m = q + (arc - q) * prox[j];
+    const x = ((j % w) + 0.5) / scale, y = (Math.floor(j / w) + 0.5) / scale;
+    const g = failed ? 0 : spark(x, y, q);
+    const dither = ((((j % w) * 7 + Math.floor(j / w) * 13) % 16) / 16 - 0.5) / 255;
+    for (let i = 0; i < 3; i++) {
+      const v = dim[j * 3 + i] + (lit[j * 3 + i] - dim[j * 3 + i]) * m;
+      const lifted = v + (ICE[i] - v) * Math.min(1, g) + dither;
+      img.data[j * 4 + i] = Math.round(Math.min(1, Math.max(0, lifted)) * 255);
+    }
+    img.data[j * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/* ---------- the card's furniture ---------- */
+const MARK = `<svg viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1=".38" x2="1" y2=".62"><stop stop-color="#806fff"/><stop offset=".32" stop-color="#6d5efc"/><stop offset=".59" stop-color="#7197ff"/><stop offset=".81" stop-color="#22d3ee"/><stop offset="1" stop-color="#a5f3fc"/></linearGradient></defs><path fill="url(#g)" fill-rule="evenodd" d="M50 4a46 46 0 1 0 0 92a46 46 0 1 0 0-92zM50 20a30 30 0 1 1 0 60a30 30 0 1 1 0-60z"/></svg>`;
+const MIN = `<svg viewBox="0 0 10 10"><path d="M0 5.5h10" stroke="currentColor" fill="none"/></svg>`;
+const CLOSE = `<svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" fill="none"/></svg>`;
+const CHECK = `<svg viewBox="0 0 46 46"><path d="M12 23.5l7.5 7.5L34 15.5" fill="none" stroke="#e8fbff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const VERSION = '1.40.0';
+
+function opts(card) {
+  const off = (card.dataset.desktop === 'off') ? 'desktop' : '';
+  const hot = card.dataset.hot;
+  const one = (id, label) => `<span class="opt ${off === id ? '' : 'on'} ${hot === id ? 'hot' : ''}"><b></b>${label}</span>`;
+  return `<div class="opts">${one('login', 'Start at login')}${one('desktop', 'Desktop icon')}${one('path', '<code>hypergate</code>&nbsp;in PATH')}</div>`;
+}
+
+function furnish(card, p) {
+  const state = card.dataset.state || 'installing';
+  const hot = card.dataset.hot;
+  let middle = '', words = '';
+  if (state === 'installing') {
+    middle = `<div class="pct">${Math.floor(p * 100)}<small>%</small></div>`;
+    words = `<div class="title">Installing Hypergate</div><div class="sub">${card.dataset.step}</div>`;
+  } else if (state === 'ready' || state === 'updated') {
+    middle = `<div class="check">${CHECK}</div>`;
+    words = `<div class="title">${state === 'ready' ? 'Hypergate is ready' : `Hypergate is updated to ${VERSION}`}</div>${opts(card)}<div class="btn ${hot === 'btn' ? 'hot' : ''}">Open Hypergate</div>`;
+  } else {
+    middle = `<div class="bang">!</div>`;
+    words = `<div class="title">Hypergate could not be installed</div><div class="sub"><span class="err">Not enough space on C:.</span> Free up 150 MB and try again. <span class="lnk">Open log</span></div><div class="btn">Try again</div>`;
+  }
+  card.innerHTML = `<canvas class="bg"></canvas>
+    <div class="brand">${MARK}HYPERGATE</div>
+    <div class="tb"><i>${MIN}</i><i class="x ${hot === 'close' ? 'hot' : ''}">${CLOSE}</i></div>
+    <div class="core">${middle}</div>${words}
+    <div class="meta l">v${VERSION}</div><div class="meta r"><span class="lnk">MIT license</span></div>`;
+  paint(card.querySelector('canvas'), p, state === 'failed');
+}
+
+document.fonts.ready.then(() => {
+  layers = buildLayers(Math.min(2, Math.max(1, Math.round(devicePixelRatio))));
+  for (const card of document.querySelectorAll('.card[data-state]')) furnish(card, Number(card.dataset.p));
+  // 00: the live loop (skipped when the page is captured).
+  const live = document.getElementById('live');
+  if (new URLSearchParams(location.search).has('still')) {
+    live.dataset.state = 'installing'; live.dataset.step = 'Copying files…';
+    furnish(live, 0.42);
+  } else {
+    let start = performance.now();
+    const tick = (now) => {
+      const t = (now - start) / 1000;
+      const p = Math.min(1, t / 5);
+      if (t > 8.5) start = now;
+      live.dataset.state = t < 5.35 ? 'installing' : 'ready';
+      live.dataset.step = p < 0.05 ? 'Getting ready…' : p < 0.95 ? 'Copying files…' : 'Adding to the Start menu…';
+      if (Math.floor(t * 12) !== live._f) { live._f = Math.floor(t * 12); furnish(live, p); }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  document.body.dataset.ready = '1';
+});
+</script>
+</body>
+</html>
