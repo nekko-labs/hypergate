@@ -42,7 +42,7 @@ hypergate update           # what you have, what's out, and what updating takes 
 hypergate update --apply   # install it and restart Hypergate
 ```
 
-Or from the manager, without the terminal. The version in the topbar **is** the control: hover it to get **Check for updates**, and when there is one it becomes **↑ Update available v‹x›** with three choices — **Download & install**, **Download only** (take it now, install it whenever), and **Skip**. You get a real progress bar for the download and a note when the new version comes up.
+Or from the manager, without the terminal. The version in the topbar **is** the control: hover it to get **Check for updates**, and when there is one it becomes **↑ Update available v‹x›** with **Update** and **Skip**. Update fetches the new version, installs it and restarts Hypergate in place, with a real progress bar and a note when the new version comes up.
 
 `--apply` is for npm installs, which are the ones a per-user agent can safely replace: it writes an updater to the temp directory, stops Hypergate so nothing being replaced is still running, installs the new packages, starts the app again, and logs every step to `~/.hypergate/update.log`. Installed from a `.exe`/`.dmg`/`.deb` instead, or running from a checkout? Then `hypergate update` prints the exact command for that channel rather than half-doing it — the native installers aren't code-signed yet ([docs/signing.md](docs/signing.md)) and the Linux packages need root.
 
