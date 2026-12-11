@@ -1,0 +1,39 @@
+{
+  "$comment": "The docs hub at hypergate.app/docs. Each page renders from one Markdown file in this repo; apps/site/scripts/build-docs.mjs generates the site pages (gitignored) on every site dev or build. The first page is the landing page (/docs/). Descriptions are the page's meta description and its llms.txt line.",
+  "sections": [
+    {
+      "title": "Start",
+      "pages": [
+        { "slug": "", "title": "Overview", "source": "docs/hub/index.md", "description": "What Hypergate is, how it sits between your agents and your tools, and where to start." },
+        { "slug": "install", "title": "Install and update", "source": "docs/hub/install.md", "description": "Install Hypergate on Windows, macOS or Linux, from an installer or npm, then start it and keep it updated." },
+        { "slug": "connect", "title": "Connect an agent", "source": "docs/hub/connect.md", "description": "Point Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop or Nekko Agent at the one Hypergate endpoint." }
+      ]
+    },
+    {
+      "title": "Use",
+      "pages": [
+        { "slug": "servers", "title": "Servers and isolation", "source": "docs/hub/servers.md", "description": "Add MCP servers from the catalog, the official registry or a custom command, and choose process, Docker or remote isolation." },
+        { "slug": "permissions", "title": "Agents and permissions", "source": "docs/hub/permissions.md", "description": "Scoped tokens per agent, server and tool allow-lists, read-only mode, token rotation and team access." },
+        { "slug": "credentials", "title": "Credential vault", "source": "docs/hub/credentials.md", "description": "Store credentials in the OS keychain, grant them per agent, and run CLIs with injected credentials via hypergate run." },
+        { "slug": "lockdown", "title": "Lockdown and ambient logins", "source": "docs/hub/lockdown.md", "description": "Keep credential values away from agents, bind credentials to programs, and move logins that tools store themselves into the vault." },
+        { "slug": "audit", "title": "Audit log and analytics", "source": "docs/hub/audit.md", "description": "What Hypergate records for every tool call, how long it keeps it, and the security insights built on it." }
+      ]
+    },
+    {
+      "title": "For agents",
+      "pages": [
+        { "slug": "agents", "title": "Agent guide", "source": "docs/hub/agents.md", "description": "Rules and first commands for an AI agent working on a machine that runs Hypergate." },
+        { "slug": "gateway-tools", "title": "Built-in gateway tools", "source": "docs/hub/gateway-tools.md", "description": "The hypergate__* tools every connected agent sees: credentials, CLI and server requests, and audit review." }
+      ]
+    },
+    {
+      "title": "Reference",
+      "pages": [
+        { "slug": "cli", "title": "CLI reference", "source": "docs/cli.md", "description": "Every hypergate command, its flags, exit codes and --json output shapes." },
+        { "slug": "configuration", "title": "Configuration", "source": "docs/hub/configuration.md", "description": "Files under ~/.hypergate, environment variables, ports, endpoints and network defaults." },
+        { "slug": "verify", "title": "Verify a download", "source": "docs/hub/verify.md", "description": "Check Hypergate release signatures on Windows, macOS, Linux and npm." },
+        { "slug": "licenses", "title": "Licenses and credits", "source": "docs/hub/licenses.md", "description": "Hypergate's license and the third-party fonts, icons, libraries and runtimes it ships with." }
+      ]
+    }
+  ]
+}
