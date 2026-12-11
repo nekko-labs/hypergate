@@ -1,9 +1,8 @@
 # Hypergate CLI
 
-`hypergate` is a thin client for the local daemon. It never replaces daemon
-policy or server lifecycle logic.
+`hypergate` is a thin client for the local daemon. Policy and server lifecycle stay in the daemon.
 
-## If you are an agent
+## For agents
 
 Start with:
 
@@ -11,15 +10,11 @@ Start with:
 2. `hypergate mcp-headers <agent> --create` when a client needs credentials
 3. `hypergate agent add <name>` followed by `hypergate agent allow <id> <server>`
 4. `hypergate tools --json`
-5. `hypergate call <tool> --json <arguments>`
+5. `hypergate --json call <tool> '<json arguments>'`
 
-Use `--json` for automation. The success envelope is
-`{"ok":true,"data":...}`. Errors are printed to stdout as
-`{"ok":false,"error":"..."}` and return a non-zero status.
+Use `--json` for automation. Success prints `{"ok":true,"data":...}`. Errors print `{"ok":false,"error":"..."}` to stdout and exit non-zero.
 
 ## Commands
-
-Flat command reference:
 
 ```
 app
@@ -63,31 +58,45 @@ cli install <id> [--run|--yes]
 instructions status
 instructions install <harness>|--all
 instructions remove <harness>|--all
+run [--agent ID] [--with CRED]... [--profile NAME] -- <command> [args...]
+cred ls
+cred set <key> [--env VAR] [--profile NAME]
+cred update|roll <id>
+cred rm <id>
+cred guide [service]
+cred allow|deny <agent> <id>
+cred profile <id> [name] [--none]
+cred programs <id> [program...] [--default | --none]
+cred github-login [--into ID | --new | --cancel]
 cred sweep [--import ID | --all]
+profile ls
+profile rule <pattern> <profile> | profile rule <pattern> --rm
+lockdown on|off|status
+authorize
 notify --title TITLE [--body BODY]
 usage
 doctor
 ```
 
-All commands return 0 on success and 1 on an operational or validation error.
-`status` returns 0 when the daemon is down because reporting that state is a
-successful status check. `call` returns 1 when the tool reports `isError`.
-`doctor` returns 1 when the daemon is down, authentication is disabled, or a
-plaintext token is used while a keychain is available. `secret check` returns
-1 when no usable keychain exists. `agent token` prints only the token, without
-a trailing newline. `cli install` returns 0 when it prints a manual instruction
-without executing it; a failed executed installer returns 1.
+## Exit codes
+
+All commands exit 0 on success and 1 on an operational or validation error. Exceptions:
+
+- `status` exits 0 when the daemon is down (reporting that state is a successful check).
+- `call` exits 1 when the tool reports `isError`.
+- `doctor` exits 1 when the daemon is down, authentication is disabled, or a plaintext token is used while a keychain is available.
+- `secret check` exits 1 when no usable keychain exists.
+- `cli install` exits 0 when it prints a manual instruction without running it. It exits 1 when an executed installer fails.
+- `authorize` and `notify` use code 3 when this machine cannot ask or show (see below).
+
+`agent token` prints only the token, without a trailing newline.
 
 ## Machine-readable output
 
-`--json` is global and may appear before or after the subcommand. It applies to
-status, list, logs, catalog, search, tools, call, gateway, usage, doctor,
-agent, cli, instructions, targets, connect, start, stop, restart, update, add, rm,
-server start|stop|restart, mcp-headers, secret check, shortcut status, and
-autostart status. `app`, `tray`, `open`, `icon`, and `sandbox-exec` deliberately
-remain human/interactive-only. `status --json` still succeeds when the daemon is
-unavailable; its data contains `running: false`. A tool error remains a
-non-zero exit even though its JSON response is well formed.
+`--json` is global and may appear before or after the subcommand. It applies to:
+status, list, logs, catalog, search, tools, call, gateway, usage, doctor, agent, cli, instructions, targets, connect, start, stop, restart, update, add, rm, server start|stop|restart, mcp-headers, secret check, shortcut status, autostart status.
+
+`app`, `tray`, `open`, `icon` and `sandbox-exec` are interactive only. `status --json` succeeds when the daemon is down, with `running: false` in `data`. A tool error exits non-zero even though its JSON is well formed.
 
 Common shapes:
 
@@ -110,62 +119,79 @@ Common shapes:
 
 ## Agent and connection management
 
-An agent with no `--server` flags receives wildcard server access. Supplying
-one or more flags creates an explicit allow-list. `allow` and `deny` change one
-server at a time. Official catalog agents cannot be renamed; the CLI explains
-that restriction rather than exposing a raw HTTP 409.
+- `agent add` without `--server` grants access to all servers. One or more `--server` flags create an explicit allow-list.
+- `allow` and `deny` change one server at a time.
+- Official catalog agents cannot be renamed. The CLI says so instead of showing a raw HTTP 409.
+- `targets` lists detected harnesses.
+- `connect <target>` creates or reuses the target's agent. For runnable CLI targets the daemon runs the client's command without a shell. Other targets print their configuration snippet.
 
-`targets` reports detected harnesses. `connect <target>` creates or
-reuses the target's agent. Runnable CLI targets are invoked by the daemon
-without a shell. Non-runnable targets print their configuration snippet.
+## Credentials
+
+`cred` manages the vault. Values live in the OS keychain and the CLI never prints one. See the [credential vault](hub/credentials.md) and [lockdown](hub/lockdown.md) pages.
+
+- `cred set` and `cred update` read the value from hidden input at a terminal, or from a pipe. Never from an argument, because any process can read argv.
+- `<key>` for `cred set` is an existing id (replaced in place), a guide service (`fly`, `github`, ...), or a name for a new credential.
+- `cred update` refuses an unknown id.
+- `cred allow` and `cred deny` grant or revoke one credential for one agent. Credentials are deny-by-default.
+- `cred programs` sets which programs `run` may inject a credential into under lockdown.
+
+`run` resolves the caller's allowed credentials and starts the command directly (no shell) with them in its environment.
+
+- `--agent` limits credentials to that agent's grants and attributes the use to it. Without it, every credential is eligible.
+- `--with` picks specific ids.
+- The exit code is the command's.
+- Two credentials that set the same env var are an error.
+
+`profile rule` maps a folder (`.`, `~/code/acme`) or git remote prefix (`github.com/acme`) to a profile. `run` uses it to choose between credentials for the same service. A path rule beats a remote rule. The longest pattern wins.
+
+`lockdown off` and `authorize` ask the OS to confirm a person is present. `authorize` exits 0 when confirmed, 1 when not, and 3 when this machine cannot ask.
 
 ## Agent instruction files
 
-`instructions` puts a short Hypergate block into each agent harness's global
-instruction file: Claude Code (`~/.claude/CLAUDE.md`, or under
-`CLAUDE_CONFIG_DIR`), Codex (`~/.codex/AGENTS.md`, or under `CODEX_HOME`),
-Gemini CLI and Antigravity (`~/.gemini/GEMINI.md`), OpenCode
-(`~/.config/opencode/AGENTS.md`, or the Claude Code file it falls back to), and
-Devin Desktop (`~/.devin/global_rules.md`). The block tells every session that
-keys come from the vault through `hypergate run`, that keys are never written
-down or pasted, and that a missing key, CLI or server is requested rather than
-worked around, whichever model the harness runs on.
+`instructions` puts a short Hypergate block into each harness's global instruction file:
 
-The block sits between `<!-- hypergate:begin vN -->` and
-`<!-- hypergate:end -->`; nothing outside the markers changes. `install` is
-idempotent and upgrades an older block in place. `--all` installs for every
-harness whose config directory exists, and removes from every file that has a
-block. Before Hypergate first changes an existing file, the original is copied
-to `~/.hypergate/instructions-backup/`. A file with a begin marker and no end
-marker is reported and left alone. `hypergate start` suggests
-`instructions install --all` when it finds harnesses with no block, and never
-writes on its own. `install` and `remove` exit 1 if any file could not be
-written.
+- Claude Code: `~/.claude/CLAUDE.md` (or under `CLAUDE_CONFIG_DIR`)
+- Codex: `~/.codex/AGENTS.md` (or under `CODEX_HOME`)
+- Gemini CLI and Antigravity: `~/.gemini/GEMINI.md`
+- OpenCode: `~/.config/opencode/AGENTS.md` (or the Claude Code file it falls back to)
+- Devin Desktop: `~/.devin/global_rules.md`
+
+The block tells every session, whichever model the harness runs, that credentials come from the vault through `hypergate run`, that they are never written down or pasted, and that a missing credential, CLI or server is requested, not worked around.
+
+- The block sits between `<!-- hypergate:begin vN -->` and `<!-- hypergate:end -->`. Nothing outside the markers changes.
+- `install` is idempotent and upgrades an older block in place.
+- `--all` installs for every harness whose config directory exists, and removes from every file that has a block.
+- Before first changing an existing file, Hypergate copies the original to `~/.hypergate/instructions-backup/`.
+- A file with a begin marker and no end marker is reported and left alone.
+- `hypergate start` suggests `instructions install --all` when it finds harnesses with no block. It never writes on its own.
+- `install` and `remove` exit 1 if any file could not be written.
 
 ## Logins outside the vault
 
-`cred sweep` lists the logins tools keep for themselves outside the vault: CLI
-config files (GitHub CLI, Fly.io, Vercel, Supabase, npm, the Git credential
-store), model-provider keys exported from shell startup files or stored by
-agent tools (Codex, Gemini CLI, aider), and report-only entries such as AWS,
-Google Cloud, Azure, Docker and netrc credentials. Output is masked; no value is
-printed. `--import ID` moves one finding into the vault and then removes it at
-the source, after backing the file up under `~/.hypergate/ambient-backup/` for
-seven days; `--all` does that for every finding Hypergate can remove. `notify`
-shows one OS notification and exits 0 when shown, 1 when the platform mechanism
-failed, and 3 when this machine cannot show one; the daemon's watcher uses it.
+`cred sweep` lists logins that tools keep outside the vault:
+
+- CLI config files: GitHub CLI, Fly.io, Vercel, Supabase, npm, the Git credential store.
+- Model-provider keys exported from shell startup files or stored by agent tools (Codex, Gemini CLI, aider).
+- Report-only entries: AWS, Google Cloud, Azure, Docker, netrc.
+
+Output is masked. No value is printed.
+
+- `--import ID` moves one finding into the vault, then removes it at the source. The file is first backed up under `~/.hypergate/ambient-backup/` for seven days.
+- `--all` does that for every finding Hypergate can remove.
+
+`notify` shows one OS notification. It exits 0 when shown, 1 when the platform mechanism failed, and 3 when this machine cannot show one. The daemon's watcher uses it.
 
 ## Curated CLI installation
 
-`cli install` accepts curated catalog IDs only. Without `--run` or `--yes`, it
-prints the exact curated install instruction and does not execute it. With
-either explicit flag, only a plain argv-like instruction is executed directly;
-URLs, prose, and shell syntax are reported as manual instructions. No shell is
-invoked and no argument is constructed from user input.
+`cli install` accepts curated catalog ids only.
+
+- Without `--run` or `--yes`, it prints the curated install instruction and does not run it.
+- With either flag, only a plain argv-like instruction is run directly. URLs, prose and shell syntax are reported as manual instructions.
+- No shell is invoked and no argument is built from user input.
 
 ## JSON examples
 
-The envelope is stable even when the daemon reports an error:
+The envelope is the same when the daemon reports an error:
 
 ```json
 {"ok":true,"data":{"running":true,"version":"1.0.2","servers":2,"port":7777}}

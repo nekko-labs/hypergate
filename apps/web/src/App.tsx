@@ -1,6 +1,6 @@
 import { CloudSetup } from './components/CloudSetup';
 import { CloudBridge } from './components/CloudBridge';
-import { Fragment, useEffect, useState, useCallback, useId, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useId, useRef, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type {
   ServerStatus,
@@ -1001,17 +1001,11 @@ export function App() {
             Local-first · MIT · made with <Heart /> by Nekko Labs Community
           </span>
           <div className="spacer" style={{ flex: 1 }} />
-          {/* The bundled fonts' OFL notices, served by the daemon beside each font. */}
+          {/* Docs live on hypergate.app. The license notices ship with the app
+              (public/licenses.html), so they stay reachable offline. */}
           <span className="foot-licenses">
-            Font licenses:{' '}
-            {FONT_NOTICES.map(([name, file], i) => (
-              <Fragment key={file}>
-                {i > 0 && ' · '}
-                <a href={`/fonts/${file}`} target="_blank" rel="noreferrer">{name}</a>
-              </Fragment>
-            ))}
-            {' · '}<a href="/marks/NOTICE.txt" target="_blank" rel="noreferrer">Agent icon licenses</a>
-            {' · '}<a href="/icons/Gentleface-MIT.txt" target="_blank" rel="noreferrer">Toolbar icon license</a>
+            <a href="https://hypergate.app/docs/" target="_blank" rel="noreferrer">Docs</a>
+            {' · '}<a href="/licenses.html" target="_blank" rel="noreferrer">Licenses</a>
           </span>
           <a
             className="foot-gh"
@@ -1100,13 +1094,6 @@ function CloseChoice() {
     </Dialog>
   );
 }
-
-/** Bundled fonts and their license notices in `public/fonts/` (see ASSETS.md). */
-const FONT_NOTICES: ReadonlyArray<readonly [string, string]> = [
-  ['Inter', 'Inter-OFL.txt'],
-  ['Space Grotesk', 'Space-Grotesk-OFL.txt'],
-  ['JetBrains Mono', 'JetBrains-Mono-OFL.txt'],
-];
 
 /** A small filled heart, standing in for the word "love" in the footer. */
 function Heart() {

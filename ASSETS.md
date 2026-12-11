@@ -14,4 +14,4 @@ Things we ship that no package manager tracks. Add a row before adding the asset
 | Nekko Agent light and dark marks | [Nekko Agent brand pack](https://github.com/nekko-labs/nekko-agent/tree/ecfb35034/apps/website/brand) | Nekko Labs trademark license | `apps/web/public/marks/NEKKO-TRADEMARKS.md` | manager |
 | Gentleface toolbar icons (`x` and `chevron-down`, line-round, 16px) | [2026 toolbar icon set](https://gentleface.com/gentleface-toolbar-icons.zip) | MIT | `apps/web/public/icons/Gentleface-MIT.txt` | manager |
 
-The manager serves the notices beside the fonts and icons, and links them in its footer. Product logos identify compatible tools; they do not imply endorsement.
+The manager serves the notices beside the fonts and icons and lists them on `apps/web/public/licenses.html`, linked from its footer. The public list is [hypergate.app/docs/licenses](https://hypergate.app/docs/licenses/) (`docs/hub/licenses.md`); update it with this file. Product logos identify compatible tools; they do not imply endorsement.
