@@ -1,4 +1,4 @@
-import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { OAuthClientProvider, OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type {
   OAuthClientInformation,
   OAuthClientInformationFull,
@@ -50,9 +50,55 @@ export const HYPERGATE_OAUTH_IDENTITY = {
   softwareId: 'app.hypergate',
 } as const;
 
+/**
+ * Hypergate's client ID metadata document: the published URL that some
+ * authorization servers accept as a `client_id` instead of dynamic client
+ * registration (the MCP spec's "client ID metadata documents", SEP-991). The
+ * server fetches the URL and trusts what it says, so the file must stay at
+ * this address for as long as any release that names it is installed.
+ *
+ * The file itself is `apps/site/public/oauth/client-metadata.json`, served by
+ * hypergate.app. A test holds it equal to {@link hypergateClientMetadataDocument},
+ * so the two cannot drift.
+ */
+export const HYPERGATE_CLIENT_METADATA_URL = 'https://hypergate.app/oauth/client-metadata.json';
+
+/**
+ * The redirect URIs the published document lists. A server matches the
+ * redirect against these exactly, so they cover the default port only; a
+ * daemon on another port falls back to dynamic registration.
+ */
+export const HYPERGATE_CLIENT_METADATA_REDIRECTS = [
+  'http://localhost:7777/oauth/callback',
+  'http://127.0.0.1:7777/oauth/callback',
+] as const;
+
+/** The JSON served at {@link HYPERGATE_CLIENT_METADATA_URL}. */
+export function hypergateClientMetadataDocument(url: string = HYPERGATE_CLIENT_METADATA_URL): Record<string, unknown> {
+  return {
+    client_id: url,
+    client_name: HYPERGATE_OAUTH_IDENTITY.clientName,
+    client_uri: HYPERGATE_OAUTH_IDENTITY.clientUri,
+    logo_uri: HYPERGATE_OAUTH_IDENTITY.logoUri,
+    software_id: HYPERGATE_OAUTH_IDENTITY.softwareId,
+    redirect_uris: [...HYPERGATE_CLIENT_METADATA_REDIRECTS],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  };
+}
+
 export interface HypergateOAuthProviderOpts {
   /** The daemon's OAuth callback, e.g. `http://localhost:7777/oauth/callback`. */
   redirectUrl: string;
+  /**
+   * The published client ID metadata document to offer a server that has no
+   * dynamic registration ({@link HYPERGATE_CLIENT_METADATA_URL} in the daemon).
+   * Used only when `redirectUrl` is one the document lists.
+   */
+  clientMetadataUrl?: string;
+  /** The redirect URIs the document at `clientMetadataUrl` lists. Defaults to Hypergate's. */
+  clientMetadataRedirects?: readonly string[];
   /** Client name presented at dynamic registration. */
   clientName?: string;
   clientUri?: string;
@@ -89,6 +135,13 @@ export interface HypergateOAuthProviderOpts {
  * the exchange.
  */
 export class HypergateOAuthProvider implements OAuthClientProvider {
+  /**
+   * Whether the authorization server found during this flow offers dynamic
+   * registration. Set by {@link saveDiscoveryState}, which the SDK calls after
+   * discovery and before it registers a client.
+   */
+  private registrationAvailable: boolean | undefined;
+
   constructor(
     private store: OAuthStore,
     private opts: HypergateOAuthProviderOpts,
@@ -96,6 +149,28 @@ export class HypergateOAuthProvider implements OAuthClientProvider {
 
   get redirectUrl(): string {
     return this.opts.redirectUrl;
+  }
+
+  /**
+   * The metadata document URL, offered only where it is the one way in. The SDK
+   * prefers a document over registration whenever the server accepts one, so
+   * left unconditional it would move every server that signs in today onto a
+   * file on hypergate.app. Instead registration stays first, and the document
+   * is offered when the server has no registration endpoint (Wise), the
+   * provider has no pre-registered client id, and the daemon's redirect is
+   * one the document lists.
+   */
+  get clientMetadataUrl(): string | undefined {
+    const url = this.opts.clientMetadataUrl;
+    if (!url || this.opts.clientId) return undefined;
+    if (this.registrationAvailable !== false) return undefined;
+    const listed = this.opts.clientMetadataRedirects ?? HYPERGATE_CLIENT_METADATA_REDIRECTS;
+    return listed.includes(this.opts.redirectUrl) ? url : undefined;
+  }
+
+  /** Records whether the server can register clients; see {@link clientMetadataUrl}. */
+  saveDiscoveryState(state: OAuthDiscoveryState): void {
+    this.registrationAvailable = !!state.authorizationServerMetadata?.registration_endpoint;
   }
 
   get clientMetadata(): OAuthClientMetadata {
