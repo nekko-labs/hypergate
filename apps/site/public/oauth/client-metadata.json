@@ -1,0 +1,19 @@
+{
+  "client_id": "https://hypergate.app/oauth/client-metadata.json",
+  "client_name": "Hypergate",
+  "client_uri": "https://hypergate.app/",
+  "logo_uri": "https://hypergate.app/icon-512.png",
+  "software_id": "app.hypergate",
+  "redirect_uris": [
+    "http://localhost:7777/oauth/callback",
+    "http://127.0.0.1:7777/oauth/callback"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}
