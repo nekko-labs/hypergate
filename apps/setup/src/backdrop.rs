@@ -306,9 +306,9 @@ impl Ambient {
 
     pub fn pose(&self) -> Pose {
         // Starts at 0 whenever the second texture joins, so it fades in.
-        let blend = self
-            .churn_from
-            .map_or(0.0, |from| 0.5 - 0.5 * (2.0 * PI * (self.t - from) / BLEND_PERIOD).cos());
+        let blend = self.churn_from.map_or(0.0, |from| {
+            0.5 - 0.5 * (2.0 * PI * (self.t - from) / BLEND_PERIOD).cos()
+        });
         Pose {
             t: self.t as f32,
             blend: blend as f32,
@@ -355,9 +355,7 @@ impl Backdrop {
 
         // The nebula on a logical-pixel grid (it is soft everywhere), sampled bilinearly.
         let (gw, gh) = (W as usize + 1, H as usize + 1);
-        let neb: Vec<[f64; 4]> = (0..gw * gh)
-            .map(|i| nebula((i % gw) as f64, (i / gw) as f64))
-            .collect();
+        let neb: Vec<[f64; 4]> = (0..gw * gh).map(|i| nebula((i % gw) as f64, (i / gw) as f64)).collect();
 
         let mut px = vec![Px::default(); n];
         for (j, p) in px.iter_mut().enumerate() {
@@ -483,7 +481,11 @@ impl Backdrop {
                         qf
                     } else {
                         let f = sb * (1.0 / NA as f32);
-                        let start = if full || f >= 1.5 * edge { 1.0 } else { smoothf(0.0, 1.5 * edge, f) };
+                        let start = if full || f >= 1.5 * edge {
+                            1.0
+                        } else {
+                            smoothf(0.0, 1.5 * edge, f)
+                        };
                         let arc = ((reach_f - f) / edge + 0.5).clamp(0.0, 1.0) * start;
                         qf + (arc - qf) * (p.prox as f32 * (1.0 / 255.0))
                     };
@@ -522,13 +524,17 @@ impl Backdrop {
             let (sx, sy) = ((CX + a.sin() * R * U) * self.scale, (CY - a.cos() * R * U) * self.scale);
             let span = 60.0 * self.scale;
             let (x0, x1) = ((sx - span).max(0.0) as usize, ((sx + span) as usize).min(width));
-            let (y0, y1) = ((sy - span).max(0.0) as usize, ((sy + span) as usize).min(self.height as usize));
+            let (y0, y1) = (
+                (sy - span).max(0.0) as usize,
+                ((sy + span) as usize).min(self.height as usize),
+            );
             let inv_scale2 = 1.0 / (self.scale * self.scale);
             let pixels = pixmap.pixels_mut();
             for dy in y0..y1 {
                 for dx in x0..x1 {
                     let d2 = ((dx as f64 + 0.5 - sx).powi(2) + (dy as f64 + 0.5 - sy).powi(2)) * inv_scale2;
-                    let glint = ((-d2 / (2.0 * 11.0 * 11.0)).exp() * 0.45 + (-d2 / (2.0 * 3.2 * 3.2)).exp() * 0.7).min(1.0);
+                    let glint =
+                        ((-d2 / (2.0 * 11.0 * 11.0)).exp() * 0.45 + (-d2 / (2.0 * 3.2 * 3.2)).exp() * 0.7).min(1.0);
                     if glint < 0.002 {
                         continue;
                     }
@@ -614,7 +620,15 @@ mod tests {
         let mut p = Pixmap::new(b.width, b.height).unwrap();
         b.paint(1.0, false, Pose::default(), &mut p);
         let mut worst = 0.0f64;
-        for (x, y) in [(320, 176), (320, 64), (432, 176), (250, 260), (300, 120), (100, 400), (560, 60)] {
+        for (x, y) in [
+            (320, 176),
+            (320, 64),
+            (432, 176),
+            (250, 260),
+            (300, 120),
+            (100, 400),
+            (560, 60),
+        ] {
             if b.px[(y * b.width + x) as usize].star & 255 != 0 {
                 continue;
             }
@@ -641,7 +655,10 @@ mod tests {
         // The liquid turns, the arc does not.
         let moved = Pose { t: 7.0, blend: 0.0 };
         b.paint(0.5, false, moved, &mut p);
-        assert!(ring(&p, 90.0) > ring(&p, 270.0) + 120, "the arc stays put as the ring turns");
+        assert!(
+            ring(&p, 90.0) > ring(&p, 270.0) + 120,
+            "the arc stays put as the ring turns"
+        );
         b.paint(1.0, false, Pose::default(), &mut p);
         assert!(ring(&p, 270.0) > left + 120, "a full ring lights the left too");
         b.paint(1.0, true, Pose::default(), &mut p);
@@ -656,13 +673,20 @@ mod tests {
         let gate = Gate::new();
         gate.churn_now();
         let b = Backdrop::new(1.0, gate.clone());
-        let (mut rest, mut later) = (Pixmap::new(b.width, b.height).unwrap(), Pixmap::new(b.width, b.height).unwrap());
+        let (mut rest, mut later) = (
+            Pixmap::new(b.width, b.height).unwrap(),
+            Pixmap::new(b.width, b.height).unwrap(),
+        );
         b.paint(1.0, false, Pose::default(), &mut rest);
         let mut ambient = Ambient::default();
         ambient.advance(4.0, &gate);
         ambient.advance(2.5, &gate);
         let pose = ambient.pose();
-        assert!(pose.blend > 0.2 && pose.blend < 0.8, "the second texture is fading in: {}", pose.blend);
+        assert!(
+            pose.blend > 0.2 && pose.blend < 0.8,
+            "the second texture is fading in: {}",
+            pose.blend
+        );
         b.paint(1.0, false, pose, &mut later);
         let changed = (0..360)
             .step_by(10)
@@ -694,7 +718,10 @@ mod tests {
             let mut p = Pixmap::new(b.width, b.height).unwrap();
             let t = std::time::Instant::now();
             for i in 0..30 {
-                let pose = Pose { t: i as f32 * 0.033, blend: 0.5 };
+                let pose = Pose {
+                    t: i as f32 * 0.033,
+                    blend: 0.5,
+                };
                 b.paint(0.5, false, pose, &mut p);
             }
             println!("scale {scale}: build {build:?}, paint {:?}", t.elapsed() / 30);

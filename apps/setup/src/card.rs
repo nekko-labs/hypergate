@@ -358,8 +358,14 @@ mod tests {
             last = card.frame.ring;
         }
         assert!(steps[0] < 0.3 * 0.03, "the first frame barely moves: {}", steps[0]);
-        let fastest = steps.iter().position(|s| *s == steps.iter().cloned().fold(0.0, f32::max)).unwrap();
-        assert!(fastest > 3, "it speeds up before it slows down (peak at frame {fastest})");
+        let fastest = steps
+            .iter()
+            .position(|s| *s == steps.iter().cloned().fold(0.0, f32::max))
+            .unwrap();
+        assert!(
+            fastest > 3,
+            "it speeds up before it slows down (peak at frame {fastest})"
+        );
         assert!((card.frame.ring - 0.3).abs() < 0.005, "settled: {}", card.frame.ring);
     }
 
