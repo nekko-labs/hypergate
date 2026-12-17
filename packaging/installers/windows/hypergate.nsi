@@ -138,10 +138,11 @@ LangString DESC_SecAutostart ${LANG_ENGLISH} "Start Hypergate automatically when
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} $(DESC_SecAutostart)
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
-; Switches that leave an optional component out. The in-app updater
-; (apps/shell/src/update/windows.rs) runs this installer with /S and passes
-; them so an update keeps what the existing install had turned off; scripts can
-; pass them too. GetOptions is case-insensitive.
+; Switches that leave an optional component out. The installer card
+; (apps/setup) and the in-app updater (apps/shell/src/update/windows.rs) run
+; this installer with /S and pass them so an update keeps what the existing
+; install had turned off; scripts can pass them too. GetOptions is
+; case-insensitive.
 !macro SkipWhenAsked SWITCH SECTION
   ClearErrors
   ${GetOptions} $R0 "${SWITCH}" $R1

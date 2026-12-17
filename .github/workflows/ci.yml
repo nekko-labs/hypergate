@@ -92,6 +92,21 @@ jobs:
           node scripts/gen-icns.mjs "$RUNNER_TEMP/ci-guard.icns"
           sips -s format png "$RUNNER_TEMP/ci-guard.icns" --out "$RUNNER_TEMP/ci-guard.png"
 
+  # The Windows installer card (apps/setup). It only ships on Windows; the
+  # build of the real setup file runs in build-artifacts.yml.
+  setup:
+    name: installer card (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/setup
+      - run: cargo fmt --manifest-path apps/setup/Cargo.toml --check
+      - run: cargo clippy --manifest-path apps/setup/Cargo.toml --all-targets --locked -- -D warnings
+      - run: cargo test --manifest-path apps/setup/Cargo.toml --locked
+
   standalone:
     name: standalone daemon
     runs-on: ubuntu-latest
