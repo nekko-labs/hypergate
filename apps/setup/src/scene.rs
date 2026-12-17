@@ -1,6 +1,6 @@
 //! The card, in the design's own coordinates (640 by 440 logical pixels;
 //! nekko-designs/installer-card-design.html). The background is the gate
-//! (backdrop.rs); everything over it (the lockup, the words, the button) is SVG
+//! (backdrop.rs), which turns slowly as the site's does; everything over it (the lockup, the words, the button) is SVG
 //! drawn with resvg each frame.
 
 use std::fmt::Write as _;
@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use resvg::{tiny_skia, usvg};
 
-use crate::backdrop::Backdrop;
+use crate::backdrop::{Backdrop, Pose};
 
 pub const W: f32 = 640.0;
 pub const H: f32 = 440.0;
@@ -106,6 +106,8 @@ pub struct Frame {
     pub ring: f32,
     /// The ring goes dark.
     pub failed: bool,
+    /// Where the gate's idle motion stands.
+    pub pose: Pose,
     /// The words showing now.
     pub view: View,
     /// The words cross-fading in as `reveal` runs from 0 to 1.
@@ -149,7 +151,7 @@ impl Scene {
 
     /// Draws one frame: the backdrop at the frame's progress, then the words.
     pub fn render(&self, backdrop: &Backdrop, frame: &Frame, pixmap: &mut tiny_skia::Pixmap) {
-        backdrop.paint(frame.ring, frame.failed, pixmap);
+        backdrop.paint(frame.ring, frame.failed, frame.pose, pixmap);
         let scale = pixmap.width() as f32 / W;
         self.draw(&self.frame_svg(frame), scale, pixmap);
     }
@@ -528,6 +530,7 @@ mod tests {
             pressed: None,
             ring: 0.4,
             failed: false,
+            pose: Pose::default(),
             view,
             next: None,
             reveal: 0.0,

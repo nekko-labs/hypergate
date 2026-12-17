@@ -10,6 +10,8 @@
 //!                                      and the NSIS installer
 //! hypergate-setup inspect <setup.exe>  print what a setup file carries, as JSON
 //! hypergate-setup snapshot <dir>       render every card state to PNG, at 2x
+//! hypergate-setup motion <dir>         film a made-up install (bursty progress, the
+//!                                      turning gate) to PNG frames, installing nothing
 //! hypergate-setup film <dir> --from <setup.exe>
 //!                                      install from a setup file with no window, saving
 //!                                      every frame the card would draw (for a recording)
@@ -110,6 +112,12 @@ fn main() -> ExitCode {
             return snapshot(&dir)
                 .map(|()| ExitCode::SUCCESS)
                 .unwrap_or_else(|e| fail("snapshot", e));
+        }
+        Some("motion") => {
+            let dir = PathBuf::from(args.rest.get(1).cloned().unwrap_or_else(|| ".".into()));
+            return motion(&dir)
+                .map(|()| ExitCode::SUCCESS)
+                .unwrap_or_else(|e| fail("motion", e));
         }
         #[cfg(windows)]
         Some("film") => {
@@ -225,7 +233,7 @@ fn snapshot(dir: &Path) -> anyhow::Result<()> {
     use scene::{Below, Frame, Hit, Middle, Scene, View};
     std::fs::create_dir_all(dir)?;
     let scene = Scene::new();
-    let backdrop = backdrop::Backdrop::new(2.0);
+    let backdrop = backdrop::Backdrop::new(2.0, backdrop::Gate::new());
     let installing = |pct: u32, step: &str| View {
         middle: Middle::Percent(pct),
         title: "Installing Hypergate".into(),
@@ -237,6 +245,7 @@ fn snapshot(dir: &Path) -> anyhow::Result<()> {
         pressed: None,
         ring: 0.0,
         failed: false,
+        pose: backdrop::Pose::default(),
         view: installing(0, ""),
         next: None,
         reveal: 0.0,
@@ -322,6 +331,69 @@ fn snapshot(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A made-up install, filmed: progress arriving in uneven bursts the way the
+/// real installer reports it, then the done card. Nothing is installed; this
+/// is for reviewing the motion on any machine. 30 frames a second, at 1x.
+fn motion(dir: &Path) -> anyhow::Result<()> {
+    use install::{Outcome, Step};
+    use std::time::{Duration, Instant};
+    std::fs::create_dir_all(dir)?;
+    let scene = scene::Scene::new();
+    let gate = backdrop::Gate::new();
+    gate.churn_now();
+    let backdrop = backdrop::Backdrop::new(1.0, gate.clone());
+    let mut ambient = backdrop::Ambient::default();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(backdrop.width, backdrop.height).expect("a card-sized pixmap");
+    let texts = card::Texts {
+        preparing: "Getting ready…",
+        copying: "Copying files…",
+        finishing: "Adding to the Start menu…",
+    };
+    let t0 = Instant::now();
+    let mut card = card::Card::new("1.40.0".into(), texts, t0);
+    // (frame, progress): a quiet start, big files landing in jumps, a stall, the tail.
+    let script: &[(u32, f32, Step)] = &[
+        (8, 0.02, Step::Preparing),
+        (16, 0.04, Step::Preparing),
+        (24, 0.11, Step::Copying),
+        (33, 0.13, Step::Copying),
+        (42, 0.31, Step::Copying),
+        (60, 0.34, Step::Copying),
+        (66, 0.52, Step::Copying),
+        (96, 0.55, Step::Copying),
+        (102, 0.78, Step::Copying),
+        (114, 0.86, Step::Copying),
+        (126, 0.93, Step::Finishing),
+        (150, 0.96, Step::Finishing),
+    ];
+    const DONE: u32 = 168;
+    let frames = DONE + 150;
+    for n in 0..frames {
+        let now = t0 + Duration::from_millis(u64::from(n) * 1000 / 30);
+        for &(at, f, step) in script {
+            if at == n {
+                card.on_msg(Msg::Progress(f, step), now);
+            }
+        }
+        if n == DONE {
+            card.on_msg(
+                Msg::Done(Outcome {
+                    updated: false,
+                    choices: [true, false, true],
+                }),
+                now,
+            );
+        }
+        card.tick(now);
+        ambient.advance(1.0 / 30.0, &gate);
+        card.frame.pose = ambient.pose();
+        scene.render(&backdrop, &card.frame, &mut pixmap);
+        pixmap.save_png(dir.join(format!("frame-{n:05}.png")))?;
+    }
+    println!("{frames} frames in {}", dir.display());
+    Ok(())
+}
+
 /// Installs from a setup file with no window, saving each frame the card would
 /// draw, about 30 a second, as PNGs. Never presses Open: the worker is told to
 /// quit once the done card has settled.
@@ -333,7 +405,10 @@ fn film(dir: &Path, from: Option<PathBuf>) -> anyhow::Result<()> {
     let setup = from.ok_or_else(|| anyhow::anyhow!("pass --from <setup.exe>"))?;
     let installer = windows::Windows::new(setup)?;
     let scene = scene::Scene::new();
-    let backdrop = backdrop::Backdrop::new(1.0);
+    let gate = backdrop::Gate::new();
+    gate.churn_now();
+    let backdrop = backdrop::Backdrop::new(1.0, gate.clone());
+    let mut ambient = backdrop::Ambient::default();
     let mut pixmap = resvg::tiny_skia::Pixmap::new(backdrop.width, backdrop.height).expect("a card-sized pixmap");
     let start = Instant::now();
     let mut card = card::Card::new(install::Installer::version(&installer), windows::texts(), start);
@@ -350,6 +425,8 @@ fn film(dir: &Path, from: Option<PathBuf>) -> anyhow::Result<()> {
             card.on_msg(msg, now);
         }
         card.tick(now);
+        ambient.advance(0.033, &gate);
+        card.frame.pose = ambient.pose();
         scene.render(&backdrop, &card.frame, &mut pixmap);
         pixmap.save_png(dir.join(format!("frame-{n:05}.png")))?;
         if card.actionable() {

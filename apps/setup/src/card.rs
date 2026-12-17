@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::backdrop::Pose;
 use crate::install::{Choice, Choices, Failure, Msg, Outcome, Step};
 use crate::scene::{Below, Frame, Middle, View};
 
@@ -37,6 +38,9 @@ pub enum State {
 const REVEAL: Duration = Duration::from_millis(380);
 /// Hold a full ring this long before the words change.
 const HOLD_FULL: Duration = Duration::from_millis(350);
+/// The progress spring's natural frequency, per second: a jump is about 90%
+/// covered in 0.65 s.
+const SPRING: f32 = 6.0;
 
 pub const OPEN: &str = "Open Hypergate";
 pub const RETRY: &str = "Try again";
@@ -46,6 +50,8 @@ pub struct Card {
     pub state: State,
     texts: Texts,
     shown: f32,
+    /// How fast `shown` is moving, per second.
+    velocity: f32,
     target: f32,
     step: Step,
     reveal_from: Option<Instant>,
@@ -63,6 +69,7 @@ impl Card {
                 pressed: None,
                 ring: 0.0,
                 failed: false,
+                pose: Pose::default(),
                 view: installing_view(0, texts.preparing),
                 next: None,
                 reveal: 0.0,
@@ -71,6 +78,7 @@ impl Card {
             state: State::Installing,
             texts,
             shown: 0.0,
+            velocity: 0.0,
             target: 0.0,
             step: Step::Preparing,
             reveal_from: None,
@@ -93,13 +101,7 @@ impl Card {
         self.last_tick = now;
         let mut moving = false;
 
-        // The ring eases toward the real figure and never runs backwards.
-        let gap = self.target - self.shown;
-        if gap.abs() > 0.001 {
-            self.shown += gap * (dt * 6.0).min(1.0);
-            moving = true;
-        } else if self.shown != self.target {
-            self.shown = self.target;
+        if self.follow(dt) {
             moving = true;
         }
         if !self.frame.failed {
@@ -136,6 +138,38 @@ impl Card {
             }
         }
         moving
+    }
+
+    /// Moves the ring toward the install's figure on a critically damped
+    /// spring: the installer reports in bursts (a big file lands, then
+    /// nothing), and the spring turns each burst into one glide that speeds up
+    /// and settles, instead of a snap. It never overshoots or runs backwards.
+    /// True while it moves.
+    fn follow(&mut self, dt: f32) -> bool {
+        let gap = self.shown - self.target;
+        if gap.abs() < 0.0005 && self.velocity.abs() < 0.002 {
+            let moved = self.shown != self.target;
+            self.shown = self.target;
+            self.velocity = 0.0;
+            return moved;
+        }
+        // The exact step of x'' = -w^2 (x - target) - 2w x', for any dt.
+        let w = SPRING;
+        let decay = (-w * dt).exp();
+        let j = self.velocity + w * gap;
+        let next = (gap + j * dt) * decay;
+        self.velocity = (self.velocity - w * j * dt) * decay;
+        let shown = (self.target + next).min(self.target);
+        if shown < self.shown {
+            // A late, smaller figure: hold still rather than go back.
+            self.velocity = 0.0;
+        } else {
+            self.shown = shown;
+        }
+        if self.shown >= self.target {
+            self.velocity = 0.0;
+        }
+        true
     }
 
     pub fn on_msg(&mut self, msg: Msg, now: Instant) {
@@ -197,6 +231,7 @@ impl Card {
     pub fn restart(&mut self) {
         self.state = State::Installing;
         self.shown = 0.0;
+        self.velocity = 0.0;
         self.target = 0.0;
         self.step = Step::Preparing;
         self.done_at = None;
@@ -304,6 +339,28 @@ mod tests {
             card.tick(now);
         }
         assert!((card.frame.ring - 0.6).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_burst_of_progress_glides_in_without_a_snap() {
+        let t0 = Instant::now();
+        let mut card = Card::new("1.40.0".into(), texts(), t0);
+        card.on_msg(Msg::Progress(0.3, Step::Copying), t0);
+        let mut now = t0;
+        let mut last = 0.0;
+        let mut steps = Vec::new();
+        for _ in 0..90 {
+            now += Duration::from_millis(16);
+            card.tick(now);
+            assert!(card.frame.ring >= last, "never backwards");
+            assert!(card.frame.ring <= 0.3, "never past the figure");
+            steps.push(card.frame.ring - last);
+            last = card.frame.ring;
+        }
+        assert!(steps[0] < 0.3 * 0.03, "the first frame barely moves: {}", steps[0]);
+        let fastest = steps.iter().position(|s| *s == steps.iter().cloned().fold(0.0, f32::max)).unwrap();
+        assert!(fastest > 3, "it speeds up before it slows down (peak at frame {fastest})");
+        assert!((card.frame.ring - 0.3).abs() < 0.005, "settled: {}", card.frame.ring);
     }
 
     #[test]
