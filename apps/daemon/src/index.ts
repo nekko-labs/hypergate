@@ -53,6 +53,7 @@ import {
   shellsFor,
   HypergateOAuthProvider,
   HYPERGATE_OAUTH_IDENTITY,
+  HYPERGATE_CLIENT_METADATA_URL,
   setServerAllowed,
   BUILTIN_NS,
   CREDENTIAL_GUIDES,
@@ -1109,6 +1110,8 @@ const storedBearerToken = (cfg: ManagedServerConfig): string | undefined => secr
 const makeProvider = (cfg: ManagedServerConfig): HypergateOAuthProvider =>
   new HypergateOAuthProvider(secretStore(cfg.id), {
     redirectUrl: OAUTH_REDIRECT,
+    // Offered only to a server that cannot register clients (see the provider).
+    clientMetadataUrl: HYPERGATE_CLIENT_METADATA_URL,
     clientName: HYPERGATE_OAUTH_IDENTITY.clientName,
     clientUri: HYPERGATE_OAUTH_IDENTITY.clientUri,
     logoUri: HYPERGATE_OAUTH_IDENTITY.logoUri,
@@ -2683,9 +2686,11 @@ if (STDIO_MODE) {
     '.ico': 'image/x-icon',
     '.json': 'application/json',
     '.woff2': 'font/woff2',
-    // License notices shipped beside bundled assets (fonts/*-OFL.txt), linked
-    // from the manager footer. Without this they fall through to the SPA.
+    // License notices shipped beside bundled assets (fonts/*-OFL.txt,
+    // marks/NEKKO-TRADEMARKS.md), linked from licenses.html. Without these they
+    // fall through to the SPA.
     '.txt': 'text/plain; charset=utf-8',
+    '.md': 'text/plain; charset=utf-8',
   };
   const serveUi = (res: ServerResponse, pathname: string): void => {
     const rel = pathname === '/' ? 'index.html' : pathname.slice(1);

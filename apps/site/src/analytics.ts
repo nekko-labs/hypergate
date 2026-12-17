@@ -2,7 +2,7 @@ import { buildConfig } from '../../../packages/browser-analytics/build-config';
 import { createAnalytics } from '../../../packages/browser-analytics/index';
 import { installerPlatform } from './installer-intent';
 
-type Page = 'home' | 'releases' | 'privacy' | 'terms';
+type Page = 'home' | 'releases' | 'docs' | 'privacy' | 'terms';
 type Choice = 'granted' | 'denied';
 
 const analytics = createAnalytics('site', buildConfig('site', {
