@@ -139,7 +139,7 @@ export function updatePlan(channel: InstallChannel, latest?: string, platform: s
       if (platform === 'win32') {
         return {
           canApply: true,
-          note: 'Hypergate will verify the signed installer, run it without any prompts, and restart. Your servers and settings stay in ~/.hypergate, and the desktop icon, PATH and start-at-login choices stay as they are.',
+          note: 'Hypergate updates itself in place: it checks the signed release, applies it without any prompts, and restarts. Your servers and settings stay in ~/.hypergate, and the desktop icon, PATH and start-at-login choices stay as they are.',
         };
       }
       return {
