@@ -45,6 +45,7 @@ The docs hub at https://hypergate.app/docs. Each page is also served as Markdown
 
 - [Agent guide](https://hypergate.app/docs/agents.md): Rules and first commands for an AI agent working on a machine that runs Hypergate.
 - [Built-in gateway tools](https://hypergate.app/docs/gateway-tools.md): The hypergate__* tools every connected agent sees: credentials, CLI and server requests, and audit review.
+- [Integrate into your app](https://hypergate.app/docs/integrate.md): Build Hypergate into your agent, harness or app as a connector or plugin: detect the daemon, connect as a named agent, and package it.
 
 ### Reference
 
