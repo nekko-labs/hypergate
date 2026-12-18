@@ -1,5 +1,7 @@
 # Hypergate
 
+[![Visit Hypergate](https://img.shields.io/badge/Website-hypergate.app-6555e8?style=for-the-badge)](https://hypergate.app/) [![Download Hypergate](https://img.shields.io/badge/Download-Hypergate-087c91?style=for-the-badge)](https://hypergate.app/#start)
+
 ![Hypergate: run MCP servers securely; one gateway for every agent](docs/splash.png)
 
 **Local-first runtime and manager for MCP servers.** Run MCP servers securely, supervise them, and expose **one gateway endpoint** any agent harness (Claude Code, Cursor, [Nekko Agent](https://github.com/nekko-labs/nekko-agent), Codex) can use. Not just a connector list: a proper server runtime.
