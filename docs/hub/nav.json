@@ -23,7 +23,8 @@
       "title": "For agents",
       "pages": [
         { "slug": "agents", "title": "Agent guide", "source": "docs/hub/agents.md", "description": "Rules and first commands for an AI agent working on a machine that runs Hypergate." },
-        { "slug": "gateway-tools", "title": "Built-in gateway tools", "source": "docs/hub/gateway-tools.md", "description": "The hypergate__* tools every connected agent sees: credentials, CLI and server requests, and audit review." }
+        { "slug": "gateway-tools", "title": "Built-in gateway tools", "source": "docs/hub/gateway-tools.md", "description": "The hypergate__* tools every connected agent sees: credentials, CLI and server requests, and audit review." },
+        { "slug": "integrate", "title": "Integrate into your app", "source": "docs/hub/integrate.md", "description": "Build Hypergate into your agent, harness or app as a connector or plugin: detect the daemon, connect as a named agent, and package it." }
       ]
     },
     {

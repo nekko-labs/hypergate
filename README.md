@@ -67,7 +67,24 @@ Every other client (Codex, Cursor, VS Code, Gemini CLI, Claude Desktop, Nekko Ag
 
 Everything lives at **[hypergate.app/docs](https://hypergate.app/docs/)**, and every page is also served as Markdown for agents ([llms.txt](https://hypergate.app/llms.txt)).
 
+## Build Hypergate into your app
+
+> [!TIP]
+> **Interested in integrating Hypergate into your app as a connector or plugin?** Your agent, harness or IDE can use every tool the user already has in Hypergate, as its own scoped agent the user can revoke. Read the [integration guide](https://hypergate.app/docs/integrate/), or paste this into your coding agent:
+
+```text
+Integrate Hypergate into this app as an MCP connector. Follow
+https://hypergate.app/docs/integrate.md: detect the daemon with GET /health,
+connect as a named agent (`hypergate mcp-headers "<app name>" --create` over
+HTTP, or `hypergated --stdio` with HYPERGATE_STDIO_AGENT), never store or use
+the master token, and handle Hypergate not running by pointing to its install.
+```
+
 ## Contributing
+
+<div align="center">
+  <img src="docs/contributing-banner.png" alt="We welcome contributions! From people and from their agents." width="1200" />
+</div>
 
 We welcome contributions, from people and from agents. Here's where help has the most impact:
 
@@ -76,7 +93,7 @@ We welcome contributions, from people and from agents. Here's where help has the
 - **Docs**: fixes and new pages in [`docs/hub/`](docs/hub/), which publish to [hypergate.app/docs](https://hypergate.app/docs/)
 - **Platform testing**: reports from running the installers on your OS, distro and hardware
 
-See the [Contributing Guide](CONTRIBUTING.md) for setup and tests, and [AGENTS.md](AGENTS.md) for the rules every PR follows. They're written so your agent can follow them as-is. Check out issues labeled [`good first issue`](https://github.com/nekko-labs/hypergate/labels/good%20first%20issue) to get started.
+See the [Contributing Guide](CONTRIBUTING.md) for setup and tests, and [AGENTS.md](AGENTS.md) for the rules every PR follows. They're written so your agent can follow them as-is. Check out issues labeled [`nekkodojo`](https://github.com/nekko-labs/hypergate/labels/nekkodojo) to get started, and come say hi in the [Nekko Dojo Discord](https://discord.gg/nekkolabs) if you'd like a pointer.
 
 ## Contributors
 
@@ -84,6 +101,7 @@ See the [Contributing Guide](CONTRIBUTING.md) for setup and tests, and [AGENTS.m
 
 ## Community
 
+- [Nekko Dojo Discord](https://discord.gg/nekkolabs): join the community, ask questions, share what you're building
 - [GitHub Issues](https://github.com/nekko-labs/hypergate/issues): bug reports and feature requests
 - [Release notes](https://hypergate.app/release-notes.html): what shipped in each nightly release
 - [Nekko Agent](https://github.com/nekko-labs/nekko-agent): our agent, which connects to a running Hypergate in one click
