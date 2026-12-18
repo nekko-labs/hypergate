@@ -16,19 +16,19 @@ Check `service` is `hypergated`. Honour `HYPERGATE_PORT` if the user has set it.
 
 ## 2. Connect as your own agent
 
-Pick one transport. Both create your agent on first use, with access to every server, and the user narrows it from the manager.
+Use HTTP for scoped integrations. Ask before creating an agent: new agents initially have access to every server. Have the user narrow access in the manager before using tools. Named agents are not an isolation boundary between local processes.
 
 ### HTTP with a headers helper (recommended)
 
-Run this at every connection and again after any `401`:
+Run this once with user consent:
 
 ```bash
-hypergate mcp-headers "Your App" --create
+hypergate mcp-headers "Your App"
 ```
 
 It prints one JSON object of headers on stdout and nothing else. Send them on every request to `POST http://localhost:7777/mcp` (streamable HTTP). Errors go to stderr with a non-zero exit.
 
-**Don't store the token.** Fetching it each time means a rotated token, a re-created agent or a moved port costs a reconnect, not a broken config. If your client supports a headers helper (Claude Code's `headersHelper` does), point it at the command directly:
+**Don't store the token.** On subsequent connections omit `--create`. If authorization fails, stop and ask the user to reconnect. Do not automatically recreate a revoked agent. For clients that support a headers helper:
 
 ```json
 {
@@ -36,7 +36,7 @@ It prints one JSON object of headers on stdout and nothing else. Send them on ev
     "hypergate": {
       "type": "http",
       "url": "http://localhost:${HYPERGATE_PORT:-7777}/mcp",
-      "headersHelper": "hypergate mcp-headers \"Your App\" --create"
+      "headersHelper": "hypergate mcp-headers \"Your App\""
     }
   }
 }
@@ -44,21 +44,7 @@ It prints one JSON object of headers on stdout and nothing else. Send them on ev
 
 ### stdio
 
-Spawn the gateway as a child process with your agent's name:
-
-```json
-{
-  "mcpServers": {
-    "hypergate": {
-      "command": "hypergated",
-      "args": ["--stdio"],
-      "env": { "HYPERGATE_STDIO_AGENT": "Your App" }
-    }
-  }
-}
-```
-
-`hypergated --stdio` attaches to the running daemon instead of starting a second copy of every server. Without `HYPERGATE_STDIO_AGENT` it uses the master token, so always set it.
+For integrations that require scoped access, use HTTP rather than relying on a stdio agent name alone.
 
 ## 3. Package it as a plugin or connector
 
