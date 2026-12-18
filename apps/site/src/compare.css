@@ -1,0 +1,39 @@
+.nav .compare-menu { position: relative; margin-left: auto; }
+.compare-menu + .nav-links { margin-left: 0; }
+.compare-toggle { font: 500 14px var(--font-b, sans-serif); color: var(--ink); background: none; border: 0; cursor: pointer; padding: 12px 0; }
+.compare-toggle::after { content: '⌄'; margin-left: 5px; color: var(--cyan); }
+.compare-links { position: absolute; top: 100%; right: 0; width: 224px; padding: 8px; border-radius: 16px; background: #141629; border: 1px solid var(--line); box-shadow: 0 12px 38px #0005; }
+.compare-links a { display: block; padding: 12px; border-radius: 10px; font-size: 15px; }
+.compare-links a:is(:hover,:focus-visible) { color: var(--cyan); background: #22d3ee12; }
+.compare-footer { display: flex; flex-wrap: wrap; gap: 12px 22px; font-size: 14px; margin-bottom: 22px; }
+.compare-footer strong, .comparison > span, .comparison p:first-child strong { color: var(--cyan); }
+.comparison { max-width: 990px; margin: auto; padding: 132px 6vw 88px; line-height: 1.6; }
+.comparison > span { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; }
+.comparison h1 { font: 700 clamp(36px,5vw,64px)/1.08 var(--font-d); letter-spacing: -.04em; margin: 18px 0; }
+.comparison p { color: var(--mut); margin: 14px 0; }
+.comparison h1 + p { font-size: 20px; max-width: 62ch; margin-bottom: 44px; }
+.comparison section { padding: 24px 0; border-top: 1px solid var(--line); }
+.comparison section div { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.comparison section div p { padding: 18px; border-radius: 16px; background: #ffffff06; margin-bottom: 0; }
+.comparison section div p:first-child { background: linear-gradient(120deg,#6959ff26,#22d3ee0d); }
+.comparison strong { display: block; margin-bottom: 6px; color: var(--ink); }
+.comparison p a { color: var(--cyan); text-decoration: underline; text-underline-offset: 4px; }
+.comparison .btn { margin-top: 22px; }
+@media(max-width:1200px) {
+  .nav:has(.compare-menu) .nav-links { display: none; }
+  .nav:has(.compare-menu) { gap: 14px; padding-inline: 14px; }
+}
+@media(max-width:620px) {
+  .nav [data-download-label] { font-size: 0; }
+  .nav [data-download-label]::after { content: 'Download'; font-size: 13px; }
+  .nav .nav-cta { white-space: nowrap; }
+  .comparison section div { grid-template-columns: 1fr; gap: 0; }
+  .comparison { padding-top: 100px; }
+  .compare-links { position: fixed; top: 54px; right: 14px; }
+  .nav .nav-brand { font-size: 16px; gap: 5px; }
+  .nav .nav-cta { padding: 7px 9px; font-size: 13px; }
+}
+@media(max-width:368px) {
+  .nav .nav-mark { display: none; }
+  .nav:has(.compare-menu) { gap: 8px; padding-inline: 8px; }
+}

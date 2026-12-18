@@ -7,6 +7,10 @@ type: code
 
 # Hypergate — Spec
 
+### Compare gateways (implemented on branch, pending release)
+
+Compare opens by hover, keyboard or tap. Direct footer links reach Docker MCP Toolkit, ToolHive and Composio. Compare setup, credential access and operations in paired rows that stack on narrow and folded screens. Separate optional reporting from local audit retention and provider policies. The README leads with website and download links.
+
 > **Source of truth for *what* Hypergate is and *why*.** The *how* (stack, architecture, conventions, backlog) lives in [`TASKS.md`](TASKS.md). Living document: every shipped feature gets a status + release-version entry here; new work is broken down in `TASKS.md` first.
 
 ## 1. Vision & Positioning
