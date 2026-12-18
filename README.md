@@ -69,9 +69,24 @@ Everything lives at **[hypergate.app/docs](https://hypergate.app/docs/)**, and e
 
 ## Contributing
 
-We welcome contributions, from humans and agents alike. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and how releases work. The rules every PR follows are in [AGENTS.md](AGENTS.md), written so an agent can follow them as-is.
+We welcome contributions, from people and from agents. Here's where help has the most impact:
 
-Found a bug or have an idea? [Open an issue](https://github.com/nekko-labs/hypergate/issues).
+- **Catalog entries**: an official MCP server the [catalog](packages/core/src/registry.ts) doesn't have yet, with a launch config you've verified
+- **Agent connections**: a client or harness that **Connected agents** can't wire up yet ([`connect.ts`](packages/core/src/connect.ts))
+- **Docs**: fixes and new pages in [`docs/hub/`](docs/hub/), which publish to [hypergate.app/docs](https://hypergate.app/docs/)
+- **Platform testing**: reports from running the installers on your OS, distro and hardware
+
+See the [Contributing Guide](CONTRIBUTING.md) for setup and tests, and [AGENTS.md](AGENTS.md) for the rules every PR follows. They're written so your agent can follow them as-is. Check out issues labeled [`good first issue`](https://github.com/nekko-labs/hypergate/labels/good%20first%20issue) to get started.
+
+## Contributors
+
+[![Contributors](https://contrib.rocks/image?repo=nekko-labs/hypergate)](https://github.com/nekko-labs/hypergate/graphs/contributors)
+
+## Community
+
+- [GitHub Issues](https://github.com/nekko-labs/hypergate/issues): bug reports and feature requests
+- [Release notes](https://hypergate.app/release-notes.html): what shipped in each nightly release
+- [Nekko Agent](https://github.com/nekko-labs/nekko-agent): our agent, which connects to a running Hypergate in one click
 
 ## Privacy
 
@@ -79,4 +94,10 @@ Hypergate runs locally and needs no account. Website and desktop analytics are o
 
 ## License
 
-[MIT](LICENSE) © Nekko Labs
+Hypergate is licensed under the [MIT License](LICENSE). Third-party fonts, icons and runtimes it ships with are listed in [ASSETS.md](ASSETS.md) and at [hypergate.app/docs/licenses](https://hypergate.app/docs/licenses/).
+
+---
+
+<div align="center">
+  <sub>Built by <a href="https://github.com/nekko-labs">Nekko Labs</a> · <a href="https://hypergate.app">hypergate.app</a></sub>
+</div>
