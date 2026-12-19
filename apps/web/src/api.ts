@@ -38,7 +38,7 @@ import type {
   InstructionsWriteResponse,
   ToolUpdatesInfo,
 } from '@hypergate/shared';
-import type { GithubLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
+import type { GithubLoginStatus, LoginRequestsResponse, NpmLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
 
 // Dev proxies /api → daemon; in a packaged build set VITE_DAEMON_URL.
 const BASE = (import.meta.env.VITE_DAEMON_URL ?? '').replace(/\/$/, '');
@@ -359,4 +359,27 @@ export const githubLoginApi = {
   status: (token: string) => ghLogin('GET', token),
   start: (token: string) => ghLogin('POST', token),
   cancel: (token: string) => ghLogin('DELETE', token),
+};
+
+/** A master-token call that throws the daemon's own error message. */
+const masterCall = async <T>(method: string, path: string, token: string): Promise<T> => {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+    body: method === 'POST' ? '{}' : undefined,
+  });
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `${res.status}`);
+  return body;
+};
+
+/** Sign-ins agents asked for (login-requests.ts in the daemon). */
+export const loginApi = {
+  requests: () => j<LoginRequestsResponse>('/api/login-requests'),
+  /** Asks the OS to confirm the grant to the agent, then starts the sign-in. */
+  start: (id: string, token: string) =>
+    masterCall<NpmLoginStatus & GithubLoginStatus>('POST', `/api/login-requests/${encodeURIComponent(id)}/start`, token),
+  dismiss: (id: string, token: string) => masterCall<{ ok: true }>('POST', `/api/login-requests/${encodeURIComponent(id)}/dismiss`, token),
+  npmStatus: (token: string) => masterCall<NpmLoginStatus>('GET', '/api/npm/login', token),
+  npmCancel: (token: string) => masterCall<NpmLoginStatus>('DELETE', '/api/npm/login', token),
 };

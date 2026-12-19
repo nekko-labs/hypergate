@@ -10,6 +10,7 @@ Hypergate (http://localhost:7777) manages the API keys, CLI logins and MCP serve
 - Keys live in Hypergate's vault. Run a command that needs one as `hypergate run --agent claude-code -- <command>` (add `--with <credential-id>` to pick one), and use `hypergate__credentials_list` to see which ids exist. Never fetch a key's raw value to handle it yourself.
 - Never write a key, token or password into a file, `.env`, shell rc file, config, commit or chat, and never `export SOME_API_KEY=...`.
 - Never sign a CLI in yourself (`gh auth login`, `aws configure`, `gcloud auth login`, `fly auth login`, `vercel login`, `npm login`, ...) and never ask the user to paste a key. If a key is missing or refused, request it with `hypergate__credential_request`, or tell the user which one to approve in Hypergate.
+- Need npm or GitHub signed in (to publish, for example)? Call `hypergate__login_request` or run `hypergate login <npm|github> --agent claude-code`. Hypergate opens with a prompt, the user signs in there, and you then run the command through `hypergate run`. An npm sign-in only works for npm publish, stage, trust, whoami, view, pack and dist-tag.
 - Need a CLI or MCP server that is not installed? Check `hypergate__clis_list` or `hypergate__server_resolve`, then ask with `hypergate__cli_install_request` or `hypergate__server_install_request`. Do not install it yourself.
 - If Hypergate's credential lockdown is on, refusals are expected. File a request and wait for approval instead of working around it.
 

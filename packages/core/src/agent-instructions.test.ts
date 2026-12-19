@@ -114,7 +114,7 @@ describe('instructionsBlockStatus', () => {
     expect(instructionsBlockStatus(undefined, block)).toEqual({ installed: false, current: false });
     expect(instructionsBlockStatus('# Mine\n', block)).toEqual({ installed: false, current: false });
     const current = upsertInstructionsBlock('# Mine\n', block);
-    expect(instructionsBlockStatus(current, block)).toEqual({ installed: true, version: 1, current: true });
+    expect(instructionsBlockStatus(current, block)).toEqual({ installed: true, version: INSTRUCTIONS_BLOCK_VERSION, current: true });
     const otherKey = upsertInstructionsBlock('# Mine\n', renderInstructionsBlock('codex'));
     expect(instructionsBlockStatus(otherKey, block)).toMatchObject({ installed: true, current: false });
     expect(instructionsBlockStatus('<!-- hypergate:begin v1 -->', block)).toMatchObject({ damaged: true });

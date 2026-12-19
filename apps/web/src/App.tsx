@@ -77,6 +77,7 @@ import { AgentInstructionsBlock, InstructionsChip, InstructionsFirstOffer, harne
 import { useToast } from './toast';
 import { AmbientPanel } from './components/AmbientPanel';
 import { GithubLoginPanel } from './components/GithubLoginPanel';
+import { LoginPrompt } from './components/LoginPrompt';
 import { AlertSettings } from './components/AlertSettings';
 import { MANAGER_VIEWS, trackManagerFeature, useManagerUsageReports, type ManagerView as View } from './manager-analytics';
 type ServerSection = 'agents' | 'mcp-servers' | 'cli' | 'credentials';
@@ -716,6 +717,7 @@ export function App() {
   return (
     <div className={inShell ? `app app-shell app-${shell!.platform}` : 'app'}>
       <CloseChoice />
+      <LoginPrompt token={gateway?.token} />
       {/* In the desktop shell this strip *is* the window's title bar: the mark
           sits in the top-left corner of the window, the controls run to the
           top-right, and the window buttons continue that line rather than
