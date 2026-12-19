@@ -1,0 +1,120 @@
+import type { LoginRequest, LoginService } from '@hypergate/shared';
+
+/**
+ * Pending sign-in requests: an agent that needs a CLI signed in (npm, GitHub)
+ * asks Hypergate instead of telling the person to run `npm login` in a
+ * terminal, where the session would land in `~/.npmrc` for every process on
+ * the machine to read.
+ *
+ * Same shape and reasoning as credential requests (requests.ts): memory, not a
+ * file, because a request is only worth as much as the agent's retry window;
+ * deduped per agent and service so a retry loop is one prompt, not twenty; and
+ * filing grants nothing. Answering one is a sign-in the person does themselves,
+ * in the manager, with the master token.
+ */
+
+/** The sign-ins Hypergate can run, by service, with the CLI each one drives. */
+export const LOGIN_SERVICES: Readonly<Record<LoginService, { name: string; cliId: string; command: string }>> = {
+  npm: { name: 'npm', cliId: 'npm', command: 'npm' },
+  github: { name: 'GitHub', cliId: 'gh', command: 'gh' },
+};
+
+/** A service name an agent may ask for: `npm`, `github` (and `gh`, which people say). */
+export const loginService = (input: unknown): LoginService | undefined => {
+  const s = String(input ?? '').trim().toLowerCase();
+  if (s === 'gh') return 'github';
+  return s === 'npm' || s === 'github' ? s : undefined;
+};
+
+const TTL_MS = 60 * 60 * 1000;
+const MAX_PENDING = 50;
+
+const keyOf = (agentId: string, service: LoginService): string => `${agentId} ${service}`;
+
+export class LoginRequestStore {
+  private rows = new Map<string, LoginRequest>();
+  private seq = 0;
+  private now: () => number;
+
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  private prune(): void {
+    const cutoff = this.now() - TTL_MS;
+    for (const [key, row] of this.rows) {
+      if (Date.parse(row.askedAt) < cutoff) this.rows.delete(key);
+    }
+  }
+
+  /**
+   * Record that an agent needs a sign-in. A repeat bumps `attempts` and keeps
+   * the first `askedAt`, so the prompt can say how long the agent has waited.
+   * `fresh` is true only for a new row: the caller opens the manager for that,
+   * not for every retry.
+   */
+  file(input: { service: LoginService; agentId: string; agentName: string; reason?: string }): { request: LoginRequest; fresh: boolean } {
+    this.prune();
+    const key = keyOf(input.agentId, input.service);
+    const existing = this.rows.get(key);
+    if (existing) {
+      existing.attempts += 1;
+      if (input.reason?.trim()) existing.reason = input.reason.trim().slice(0, 200);
+      return { request: { ...existing }, fresh: false };
+    }
+    if (this.rows.size >= MAX_PENDING) {
+      const oldest = [...this.rows.entries()].sort((a, b) => Date.parse(a[1].askedAt) - Date.parse(b[1].askedAt))[0];
+      if (oldest) this.rows.delete(oldest[0]);
+    }
+    this.seq += 1;
+    const row: LoginRequest = {
+      id: `login-${this.seq}`,
+      service: input.service,
+      serviceName: LOGIN_SERVICES[input.service].name,
+      agentId: input.agentId,
+      agentName: input.agentName,
+      reason: input.reason?.trim().slice(0, 200) || undefined,
+      askedAt: new Date(this.now()).toISOString(),
+      attempts: 1,
+    };
+    this.rows.set(key, row);
+    return { request: { ...row }, fresh: true };
+  }
+
+  /** Pending requests, oldest first. */
+  list(): LoginRequest[] {
+    this.prune();
+    return [...this.rows.values()].sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt)).map((r) => ({ ...r }));
+  }
+
+  get(id: string): LoginRequest | undefined {
+    this.prune();
+    const row = [...this.rows.values()].find((r) => r.id === id);
+    return row ? { ...row } : undefined;
+  }
+
+  /** Remove one request, however it was answered. */
+  resolve(id: string): LoginRequest | undefined {
+    this.prune();
+    for (const [key, row] of this.rows) {
+      if (row.id === id) {
+        this.rows.delete(key);
+        return { ...row };
+      }
+    }
+    return undefined;
+  }
+
+  /** Remove every request for a service: one sign-in answers them all. Returns what was removed. */
+  resolveService(service: LoginService): LoginRequest[] {
+    this.prune();
+    const done: LoginRequest[] = [];
+    for (const [key, row] of this.rows) {
+      if (row.service === service) {
+        this.rows.delete(key);
+        done.push({ ...row });
+      }
+    }
+    return done;
+  }
+}

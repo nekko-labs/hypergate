@@ -85,6 +85,8 @@ MCP servers are Hypergate's job too. Before telling the user to edit a config fi
 1. Call hypergate__server_resolve with a registry name (ideally fully qualified, like "com.microsoft/azure") to see exactly what would run, pinned to a version, and what setting it up would take on this machine. It adds nothing.
 2. If it is not configured yet, call hypergate__server_install_request with the name and a short reason. The user approves it in Hypergate, which adds and starts the server; call hypergate__server_resolve again to confirm.
 
+Sign-ins are Hypergate's job too. When npm or GitHub needs signing in (to publish a package, for example), do not run "npm login" or "gh auth login" and do not ask the user to: call hypergate__login_request with the service and a short reason. Hypergate opens with a prompt, the user signs in there, and the session is allowed for you; run the command through "hypergate run --agent <your agent> -- npm ...".
+
 Do not ask the user to paste a secret into this conversation, and do not ask them to re-authenticate a CLI by hand. Fetch the key, or request access to it.`;
 
 /**
@@ -101,7 +103,7 @@ const LOCKDOWN_CREDENTIALS = `This machine's API keys and access tokens live in 
 2. Run the command through Hypergate: "hypergate run --agent <your agent> --with <credential id> -- <command>". hypergate__credential_env returns the exact line. Hypergate injects the key into that one program; shells and interpreters (sh, bash, python, node, ...) and commands that print tokens are refused.
 3. If a credential you need is not allowed, call hypergate__credential_request with the id and a short reason, give the user the URL it returns, then retry.
 
-Never write a key into a file, an .env, a shell rc file, or an exported variable; never run a vendor login ("gh auth login", "fly auth login", "aws configure", ...); never ask the user to paste a key. Each of those makes a copy outside the vault. Request access instead.`;
+Never write a key into a file, an .env, a shell rc file, or an exported variable; never run a vendor login ("gh auth login", "fly auth login", "npm login", "aws configure", ...); never ask the user to paste a key. Each of those makes a copy outside the vault. Request access instead, and for an npm or GitHub sign-in call hypergate__login_request: Hypergate opens with a prompt for the user.`;
 
 /**
  * The instructions for one gateway session. Built per request because

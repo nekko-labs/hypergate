@@ -578,6 +578,16 @@ pub fn start_github_login(into: Option<&str>, as_new: bool) -> Result<serde_json
     serde_json::from_str(&text).map_err(|e| format!("unexpected response from /api/github/login: {e}"))
 }
 
+/// Ask the person to sign a CLI in for an agent: Hypergate opens with a prompt.
+pub fn file_login(service: &str, agent: &str, reason: Option<&str>) -> Result<serde_json::Value, String> {
+    let text = send(
+        "/api/login-requests",
+        Some(&serde_json::json!({ "service": service, "agent": agent, "reason": reason })),
+        PROMPT_TIMEOUT,
+    )?;
+    serde_json::from_str(&text).map_err(|e| format!("unexpected response from /api/login-requests: {e}"))
+}
+
 /// Where the sign-in is: waiting on the code, storing, done, failed. Never carries the token.
 pub fn github_login_status() -> Result<serde_json::Value, String> {
     get("/api/github/login")

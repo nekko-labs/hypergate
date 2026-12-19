@@ -265,6 +265,22 @@ enum Command {
         #[command(subcommand)]
         action: LockdownAction,
     },
+    /// Ask the person to sign a CLI in through Hypergate (npm, github).
+    ///
+    /// For an agent that needs `npm login` or `gh auth login`: Hypergate opens
+    /// its window with a prompt, the person signs in there with their own
+    /// passkey, and the session goes into the vault for that agent instead of
+    /// into ~/.npmrc. Then run the command with `hypergate run --agent ...`.
+    Login {
+        /// npm or github.
+        service: String,
+        /// The agent that needs the sign-in (its id or name).
+        #[arg(long)]
+        agent: String,
+        /// One short line on what it is for, shown in the prompt.
+        #[arg(long)]
+        reason: Option<String>,
+    },
     /// Run a command with stored credentials injected into its environment.
     ///
     /// The values ride only in the child's env, never on the command line and
@@ -699,6 +715,7 @@ fn dispatch_json(command: &Command) -> Result<ExitCode, String> {
         }
         Command::Cli { action } => commands::cli_json(action)?,
         Command::Cred { action } => commands::cred_json(action)?,
+        Command::Login { service, agent, reason } => api::file_login(service, agent, reason.as_deref())?,
         Command::Lockdown { action } => commands::lockdown_json(action)?,
         Command::Profile { action } => commands::profile_json(action)?,
         Command::Instructions { action } => match action {
@@ -1142,6 +1159,16 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             profile,
             argv,
         } => commands::run_with_credentials(agent.as_deref(), &with, profile.as_deref(), &argv),
+        Command::Login { service, agent, reason } => {
+            let out = api::file_login(&service, &agent, reason.as_deref())?;
+            println!("{}", out["message"].as_str().unwrap_or("Sign-in requested."));
+            if let Some(url) = out["url"].as_str() {
+                if out["shown"].as_str() == Some("none") {
+                    println!("Open {url} to sign in.");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Profile { action } => commands::profile_human(&action),
 
         Command::Usage => commands::usage_human(),
