@@ -114,6 +114,13 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
   background: transparent;
 }
 .topbar-in { max-width: 1360px; margin: 0 auto; padding: 14px 28px; display: flex; align-items: center; gap: 12px; }
+.request-review { flex-shrink: 0; gap: 6px; }
+.request-review .n-badge { background: var(--accent); color: var(--paper); border-radius: 999px; padding: 0 6px; font-weight: 700; }
+@media (max-width: 600px) {
+  .topbar-in:has(.request-review) { flex-wrap: wrap; gap: 6px; }
+  .topbar-in .request-review { order: 5; width: 100%; justify-content: center; }
+  .topbar-in:has(.request-review) .topbar-tools { gap: 6px; }
+}
 .topbar-tools { display: flex; align-items: center; gap: 12px; min-width: 0; }
 
 /* ── the top bar as the window's title bar ──────────────────────────────────
@@ -1185,3 +1192,10 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 .upd-bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 0 0 8px; }
 .upd-bar > span { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
 .upd-bar > span.has-failed { background: var(--warning); }
+
+.request-dialog {
+  margin: auto; width: min(680px, 94vw); max-height: 85vh; padding: 16px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper); color: var(--ink);
+}
+.request-dialog::backdrop { background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.request-dialog .cred-requests { margin: 12px 0 0; }

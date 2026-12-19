@@ -460,7 +460,11 @@ export function App() {
   // Pending credential requests, held here rather than in the Credentials
   // section because the nav badge and the section have to agree, and because an
   // agent can file one while the user is looking at a different page.
+  const [reviewing, setReviewing] = useState(false);
   const [credRequests, setCredRequests] = useState<CredentialRequest[]>([]);
+  useEffect(() => {
+    if (!credRequests.length) setReviewing(false);
+  }, [credRequests.length]);
   const refreshCredRequests = useCallback(() => {
     void api.credentialRequests().then((r) => setCredRequests(r.requests)).catch(() => {});
   }, []);
@@ -725,6 +729,18 @@ export function App() {
           <GateMark />
           <span className="wordmark">Hypergate</span>
           <div className="spacer" />
+          {credRequests.length > 0 && (
+            <button
+              type="button"
+              className="btn sm request-review"
+              title="Review pending credential requests"
+              aria-label={`Review pending credential requests: ${credRequests.length}`}
+              onClick={() => setReviewing(true)}
+            >
+              <span className="n-badge">{credRequests.length}</span>
+              {credRequests.length === 1 ? 'Request' : 'Requests'}
+            </button>
+          )}
           <div className="topbar-tools">
             <VersionBox version={version} u={updater} onOpenUpdates={() => openView('settings')} />
             <ThemeSwitch />
@@ -734,6 +750,23 @@ export function App() {
         </div>
       </header>
 
+      {reviewing && credRequests.length > 0 && (
+        <dialog
+          className="request-dialog"
+          aria-label="Credential requests"
+          ref={(node) => { if (node && !node.open) node.showModal(); }}
+          onClose={() => setReviewing(false)}
+        >
+          <form method="dialog" className="row between">
+            <strong>Credential requests</strong>
+            <button className="btn sm" autoFocus>Close</button>
+          </form>
+          <PendingRequests requests={credRequests} token={gateway?.token} onChange={() => {
+            refreshCredRequests();
+            refreshAgents();
+          }} />
+        </dialog>
+      )}
       <div className="app-main">
         <aside className="side-rail">
           <nav className="nav" aria-label="Primary navigation">
@@ -760,8 +793,7 @@ export function App() {
                         onClick={() => scrollToSection(section.id)}
                       >
                         {section.label}
-                        {/* An agent is blocked on a key. This is the only way
-                            the user finds out while looking at another page. */}
+                        {/* Keep the section count in sync with the top bar. */}
                         {section.id === 'credentials' && credRequests.length > 0 && (
                           <span className="n-badge" title="Agents waiting for credential access">
                             {credRequests.length}
