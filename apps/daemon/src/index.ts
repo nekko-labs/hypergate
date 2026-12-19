@@ -1232,11 +1232,10 @@ const vaultSecrets = (): SecretRef[] => {
 /** Refuses tool calls carrying a vault value; redacts vault values from results. */
 const secretGuard = createSecretGuard(vaultSecrets);
 
-/**
- * Pending access requests. See requests.ts for why this is memory rather than a
- * file: a request is worth about as much as the retry loop that produced it.
- */
-const credentialRequests = new CredentialRequestStore();
+// Only the resident daemon owns the queue; a standalone stdio process must not overwrite it.
+const credentialRequests = new CredentialRequestStore(
+  Date.now, STDIO_MODE ? undefined : join(DATA_DIR, 'credential-requests.json'),
+);
 
 /** Where a user goes to answer one request. Clickable from a terminal. */
 const requestUrl = (credentialId: string): string =>
@@ -2434,6 +2433,12 @@ if (STDIO_MODE) {
 
   // Connected agents (scoped gateway tokens). Bumping lastUsed is debounced.
   let clients = loadClients();
+  credentialRequests.restore((agentId, credentialId) => {
+    const agent = clients.find((c) => c.id === agentId);
+    const credential = vault.get(credentialId);
+    if (!agent || !credential || isCredentialAllowed(agent.credentials, credentialId)) return undefined;
+    return { agentName: agent.name, credentialName: credential.name };
+  });
   const persistClients = debounce(() => saveClients(clients), 1500);
   // Update migration: an agent saved under one of Nekko Agent's earlier names
   // (Kotrain, Agent Nekko, ...) becomes "Nekko Agent", so the app, which now
@@ -3828,6 +3833,10 @@ if (STDIO_MODE) {
         }
         agent.credentials = setCredentialAllowed(agent.credentials, credId, b.allowed, vault.ids());
         saveClients(clients);
+        if (b.allowed) {
+          const pending = credentialRequests.list().find((r) => r.agentId === agent.id && r.credentialId === credId);
+          if (pending) credentialRequests.resolve(pending.id);
+        }
         return json(res, 200, agentInfo(agent));
       } catch {
         return json(res, 400, { error: 'invalid_json' });

@@ -7,6 +7,10 @@ type: code
 
 # Hypergate — Spec
 
+### Pending credential requests (implemented, pending release)
+
+A top-bar count opens the waiting requests from any view. The resident daemon retains up to 50 pending requests for 24 hours from first filing across restarts. Only IDs, time and attempts persist; names come from current records. Free-text reasons stay in memory. A request never grants access. Decisions clear it.
+
 ### GitHub credential status (implemented, pending release)
 
 Credentials offers primary GitHub setup only when no GitHub credential is stored. A saved credential shows its ID and an optional replacement action. Matching sign-in history can show the account and time; storage alone does not prove live access.
