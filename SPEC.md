@@ -7,6 +7,10 @@ type: code
 
 # Hypergate — Spec
 
+### GitHub credential status (implemented, pending release)
+
+Credentials offers primary GitHub setup only when no GitHub credential is stored. A saved credential shows its ID and an optional replacement action. Matching sign-in history can show the account and time; storage alone does not prove live access.
+
 ### Compare gateways (implemented on branch, pending release)
 
 Compare opens by hover, keyboard or tap. Direct footer links reach Docker MCP Toolkit, ToolHive and Composio. Compare setup, credential access and operations in paired rows that stack on narrow and folded screens. Separate optional reporting from local audit retention and provider policies. The README leads with website and download links.
