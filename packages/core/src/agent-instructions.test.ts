@@ -28,6 +28,11 @@ describe('renderInstructionsBlock', () => {
     expect(block).toContain('hypergate run --agent claude-code -- <command>');
   });
 
+  it('sends git through hypergate run and rules out a global git helper', () => {
+    expect(block).toContain('`hypergate run --agent claude-code -- git <command>`');
+    expect(block).toContain('Never run `gh auth setup-git`');
+  });
+
   it('never contains an em dash, and no token-shaped strings', () => {
     expect(block).not.toContain('\u2014');
     expect(block).not.toMatch(/[0-9a-f]{32,}/);
@@ -114,7 +119,7 @@ describe('instructionsBlockStatus', () => {
     expect(instructionsBlockStatus(undefined, block)).toEqual({ installed: false, current: false });
     expect(instructionsBlockStatus('# Mine\n', block)).toEqual({ installed: false, current: false });
     const current = upsertInstructionsBlock('# Mine\n', block);
-    expect(instructionsBlockStatus(current, block)).toEqual({ installed: true, version: 1, current: true });
+    expect(instructionsBlockStatus(current, block)).toEqual({ installed: true, version: 2, current: true });
     const otherKey = upsertInstructionsBlock('# Mine\n', renderInstructionsBlock('codex'));
     expect(instructionsBlockStatus(otherKey, block)).toMatchObject({ installed: true, current: false });
     expect(instructionsBlockStatus('<!-- hypergate:begin v1 -->', block)).toMatchObject({ damaged: true });

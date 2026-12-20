@@ -5,6 +5,8 @@ import {
   defaultProgramsFor,
   isRefusedProgram,
   lockdownRunLine,
+  loginWriterFor,
+  loginWriterRefusal,
   normalisePrograms,
   programName,
   tokenPrinterFor,
@@ -184,5 +186,50 @@ describe('gateway instructions', () => {
     expect(text).toContain('hypergate__cli_install_request');
     expect(text).toContain('hypergate__server_install_request');
     expect(text).not.toMatch(/\u2014/);
+  });
+});
+
+describe('loginWriterFor (refused under hypergate run, lockdown or not)', () => {
+  it('names the commands that save a login or a global git helper', () => {
+    expect(loginWriterFor('gh', ['auth', 'setup-git'])).toBe('writes a credential helper into your global git config');
+    expect(loginWriterFor('gh', ['auth', 'login', '--with-token'])).toBe('saves a GitHub login on this computer');
+    expect(loginWriterFor('git', ['credential', 'approve'])).toBeDefined();
+    for (const [name, args] of [['npm', ['login']], ['flyctl', ['auth', 'login']], ['vercel', ['login']], ['gcloud', ['auth', 'login']], ['docker', ['login', '-u', 'me']]] as const)
+      expect(loginWriterFor(name, args), `${name} ${args.join(' ')}`).toBeDefined();
+  });
+
+  it('refuses setting a global or system git credential, in either syntax', () => {
+    for (const args of [
+      ['config', '--global', 'credential.helper', 'store'],
+      ['config', '--global', 'credential.https://github.com.helper', ''],
+      ['config', '--system', '--add', 'credential.helper', '!gh auth git-credential'],
+      ['config', 'set', '--global', 'credential.helper', 'store'],
+      ['-C', 'repo', 'config', '--global', 'credential.helper', 'x'],
+    ])
+      expect(loginWriterFor('git', args), args.join(' ')).toBe('writes a credential helper into your global git config');
+  });
+
+  it('lets reads, removals, repo-local settings and ordinary commands through', () => {
+    for (const args of [
+      ['config', '--global', 'credential.helper'],
+      ['config', '--global', '--get-all', 'credential.helper'],
+      ['config', '--global', '--unset-all', 'credential.https://github.com.helper'],
+      ['config', '--global', '--list'],
+      ['config', 'credential.helper', 'store'],
+      ['config', '--global', 'user.name', 'Me'],
+      ['fetch', 'origin'],
+      ['push', 'origin', 'main'],
+    ])
+      expect(loginWriterFor('git', args), args.join(' ')).toBeUndefined();
+    expect(loginWriterFor('gh', ['auth', 'status'])).toBeUndefined();
+    expect(loginWriterFor('gh', ['pr', 'create'])).toBeUndefined();
+    expect(loginWriterFor('npm', ['install'])).toBeUndefined();
+  });
+
+  it('says what to run instead', () => {
+    const msg = loginWriterRefusal('gh', 'writes a credential helper into your global git config');
+    expect(msg).toContain('hypergate run -- git <command>');
+    expect(msg).toContain('outside the Hypergate vault');
+    expect(loginWriterRefusal('npm', 'saves an npm token in ~/.npmrc')).not.toContain('git <command>');
   });
 });

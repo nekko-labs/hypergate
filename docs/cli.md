@@ -141,6 +141,8 @@ Common shapes:
 - `--with` picks specific ids.
 - The exit code is the command's.
 - Two credentials that set the same env var are an error.
+- When the command gets a GitHub token (`GH_TOKEN` or `GITHUB_TOKEN`), plain `git` gets it too, for HTTPS to github.com and gist.github.com. `run` adds a credential helper (`hypergate git-credential`) through `GIT_CONFIG_*` variables on that process only, so `hypergate run -- git push` works without `gh auth setup-git` and nothing is written to your git config.
+- Lockdown on or off, `run` refuses commands that would save a login outside the vault after they end: `gh auth setup-git`, `gh auth login`, `git config --global` or `--system` setting a `credential.*` key, `git credential approve`, `npm login`, `fly auth login`, `vercel login`, `gcloud auth login` and `docker login`. Run one yourself, without Hypergate, if you do want the saved login.
 
 `profile rule` maps a folder (`.`, `~/code/acme`) or git remote prefix (`github.com/acme`) to a profile. `run` uses it to choose between credentials for the same service. A path rule beats a remote rule. The longest pattern wins.
 
@@ -171,6 +173,7 @@ The block tells every session, whichever model the harness runs, that credential
 `cred sweep` lists logins that tools keep outside the vault:
 
 - CLI config files: GitHub CLI, Fly.io, Vercel, Supabase, npm, the Git credential store.
+- A git credential helper in your global git config that hands out the GitHub CLI's token (what `gh auth setup-git` writes). It has no value to import, so the finding names the `git config --global --unset-all` command that removes it.
 - Model-provider keys exported from shell startup files or stored by agent tools (Codex, Gemini CLI, aider).
 - Report-only entries: AWS, Google Cloud, Azure, Docker, netrc.
 
