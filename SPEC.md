@@ -7,6 +7,18 @@ type: code
 
 # Hypergate — Spec
 
+### Agent-requested sign-in (implemented, pending release)
+
+A connected client can ask Hypergate to present an npm or GitHub sign-in. The person chooses whether to start or dismiss it. A request alone does not grant access. Native window activation and real npm passkey completion still need live verification.
+
+### Pending credential requests (implemented, pending release)
+
+A top-bar count opens the waiting requests from any view. The resident daemon retains up to 50 pending requests for 24 hours from first filing across restarts. Only IDs, time and attempts persist; names come from current records. Free-text reasons stay in memory. A request never grants access. Decisions clear it.
+
+### GitHub credential status (implemented, pending release)
+
+Credentials offers primary GitHub setup only when no GitHub credential is stored. A saved credential shows its ID and an optional replacement action. Matching sign-in history can show the account and time; storage alone does not prove live access.
+
 ### Compare gateways (implemented on branch, pending release)
 
 Compare opens by hover, keyboard or tap. Direct footer links reach Docker MCP Toolkit, ToolHive and Composio. Compare setup, credential access and operations in paired rows that stack on narrow and folded screens. Separate optional reporting from local audit retention and provider policies. The README leads with website and download links.

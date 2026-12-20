@@ -1162,10 +1162,10 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
         Command::Login { service, agent, reason } => {
             let out = api::file_login(&service, &agent, reason.as_deref())?;
             println!("{}", out["message"].as_str().unwrap_or("Sign-in requested."));
-            if let Some(url) = out["url"].as_str() {
-                if out["shown"].as_str() == Some("none") {
-                    println!("Open {url} to sign in.");
-                }
+            if let Some(url) = out["url"].as_str()
+                && out["shown"].as_str() == Some("none")
+            {
+                println!("Open {url} to sign in.");
             }
             Ok(ExitCode::SUCCESS)
         }
