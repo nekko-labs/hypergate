@@ -318,7 +318,8 @@ ok('OAuth app setup reports this port’s callback, 404s an unknown provider, de
 
 // ── agent instruction files (read + the guards; never writes the real home) ──
 const instr = await (await fetch(`${BASE}/api/instructions`)).json();
-if (instr.blockVersion !== 1 || !Array.isArray(instr.harnesses) || !instr.harnesses.length)
+const { INSTRUCTIONS_BLOCK_VERSION } = await import('@hypergate/core');
+if (instr.blockVersion !== INSTRUCTIONS_BLOCK_VERSION || !Array.isArray(instr.harnesses) || !instr.harnesses.length)
   fail(`instructions status malformed: ${JSON.stringify(instr).slice(0, 200)}`);
 if (!instr.harnesses.every((h) => typeof h.path === 'string' && h.source.startsWith('https://')))
   fail('every instructions harness must name its file and cite a vendor source');

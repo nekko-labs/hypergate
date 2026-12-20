@@ -662,6 +662,72 @@ export interface StartGithubLoginRequest {
   asNew?: boolean;
 }
 
+/**
+ * A CLI sign-in Hypergate runs itself, so the session lands in the vault and
+ * never in the tool's own config (`~/.npmrc`, gh's hosts.yml).
+ */
+export type LoginService = 'github' | 'npm';
+
+/** Progress of an npm sign-in (`npm login --auth-type=web`) the daemon is driving. */
+export interface NpmLoginStatus {
+  state: GithubLoginState;
+  /** Where the person approves the sign-in (npmjs.com). Not a secret: it needs their own passkey. */
+  verificationUrl?: string;
+  /** The npm account that signed in. */
+  login?: string;
+  credentialId?: string;
+  /** When npm ends the session (npm login sessions last two hours). */
+  expiresAt?: string;
+  error?: string;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+/**
+ * An agent asking the person to sign a CLI in through Hypergate. Filing one
+ * opens the manager, which shows it as a prompt; it grants nothing by itself.
+ */
+export interface LoginRequest {
+  id: string;
+  service: LoginService;
+  /** "npm", "GitHub". */
+  serviceName: string;
+  agentId: string;
+  agentName: string;
+  /** One short line from the agent on what the sign-in is for. */
+  reason?: string;
+  askedAt: string;
+  /** Times the same agent asked for the same sign-in while this was pending. */
+  attempts: number;
+}
+
+/** `GET /api/login-requests`. */
+export interface LoginRequestsResponse {
+  requests: LoginRequest[];
+}
+
+/** Body of `POST /api/login-requests`: an agent (or `hypergate login`) asking for a sign-in. */
+export interface FileLoginRequest {
+  service: string;
+  reason?: string;
+  /** With the master token: which agent is asking. An agent token always asks as itself. */
+  agent?: string;
+}
+
+/** What filing a sign-in request did. */
+export interface FileLoginResponse {
+  /** A request is waiting in Hypergate. */
+  filed: boolean;
+  /** The agent can already use a signed-in credential for this service; run the command. */
+  allowed: boolean;
+  credentialId?: string;
+  /** Where the person answers it. */
+  url?: string;
+  /** How the prompt reached the person: the app window, a notification, or nothing (open the URL). */
+  shown: 'window' | 'notification' | 'none';
+  message: string;
+}
+
 /** Body of `POST /api/clis/jobs`: what to do, never how (the command is derived server-side). */
 export interface StartCliJobRequest {
   action: CliJobAction;
@@ -771,6 +837,11 @@ export interface CredentialMeta {
   /** Masked recognition hint (`fly_v1…9k2c`) — enough to recognise, never to use. */
   hint?: string;
   note?: string;
+  /**
+   * When a sign-in session stored by Hypergate ends (npm sessions last two
+   * hours). Past it, the credential is no longer handed out and is removed.
+   */
+  expiresAt?: string;
 }
 
 /** A credential plus where it is stored and what currently depends on it. */

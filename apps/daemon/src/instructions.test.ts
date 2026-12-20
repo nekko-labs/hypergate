@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { INSTRUCTIONS_BLOCK_VERSION } from '@hypergate/core';
 import { AgentInstructions } from './instructions.js';
 
 /** A throwaway home with a backup dir beside it. Never the real home. */
@@ -20,7 +21,7 @@ describe('AgentInstructions', () => {
     const { home, ai } = sandbox();
     mkdirSync(join(home, '.codex'));
     const st = ai.status(keyFor);
-    expect(st.blockVersion).toBe(1);
+    expect(st.blockVersion).toBe(INSTRUCTIONS_BLOCK_VERSION);
     expect(st.harnesses.find((h) => h.id === 'codex')?.detected).toBe(true);
     expect(st.harnesses.find((h) => h.id === 'claude-code')?.detected).toBe(false);
     expect(st.harnesses.every((h) => !h.installed)).toBe(true);
@@ -84,7 +85,7 @@ describe('AgentInstructions', () => {
     // A key change rewrites the block, but the first backup stays the only one.
     ai.install('claude-code', () => 'claude-code-2');
     expect(readdirSync(backups)).toHaveLength(1);
-    expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf8').startsWith('# Mine\n\n<!-- hypergate:begin v1 -->')).toBe(true);
+    expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf8').startsWith(`# Mine\n\n<!-- hypergate:begin v${INSTRUCTIONS_BLOCK_VERSION} -->`)).toBe(true);
   });
 
   it('remove restores a user file and deletes a file that held only the block', () => {

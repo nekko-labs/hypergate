@@ -59,6 +59,7 @@ instructions status
 instructions install <harness>|--all
 instructions remove <harness>|--all
 run [--agent ID] [--with CRED]... [--profile NAME] -- <command> [args...]
+login <npm|github> --agent ID [--reason TEXT]
 cred ls
 cred set <key> [--env VAR] [--profile NAME]
 cred update|roll <id>

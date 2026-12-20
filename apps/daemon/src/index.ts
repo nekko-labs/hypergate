@@ -110,6 +110,17 @@ import { CliInstallRequestStore } from './cli-requests.ts';
 import { CliJobRunner } from './cli-jobs.ts';
 import { probeCliManager, resolveCliUpgrade } from './cli-upgrade.ts';
 import { GithubLogin } from './github-login.ts';
+import { LoginRequestStore, LOGIN_SERVICES, loginService } from './login-requests.ts';
+import {
+  NpmLogin,
+  isNpmProgram,
+  npmSessionCommandAllowed,
+  npmSessionUserconfig,
+  npmSubcommand,
+  revokeNpmSession,
+  type NpmCommand,
+} from './npm-login.ts';
+import { raiseManager } from './raise.ts';
 import { createAmbientService } from './ambient-service.ts';
 import { hostname, userInfo } from 'node:os';
 import * as shell from './shell.ts';
@@ -195,6 +206,10 @@ import type {
   InstructionsWriteResponse,
   ToolUpdatesCache,
   ToolUpdatesInfo,
+  FileLoginRequest,
+  FileLoginResponse,
+  LoginRequestsResponse,
+  LoginService,
 } from '@hypergate/shared';
 
 /**
@@ -1392,6 +1407,16 @@ const credentialBuiltins = (
             }.`,
           };
         }
+        // A sign-in session is never handed out as a value: with it, an agent
+        // could mint a long-lived token. It reaches npm only through run.
+        if (isNpmSession(row)) {
+          return {
+            id,
+            session: true,
+            run: `hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- npm <publish|stage|trust|whoami|view|pack|dist-tag> ...`,
+            message: `"${id}" is an npm sign-in session, so its value is not returned. Run npm through Hypergate instead: hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- npm publish ...`,
+          };
+        }
         const value = vault.value(id);
         if (value === undefined) throw new Error(`Credential "${id}" has no stored value. Roll it in Hypergate.`);
         vault.touch(id);
@@ -1435,6 +1460,26 @@ const credentialBuiltins = (
           url,
           message: `Ask the user to approve access to "${row.name}" at ${url}, then call credential_env again.`,
         };
+      },
+    },
+    {
+      name: 'login_request',
+      title: 'Ask the user to sign a CLI in',
+      description:
+        'Ask the user to sign in to npm or GitHub through Hypergate, instead of running "npm login" or "gh auth login" yourself or asking them to. Hypergate opens with a prompt; they sign in with their own passkey, the session goes into the vault (never ~/.npmrc), and it is allowed for you. Then run the command through "hypergate run --agent <you> -- npm ...". Returns allowed: true when you can already use a sign-in.',
+      // Files a request and may bring Hypergate's window forward; idempotent per service.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          service: { type: 'string', enum: Object.keys(LOGIN_SERVICES), description: 'Which CLI to sign in: npm or github.' },
+          reason: { type: 'string', description: 'One short line on what the sign-in is for, shown to the user (e.g. "publish 5 packages").' },
+        },
+        required: ['service'],
+      },
+      call: async (args) => {
+        if (!asker) throw new Error('Only a connected agent can ask for a sign-in. Sign in from Hypergate\'s Credentials page.');
+        return fileLogin(args.service, asker, scope, typeof args.reason === 'string' ? args.reason : undefined);
       },
     },
   ];
@@ -1495,6 +1540,7 @@ const githubLogin = new GithubLogin({
     if (into) {
       const meta = vault.roll(into.id, token);
       if (!meta) throw new Error(`the credential ${into.id} was deleted during sign-in`);
+      grantAfterLogin('github', meta.id);
       return { credentialId: meta.id, replaced: true, restarted: await restartCredentialUsers(meta.id) };
     }
     const meta = vault.create({
@@ -1504,9 +1550,192 @@ const githubLogin = new GithubLogin({
       kind: 'token',
       note: `Signed in${login ? ` as ${login}` : ''} with GitHub CLI's OAuth app; reaches every org the account can see.`,
     });
+    grantAfterLogin('github', meta.id);
     return { credentialId: meta.id, replaced: false, restarted: [] };
   },
 });
+
+// ── sign-ins agents ask for (login-requests.ts, npm-login.ts, raise.ts) ─────
+// An agent that needs npm or GitHub signed in asks Hypergate, which opens its
+// window with a prompt. The person signs in there, with their own passkey; the
+// session goes into the vault, never into ~/.npmrc or gh's config, and reaches
+// commands only through `hypergate run`.
+const loginRequests = new LoginRequestStore();
+const loginUrl = (id: string): string => `http://localhost:${PORT}/#login/${encodeURIComponent(id)}`;
+/** When each pending request last brought the window forward, so a retry loop does not keep stealing focus. */
+const loginRaisedAt = new Map<string, number>();
+const LOGIN_RAISE_EVERY_MS = 60_000;
+
+/**
+ * Agents a sign-in in progress will be handed to. Filled when the person
+ * starts the sign-in from an agent's prompt (after the OS asked them to
+ * confirm the grant), emptied when it lands.
+ */
+const loginGrants = new Map<LoginService, Set<string>>();
+
+/** The connected agents, owned by the boot scope below; set there once they are loaded. */
+let agentRoster: () => AgentClient[] = () => [];
+
+/** Give a finished sign-in to the agents that asked for it, and close their requests. */
+function grantAfterLogin(service: LoginService, credentialId: string): string[] {
+  const asked = loginGrants.get(service) ?? new Set<string>();
+  loginGrants.delete(service);
+  const granted: string[] = [];
+  const clients = agentRoster();
+  for (const agentId of asked) {
+    const agent = clients.find((c) => c.id === agentId);
+    if (!agent) continue;
+    agent.credentials = setCredentialAllowed(agent.credentials, credentialId, true, vault.ids());
+    granted.push(agent.id);
+  }
+  if (granted.length) saveClients(clients);
+  for (const r of loginRequests.resolveService(service)) loginRaisedAt.delete(r.id);
+  return granted;
+}
+
+const npmCommand = (): NpmCommand | undefined => {
+  const file = resolveOnPath('npm');
+  return file ? { file, args: [] } : undefined;
+};
+
+/** An npm sign-in session (as opposed to a token someone pasted). */
+const isNpmSession = (row: CredentialMeta | undefined): boolean => row?.service === 'npm' && !!row.expiresAt;
+const sessionLive = (row: CredentialMeta | undefined): boolean => !!row?.expiresAt && Date.parse(row.expiresAt) > Date.now();
+
+/**
+ * The npm user config `hypergate run` points npm at while it holds a session:
+ * the person's own settings without credentials, plus `${NPM_TOKEN}`. Rewritten
+ * on each use so a change to their ~/.npmrc carries over. Holds no secret.
+ */
+const npmSessionConfigPath = (): string => {
+  const dir = join(DATA_DIR, 'npm');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const real = process.env.NPM_CONFIG_USERCONFIG || process.env.npm_config_userconfig || join(homedir(), '.npmrc');
+  let text = '';
+  try {
+    text = readFileSync(real, 'utf8');
+  } catch {
+    /* no config of their own */
+  }
+  const file = join(dir, 'session.npmrc');
+  writeFileSync(file, npmSessionUserconfig(text), { mode: 0o600 });
+  return file;
+};
+
+const npmLogin = new NpmLogin({
+  npm: npmCommand,
+  tmpRoot: join(DATA_DIR, 'tmp'),
+  store: async (token, login, expiresAt) => {
+    // One npm session at a time. A new sign-in replaces the old one in place,
+    // so its grants carry over, and the old session is ended at the registry.
+    const previous = vault.list().find(isNpmSession);
+    const note = `npm sign-in${login ? ` as ${login}` : ''}. A two-hour session: Hypergate hands it only to npm (publish, stage, trust, whoami, view, pack, dist-tag) and ends it when it expires.`;
+    let id: string;
+    if (previous) {
+      const old = vault.value(previous.id);
+      if (!vault.roll(previous.id, token)) throw new Error('the npm sign-in was deleted while signing in');
+      if (old) void revokeNpmSession(npmCommand(), join(DATA_DIR, 'tmp'), old);
+      id = previous.id;
+    } else {
+      id = vault.create({ name: login ? `npm sign-in (${login})` : 'npm sign-in', value: token, service: 'npm', kind: 'token', note }).id;
+    }
+    vault.setExpiry(id, expiresAt);
+    grantAfterLogin('npm', id);
+    return { credentialId: id };
+  },
+});
+
+/**
+ * File (or re-ask) a sign-in request for an agent, and put the prompt in
+ * front of the person. Already signed in and allowed: say so, file nothing.
+ */
+const fileLogin = async (
+  serviceInput: unknown,
+  asker: { id: string; name: string },
+  scope: '*' | string[] | undefined,
+  reason?: string,
+): Promise<FileLoginResponse> => {
+  const service = loginService(serviceInput);
+  if (!service) {
+    throw new Error(`Hypergate can run the sign-in for ${Object.keys(LOGIN_SERVICES).join(' and ')}; "${String(serviceInput ?? '')}" is not one of them.`);
+  }
+  const ready = vault.list().find((row) => {
+    if (row.service !== service) return false;
+    if (service === 'npm' && !(isNpmSession(row) && sessionLive(row))) return false;
+    return scope === '*' || isCredentialAllowed(scope, row.id);
+  });
+  if (ready) {
+    return {
+      filed: false,
+      allowed: true,
+      credentialId: ready.id,
+      shown: 'none',
+      message: `Already signed in to ${LOGIN_SERVICES[service].name}. Run the command through Hypergate: hypergate run --agent ${asker.id} --with ${ready.id} -- ${LOGIN_SERVICES[service].command} ...`,
+    };
+  }
+  const { request } = loginRequests.file({ service, agentId: asker.id, agentName: asker.name, reason });
+  const url = loginUrl(request.id);
+  let shown: FileLoginResponse['shown'] = 'none';
+  const last = loginRaisedAt.get(request.id);
+  if (last === undefined || Date.now() - last > LOGIN_RAISE_EVERY_MS) {
+    loginRaisedAt.set(request.id, Date.now());
+    const raised = await raiseManager({ port: PORT, shellBin: shell.shellBin });
+    if (raised !== 'none') shown = 'window';
+    else if (shell.notify(`${asker.name} needs you to sign in to ${request.serviceName}`, 'Open Hypergate to sign in.')) shown = 'notification';
+  } else {
+    shown = 'window';
+  }
+  return {
+    filed: true,
+    allowed: false,
+    url,
+    shown,
+    message:
+      `Hypergate ${shown === 'window' ? 'opened' : 'is showing'} a prompt asking the user to sign in to ${request.serviceName}. ` +
+      `Tell them to finish it in Hypergate${shown === 'none' ? ` at ${url}` : ''}, then run your command through ` +
+      `"hypergate run --agent ${asker.id} -- ${LOGIN_SERVICES[service].command} ...". Do not run a login command yourself.`,
+  };
+};
+
+/**
+ * Delete a credential and everything that points at it: the value, the
+ * metadata, agent grants, server references and pending requests (the v0.16.1
+ * rule). Shared by the delete route and the session sweeper.
+ */
+const removeCredential = (id: string): { servers: string[]; agents: string[] } | undefined => {
+  if (!vault.delete(id)) return undefined;
+  credentialRequests.forgetCredential(id);
+  const clients = agentRoster();
+  const prunedAgents: string[] = [];
+  for (const c of clients) {
+    if (!isCredentialAllowed(c.credentials, id)) continue;
+    c.credentials = setCredentialAllowed(c.credentials, id, false, vault.ids());
+    prunedAgents.push(c.id);
+  }
+  if (prunedAgents.length) saveClients(clients);
+  const prunedServers: string[] = [];
+  for (const cfg of servers) {
+    const refs = cfg.credentialRefs ?? {};
+    const keys = Object.keys(refs).filter((k) => refs[k] === id);
+    if (!keys.length) continue;
+    for (const k of keys) delete refs[k];
+    if (!Object.keys(refs).length) delete cfg.credentialRefs;
+    prunedServers.push(cfg.id);
+  }
+  if (prunedServers.length) saveConfig(servers);
+  return { servers: prunedServers, agents: prunedAgents };
+};
+
+/** End expired sign-in sessions: revoke at the registry, then remove from the vault. */
+const sweepExpiredSessions = async (): Promise<void> => {
+  for (const row of vault.list()) {
+    if (!row.expiresAt || sessionLive(row)) continue;
+    const value = vault.value(row.id);
+    if (value && row.service === 'npm') await revokeNpmSession(npmCommand(), join(DATA_DIR, 'tmp'), value);
+    removeCredential(row.id);
+  }
+};
+setInterval(() => void sweepExpiredSessions().catch(() => {}), 60_000).unref();
 
 /** Pending agent install requests: same memory-not-file reasoning as requests.ts. */
 const cliInstallRequests = new CliInstallRequestStore();
@@ -2433,6 +2662,7 @@ if (STDIO_MODE) {
 
   // Connected agents (scoped gateway tokens). Bumping lastUsed is debounced.
   let clients = loadClients();
+  agentRoster = () => clients;
   credentialRequests.restore((agentId, credentialId) => {
     const agent = clients.find((c) => c.id === agentId);
     const credential = vault.get(credentialId);
@@ -3436,6 +3666,26 @@ if (STDIO_MODE) {
             if (!gate.ok) return json(res, gate.status, gate.body);
           }
         }
+        // An npm sign-in session goes only to npm, only for what a release
+        // needs, and only while it lasts. With anything else (`npm token
+        // create`, a shell, node) it could be turned into a long-lived token.
+        {
+          const runArgs = Array.isArray(body.args) ? body.args.filter((a): a is string => typeof a === 'string') : [];
+          const sessions = wanted.filter((id) => isNpmSession(vault.get(id)));
+          const why = !sessions.length
+            ? undefined
+            : !isNpmProgram(typeof body.program === 'string' ? body.program : undefined)
+              ? 'an npm sign-in is only handed to npm itself'
+              : !npmSessionCommandAllowed(runArgs)
+                ? `an npm sign-in is for publish, stage, trust, whoami, view, pack and dist-tag, not "npm ${npmSubcommand(runArgs) ?? ''}"`
+                : sessions.some((id) => !sessionLive(vault.get(id)))
+                  ? 'the npm sign-in has expired; ask for a new one (hypergate login npm, or the login_request tool)'
+                  : undefined;
+          if (why) {
+            if (explicit && sessions.some((id) => body.ids!.includes(id))) return json(res, 403, { error: why, code: 'npm_session' });
+            wanted = wanted.filter((id) => !sessions.includes(id));
+          }
+        }
         // Two keys for one variable used to mean the later one silently won,
         // which is how the wrong GitHub account ends up behind a 401.
         const collisions = envCollisions(
@@ -3447,6 +3697,13 @@ if (STDIO_MODE) {
         if (collisions.length)
           return json(res, 409, { error: collisionMessage(collisions, active), code: 'ambiguous_env', collisions });
         const { env, used } = vault.envFor(wanted);
+        if (used.some((id) => isNpmSession(vault.get(id)))) {
+          // npm reads its token from a config file, not NPM_TOKEN: point it at
+          // one that names ${NPM_TOKEN}, and keep package scripts from running
+          // while the session is in the environment.
+          env.NPM_CONFIG_USERCONFIG = npmSessionConfigPath();
+          env.npm_config_ignore_scripts = 'true';
+        }
         if (used.length) {
           supervisor.record({
             at: new Date().toISOString(),
@@ -3570,13 +3827,108 @@ if (STDIO_MODE) {
       }
     }
 
+    // ── sign-ins agents ask for ─────────────────────────────────────────────
+    // Reads are open like the other request lists (they name no secret).
+    // Filing takes an agent token (or master naming the agent); starting a
+    // sign-in is the person's act, in the manager, with the master token.
+    if (pathname === '/api/login-requests' && req.method === 'GET') {
+      const out: LoginRequestsResponse = { requests: loginRequests.list() };
+      return json(res, 200, out);
+    }
+    if (pathname === '/api/login-requests' && req.method === 'POST') {
+      const scope = authScope(req);
+      if (!scope) return json(res, 401, { error: 'unauthorized' });
+      let body: FileLoginRequest;
+      try {
+        body = JSON.parse((await readBody(req)) || '{}') as FileLoginRequest;
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+      let asker: { id: string; name: string; credentials: '*' | string[] | undefined };
+      if (scope.kind === 'master') {
+        if (!body.agent) return json(res, 400, { error: 'name the agent that needs the sign-in (--agent)' });
+        const found = matchAgents(clients, body.agent);
+        if (found.length !== 1) return json(res, found.length ? 409 : 404, { error: found.length ? 'ambiguous_agent' : 'unknown_agent' });
+        asker = { id: found[0].id, name: found[0].name, credentials: found[0].credentials };
+      } else {
+        if (body.agent) return json(res, 403, { error: 'only the master token may ask as another agent' });
+        asker = { id: scope.agent.id, name: scope.agent.name, credentials: scope.agent.credentials };
+      }
+      try {
+        return json(res, 200, await fileLogin(body.service, asker, asker.credentials, typeof body.reason === 'string' ? body.reason : undefined));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : 'could not file the sign-in request' });
+      }
+    }
+    const loginReqM = /^\/api\/login-requests\/([^/]+)\/(start|dismiss)$/.exec(pathname);
+    if (loginReqM && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      const request = loginRequests.get(decodeURIComponent(loginReqM[1]));
+      if (!request) return json(res, 404, { error: 'not_found' });
+      if (loginReqM[2] === 'dismiss') {
+        loginRequests.resolve(request.id);
+        loginRaisedAt.delete(request.id);
+        return json(res, 200, { ok: true });
+      }
+      const flow = request.service === 'npm' ? npmLogin : githubLogin;
+      if (flow.busy()) return json(res, 409, { error: `a ${request.serviceName} sign-in is already in progress` });
+      const agent = clients.find((c) => c.id === request.agentId);
+      if (!agent) {
+        loginRequests.resolve(request.id);
+        return json(res, 404, { error: 'the agent that asked no longer exists' });
+      }
+      // The sign-in will be handed to this agent, so ask the OS for a person
+      // first, naming both: the same bar as approving a credential request.
+      const verdict = await shell.authorize(shell.grantReason(agent.name, `${request.serviceName} sign-in`));
+      if (!verdict.authorized && verdict.reason !== 'unavailable') {
+        return json(res, 403, { error: 'the grant was not confirmed', consent: verdict.reason === 'error' ? 'error' : 'denied', detail: verdict.detail });
+      }
+      const asking = loginGrants.get(request.service) ?? new Set<string>();
+      for (const r of loginRequests.list()) if (r.service === request.service) asking.add(r.agentId);
+      loginGrants.set(request.service, asking);
+      try {
+        if (request.service === 'github') githubLoginTarget = { into: vault.forService('github')?.id };
+        return json(res, 200, request.service === 'npm' ? npmLogin.start() : githubLogin.start());
+      } catch (e) {
+        loginGrants.delete(request.service);
+        return json(res, 409, { error: e instanceof Error ? e.message : 'could not start the sign-in' });
+      }
+    }
+
+    // Sign in to npm from the Credentials page (no agent asked). Same rules as
+    // the GitHub route: master only, and under lockdown a person must confirm.
+    if (pathname === '/api/npm/login') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      if (req.method === 'GET') return json(res, 200, npmLogin.snapshot());
+      if (req.method === 'DELETE') {
+        loginGrants.delete('npm');
+        return json(res, 200, npmLogin.cancel());
+      }
+      if (req.method === 'POST') {
+        if (npmLogin.busy()) return json(res, 409, { error: 'an npm sign-in is already in progress', status: npmLogin.snapshot() });
+        if (lockdownOn()) {
+          const gate = await requirePresence('sign in to npm and add the session to the vault', 'npm_login', 'manager UI');
+          if (!gate.ok) return json(res, gate.status, gate.body);
+        }
+        try {
+          return json(res, 200, npmLogin.start());
+        } catch (e) {
+          return json(res, 409, { error: e instanceof Error ? e.message : 'could not start the sign-in' });
+        }
+      }
+      return json(res, 405, { error: 'method not allowed' });
+    }
+
     // Sign in with GitHub through the person's own gh (github-login.ts).
     // Master only, like every vault mutation; the status never carries the
     // token, only the one-time code GitHub shows and where it was stored.
     if (pathname === '/api/github/login') {
       if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
       if (req.method === 'GET') return json(res, 200, githubLogin.snapshot());
-      if (req.method === 'DELETE') return json(res, 200, githubLogin.cancel());
+      if (req.method === 'DELETE') {
+        loginGrants.delete('github');
+        return json(res, 200, githubLogin.cancel());
+      }
       if (req.method === 'POST') {
         let body: StartGithubLoginRequest;
         try {
@@ -3655,31 +4007,10 @@ if (STDIO_MODE) {
         );
         if (!gate.ok) return json(res, gate.status, gate.body);
       }
-      if (!vault.delete(id)) return json(res, 404, { error: 'not_found' });
-      // Delete means deleted (the v0.16.1 rule): the value, the metadata, every
-      // agent grant, every server reference, and every pending request go
-      // together. A dangling ref would resurrect the key the moment someone
-      // re-created the id, and a surviving request would offer to grant access
-      // to something that no longer exists.
-      credentialRequests.forgetCredential(id);
-      const prunedAgents: string[] = [];
-      for (const c of clients) {
-        if (!isCredentialAllowed(c.credentials, id)) continue;
-        c.credentials = setCredentialAllowed(c.credentials, id, false, vault.ids());
-        prunedAgents.push(c.id);
-      }
-      if (prunedAgents.length) saveClients(clients);
-      const prunedServers: string[] = [];
-      for (const cfg of servers) {
-        const refs = cfg.credentialRefs ?? {};
-        const keys = Object.keys(refs).filter((k) => refs[k] === id);
-        if (!keys.length) continue;
-        for (const k of keys) delete refs[k];
-        if (!Object.keys(refs).length) delete cfg.credentialRefs;
-        prunedServers.push(cfg.id);
-      }
-      if (prunedServers.length) saveConfig(servers);
-      const out: DeleteCredentialResponse = { ok: true, servers: prunedServers, agents: prunedAgents };
+      // Delete means deleted (the v0.16.1 rule): see removeCredential.
+      const pruned = removeCredential(id);
+      if (!pruned) return json(res, 404, { error: 'not_found' });
+      const out: DeleteCredentialResponse = { ok: true, servers: pruned.servers, agents: pruned.agents };
       return json(res, 200, out);
     }
 

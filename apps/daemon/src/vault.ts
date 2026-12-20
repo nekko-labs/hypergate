@@ -167,6 +167,16 @@ export class CredentialVault {
     return { ...row };
   }
 
+  /** Mark a credential as a sign-in session that ends at `expiresAt` (ISO); `undefined` makes it permanent. */
+  setExpiry(id: string, expiresAt: string | undefined): CredentialMeta | undefined {
+    const row = this.load().find((r) => r.id === id);
+    if (!row) return undefined;
+    if (expiresAt === undefined) delete row.expiresAt;
+    else row.expiresAt = expiresAt;
+    this.save();
+    return { ...row };
+  }
+
   delete(id: string): boolean {
     const rows = this.load();
     const idx = rows.findIndex((r) => r.id === id);

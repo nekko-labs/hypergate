@@ -1193,6 +1193,15 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 .upd-bar > span { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
 .upd-bar > span.has-failed { background: var(--warning); }
 
+/* An agent's sign-in prompt (LoginPrompt.tsx): one large question, one large answer. */
+.login-prompt { display: flex; flex-direction: column; gap: 12px; }
+.login-lead { margin: 0; font-size: 15px; line-height: 1.5; }
+.login-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.login-big { font-size: 15px; padding: 10px 18px; }
+.login-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.login-digits { font-size: 22px; letter-spacing: 0.08em; }
+.login-log { margin: 0; max-height: 120px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--card-2); white-space: pre-wrap; }
+.login-error { margin: 0; color: var(--danger); }
 .request-dialog {
   margin: auto; width: min(680px, 94vw); max-height: 85vh; padding: 16px;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper); color: var(--ink);

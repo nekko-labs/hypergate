@@ -7,6 +7,10 @@ type: code
 
 # Hypergate — Spec
 
+### Agent-requested sign-in (implemented, pending release)
+
+A connected client can ask Hypergate to present an npm or GitHub sign-in. The person chooses whether to start or dismiss it. A request alone does not grant access. Native window activation and real npm passkey completion still need live verification.
+
 ### Pending credential requests (implemented, pending release)
 
 A top-bar count opens the waiting requests from any view. The resident daemon retains up to 50 pending requests for 24 hours from first filing across restarts. Only IDs, time and attempts persist; names come from current records. Free-text reasons stay in memory. A request never grants access. Decisions clear it.
