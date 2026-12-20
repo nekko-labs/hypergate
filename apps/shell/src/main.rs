@@ -21,6 +21,7 @@ mod authorize;
 mod autostart;
 mod commands;
 mod daemon;
+mod git_credential;
 mod icon;
 mod logging;
 mod menu;
@@ -90,6 +91,14 @@ enum Command {
         sha256: String,
         dmg: String,
         app: String,
+    },
+    /// Git's credential helper protocol, answered from the GitHub token
+    /// `hypergate run` put in this process's environment. `hypergate run`
+    /// names it for git per process; it is never written to git config.
+    #[command(name = "git-credential", hide = true)]
+    GitCredential {
+        /// `get`, `store` or `erase`; only `get` is answered.
+        op: String,
     },
     #[command(name = "internal-apply-windows", hide = true)]
     InternalApplyWindows {
@@ -824,6 +833,10 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             app,
         } => {
             update::apply_macos_detached(&version, &sha256, &dmg, &app)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::GitCredential { op } => {
+            git_credential::run(&op)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::InternalApplyWindows {

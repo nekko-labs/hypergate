@@ -186,6 +186,72 @@ export const tokenPrinterFor = (name: string, args: readonly string[]): TokenPri
   });
 };
 
+/**
+ * One invocation that saves a login, or a way to reach one, on this computer.
+ *
+ * Refused under `hypergate run` whether or not lockdown is on: the run already
+ * hands the program the vault's key, so saving it again only leaves a second
+ * copy (or a global helper) outside the vault that outlives the run. Agents
+ * reach for these when a command fails for want of a key; the refusal points
+ * at the run itself. A person can still run them directly, outside Hypergate.
+ * Same matching as `TOKEN_PRINTERS`; every row is the vendor's documented
+ * command.
+ */
+export const LOGIN_WRITERS: readonly TokenPrinter[] = [
+  // `gh auth setup-git` writes `credential.<host>.helper = !gh auth git-credential`
+  // into the global git config; `gh auth login` stores a token in gh's keyring or hosts.yml.
+  { programs: ['gh'], words: ['auth', 'setup-git'], what: 'writes a credential helper into your global git config' },
+  { programs: ['gh'], words: ['auth', 'login'], what: 'saves a GitHub login on this computer' },
+  // `git credential approve` hands a credential to every configured helper to store.
+  { programs: ['git'], words: ['credential', 'approve'], what: 'saves a credential with your git credential helpers' },
+  { programs: ['npm'], words: ['login'], what: 'saves an npm token in ~/.npmrc' },
+  { programs: ['npm'], words: ['adduser'], what: 'saves an npm token in ~/.npmrc' },
+  { programs: ['fly', 'flyctl'], words: ['auth', 'login'], what: 'saves a Fly.io login on this computer' },
+  { programs: ['vercel'], words: ['login'], what: 'saves a Vercel login on this computer' },
+  { programs: ['gcloud'], words: ['auth', 'login'], what: 'saves a Google Cloud login on this computer' },
+  { programs: ['docker'], words: ['login'], what: 'saves a registry login in Docker\'s config' },
+];
+
+/** `git config` flags that only read or remove, never set. */
+const GIT_CONFIG_READ = /^--(get|get-all|get-regexp|get-urlmatch|list|unset|unset-all|remove-section|show-origin|show-scope|name-only)$|^-l$/;
+
+/**
+ * `git config --global|--system credential.…` that sets a value (old and
+ * `git config set` syntax). Reads and removals pass.
+ */
+const GIT_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--type', '--default', '--comment', '--value', '--file', '-f', '--blob']);
+
+/** Words that are not flags or a flag's value: `git -C repo config x y` → config, x, y. */
+const gitPositionals = (args: readonly string[]): string[] =>
+  args.filter((a, i) => !a.startsWith('-') && !(i > 0 && GIT_VALUE_FLAGS.has(args[i - 1])));
+
+const gitConfigSetsCredential = (args: readonly string[]): boolean => {
+  const positionals = gitPositionals(args);
+  if (positionals[0] !== 'config') return false;
+  const scoped = args.some((a) => a === '--global' || a === '--system');
+  if (!scoped || args.some((a) => GIT_CONFIG_READ.test(a))) return false;
+  const rest = positionals.slice(1);
+  const verb = rest[0];
+  if (verb && ['get', 'list', 'unset', 'remove-section', 'rename-section', 'edit'].includes(verb)) return false;
+  const key = verb === 'set' ? rest[1] : rest[0];
+  // A key alone reads it: `git config --global credential.helper`.
+  const value = verb === 'set' ? rest[2] : rest[1];
+  return Boolean(key && /^credential(\.|$)/i.test(key) && value !== undefined);
+};
+
+/** Why an invocation would save a login outside the vault, if it would. */
+export const loginWriterFor = (name: string, args: readonly string[]): string | undefined => {
+  if (name === 'git' && gitConfigSetsCredential(args)) return 'writes a credential helper into your global git config';
+  const positionals = args.filter((a) => !a.startsWith('-'));
+  return LOGIN_WRITERS.find((rule) => rule.programs.includes(name) && containsRun(positionals, rule.words))?.what;
+};
+
+/** The refusal for a login writer, naming what to do instead. */
+export const loginWriterRefusal = (name: string, what: string): string =>
+  `Refused: "${name}" here ${what}, which would leave a login outside the Hypergate vault after this command ends. hypergate run already gives the command the vault's key${
+    name === 'git' || name === 'gh' ? ', and plain git gets the GitHub token for that run too: run "hypergate run -- git <command>"' : ''
+  }. A person who wants the saved login can run it directly, without Hypergate.`;
+
 /** A credential as the run check sees it. */
 export interface LockdownCredential {
   id: string;

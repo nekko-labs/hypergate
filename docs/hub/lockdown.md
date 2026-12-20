@@ -18,6 +18,8 @@ Or use the toggle at the top of **Credentials**. Lockdown is off by default.
 - Agents are told never to write a credential to a file, `.env` or shell profile, never to run a vendor login, and to request access instead.
 - Each credential reaches only its **bound programs**. The default is the CLI its guide names, plus aliases (`flyctl` and `fly`). The program must resolve to the same file the daemon finds on `PATH`. Renamed copies get nothing.
 - Shells, interpreters and wrappers (`sh`, `bash`, `pwsh`, `python`, `node`, `npx`, `env`, `sudo`, ...) are refused unless you bind one by name.
+- Lockdown or not, commands that would save a login outside the vault are refused: `gh auth setup-git`, `gh auth login`, `git config --global credential.*`, `npm login`, and similar.
+- `git` is not bound to the GitHub token by default, because a repository's hooks and aliases run with it. To let `hypergate run -- git push` use the token under lockdown, bind it: `hypergate cred programs <id> gh git`.
 - Commands that print or mint secrets are refused: `gh auth token`, `fly auth token`, `npm token create`, `gcloud auth print-access-token`, `az account get-access-token`, `aws configure get`, `npm run`/`exec`, and similar.
 
 ```bash
@@ -64,7 +66,7 @@ The **Ambient logins** panel in Credentials shows the same list.
 
 | Checked | Examples |
 | --- | --- |
-| CLI logins | GitHub CLI, Fly.io, Vercel, Supabase, npm, Git credential store |
+| CLI logins | GitHub CLI, Fly.io, Vercel, Supabase, npm, Git credential store, a global git helper that runs `gh auth git-credential` (report only) |
 | Model provider keys | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, ... in shell startup files, `~/.env`, `~/.gemini/.env`, aider config, Codex `auth.json` |
 | Report only | AWS, Google Cloud, Azure, Docker, `.netrc` |
 

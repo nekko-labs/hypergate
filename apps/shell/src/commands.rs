@@ -913,6 +913,15 @@ pub fn run_with_credentials(
             child.env(k, val);
         }
     }
+    // With a GitHub token, plain `git` gets it too, for this run only: see git_credential.rs.
+    if crate::git_credential::token_from(|k| env.get(k).and_then(|v| v.as_str())).is_some()
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let existing = std::env::var("GIT_CONFIG_COUNT").ok();
+        for (k, v) in crate::git_credential::config_env(&exe, existing.as_deref()) {
+            child.env(k, v);
+        }
+    }
     let status = child.status().map_err(|e| format!("could not run `{program}`: {e}"))?;
     Ok(match status.code() {
         Some(0) => ExitCode::SUCCESS,
