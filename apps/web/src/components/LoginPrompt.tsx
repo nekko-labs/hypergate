@@ -41,8 +41,12 @@ export function LoginPrompt({ token }: { token?: string }) {
   const [copied, copy] = useCopy();
   const opened = useRef<string | undefined>(undefined);
 
+  const revision = useRef(0);
   const refresh = useCallback(() => {
-    void loginApi.requests().then((r) => setRequests(r.requests)).catch(() => {});
+    const version = revision.current;
+    void loginApi.requests().then((r) => {
+      if (version === revision.current) setRequests(r.requests);
+    }).catch(() => {});
   }, []);
   useEffect(() => {
     refresh();
@@ -57,7 +61,7 @@ export function LoginPrompt({ token }: { token?: string }) {
   // Pick the request to show: the one a link named, else the one waiting longest.
   // A prompt already on screen stays until it is finished or put away.
   useEffect(() => {
-    if (current) return;
+    if (current || !token) return;
     const wanted = hashRequestId();
     const next = requests.find((r) => r.id === wanted) ?? requests[0];
     if (!next) return;
@@ -67,7 +71,7 @@ export function LoginPrompt({ token }: { token?: string }) {
     setError(null);
     setJob(null);
     setInstalled(undefined);
-  }, [requests, current]);
+  }, [requests, current, token]);
 
   // Is the CLI there? Checked when a prompt opens and after an install.
   const checkCli = useCallback(async (req: LoginRequest) => {
@@ -125,12 +129,22 @@ export function LoginPrompt({ token }: { token?: string }) {
   const cli = CLI[current.service];
 
   const close = () => {
+    revision.current++;
+    setRequests((rows) => rows.filter((r) => r.id !== current.id));
     setCurrent(null);
     if (hashRequestId() === current.id) history.replaceState(null, '', window.location.pathname + window.location.search);
     refresh();
   };
   const notNow = async () => {
-    if (token) await loginApi.dismiss(current.id, token).catch(() => {});
+    if (!token) return;
+    try {
+      await loginApi.dismiss(current.id, token);
+    } catch (e) {
+      if (!(e instanceof Error && e.message === 'not_found')) {
+        setError('Could not dismiss the request. Try again.');
+        return;
+      }
+    }
     close();
   };
   const signIn = async () => {
