@@ -380,6 +380,7 @@ export const loginApi = {
   start: (id: string, token: string) =>
     masterCall<NpmLoginStatus & GithubLoginStatus>('POST', `/api/login-requests/${encodeURIComponent(id)}/start`, token),
   dismiss: (id: string, token: string) => masterCall<{ ok: true }>('POST', `/api/login-requests/${encodeURIComponent(id)}/dismiss`, token),
+  npmStart: (token: string) => masterCall<NpmLoginStatus>('POST', '/api/npm/login', token),
   npmStatus: (token: string) => masterCall<NpmLoginStatus>('GET', '/api/npm/login', token),
   npmCancel: (token: string) => masterCall<NpmLoginStatus>('DELETE', '/api/npm/login', token),
 };
