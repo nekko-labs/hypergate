@@ -863,6 +863,7 @@ pub fn run_with_credentials(
     with: &[String],
     profile: Option<&str>,
     argv: &[String],
+    npm_approval: bool,
 ) -> Result<ExitCode, String> {
     let (argv0, rest) = argv
         .split_first()
@@ -894,6 +895,9 @@ pub fn run_with_credentials(
         cwd: cwd.as_deref(),
         remote: remote.as_deref(),
     };
+    if npm_approval {
+        crate::npm_approval::validate(program, with, rest)?;
+    }
     let resolved = api::resolve_credentials(agent, with, Some(&path_str), rest, &ctx)?;
     let env = resolved["env"].as_object().cloned().unwrap_or_default();
     let used = resolved["used"].as_array().map(Vec::len).unwrap_or(0);
@@ -912,6 +916,13 @@ pub fn run_with_credentials(
         if let Some(val) = v.as_str() {
             child.env(k, val);
         }
+    }
+    if npm_approval {
+        if used != 1 || !env.contains_key("NPM_TOKEN") || !env.contains_key("NPM_CONFIG_USERCONFIG") {
+            return Err("npm approval requires a live Hypergate npm sign-in".into());
+        }
+        eprintln!("Review the operation in the local npm terminal. Only the exit status returns here.");
+        crate::npm_approval::attach(&mut child, rest)?;
     }
     let status = child.status().map_err(|e| format!("could not run `{program}`: {e}"))?;
     Ok(match status.code() {

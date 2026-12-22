@@ -7,6 +7,8 @@ type: code
 
 # Hypergate — Spec
 
+**npm publish approval (#209; CLI implemented, real npm 2FA unverified).** Opt in with `hypergate run --npm-approval` and one granted npm sign-in. The local maintainer reviews and confirms the command before npm starts. npm handles browser verification and its own retry, with all three streams directed to a new Windows console or the controlling Unix terminal, never through agent pipes. A missing terminal or declined confirmation fails closed. This is not an extra policy on ordinary `run` or a replacement for CI trusted publishing.
+
 **npm recovery (#207; implemented in manager source, live account unverified).** Credentials lets a person start or repeat npm sign-in, continue on npmjs.com and cancel while waiting. The master-only endpoint keeps lockdown checks. Successful sign-in renews a two-hour session, not a manually saved access token. Cancelling does not delete the previous credential.
 
 ### Agent-requested sign-in (implemented, pending release)
