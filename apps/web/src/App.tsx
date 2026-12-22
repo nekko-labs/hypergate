@@ -76,6 +76,7 @@ import { TokenDialog } from './components/servers/TokenDialog';
 import { AgentInstructionsBlock, InstructionsChip, InstructionsFirstOffer, harnessFor, useInstructions, type Instructions } from './components/agents/AgentInstructions';
 import { useToast } from './toast';
 import { AmbientPanel } from './components/AmbientPanel';
+import { NpmLoginPanel } from './components/NpmLoginPanel';
 import { GithubLoginPanel } from './components/GithubLoginPanel';
 import { LoginPrompt } from './components/LoginPrompt';
 import { AlertSettings } from './components/AlertSettings';
@@ -1912,6 +1913,7 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
       )}
       <AmbientPanel token={token} onImported={load} />
       {creds && <GithubLoginPanel token={token} creds={creds} onStored={load} />}
+      {creds && <NpmLoginPanel token={token} creds={creds} onStored={load} />}
       {adding && <AddCredentialPanel guides={guides} creds={creds ?? []} token={token} onAdded={() => { setAdding(false); load(); }} />}
       <div className="list">
         {!creds ? (
