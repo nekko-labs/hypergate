@@ -118,3 +118,18 @@ export class LoginRequestStore {
     return done;
   }
 }
+
+// The login flow is not busy yet while the OS is asking for consent.
+export class LoginConfirmations {
+  private pending = new Set<LoginService>();
+
+  async run<T>(service: LoginService, authorize: () => Promise<T>): Promise<T | undefined> {
+    if (this.pending.has(service)) return undefined;
+    this.pending.add(service);
+    try {
+      return await authorize();
+    } finally {
+      this.pending.delete(service);
+    }
+  }
+}
