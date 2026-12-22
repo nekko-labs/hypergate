@@ -25,6 +25,7 @@ mod icon;
 mod logging;
 mod menu;
 mod notify;
+mod npm_approval;
 mod paths;
 mod sandbox;
 mod secrets;
@@ -296,6 +297,9 @@ enum Command {
         /// Use this profile's credentials instead of the folder's (see `hypergate profile`).
         #[arg(long)]
         profile: Option<String>,
+        /// Give npm publish/trust a local terminal for maintainer approval (one npm session only).
+        #[arg(long)]
+        npm_approval: bool,
         /// The command to run, after `--`.
         #[arg(last = true, required = true)]
         argv: Vec<String>,
@@ -1157,8 +1161,9 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             agent,
             with,
             profile,
+            npm_approval,
             argv,
-        } => commands::run_with_credentials(agent.as_deref(), &with, profile.as_deref(), &argv),
+        } => commands::run_with_credentials(agent.as_deref(), &with, profile.as_deref(), &argv, npm_approval),
         Command::Login { service, agent, reason } => {
             let out = api::file_login(&service, &agent, reason.as_deref())?;
             println!("{}", out["message"].as_str().unwrap_or("Sign-in requested."));

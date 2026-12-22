@@ -49,6 +49,18 @@ An npm sign-in is a two-hour session, the way npm issues them, and Hypergate kee
 
 npm wants releases published from CI with trusted publishing, so this is for the steps that need a person: a package's first publish and `npm trust`.
 
+### Approve a first publish
+
+If a piped command stops with `EOTP`, use `--npm-approval` with one granted npm session, not a saved token. From the directory containing the reviewed tarball, replace the example agent, session ID, filename and tag:
+
+```sh
+hypergate run --agent example --with npm-sign-in --npm-approval -- npm publish package.tgz --access public --tag bootstrap --ignore-scripts
+```
+
+Check the folder, filename and tag in the new Windows console (on Unix, the controlling terminal). Press Enter to cancel or type `approve` and press Enter to proceed. This may publish immediately. If challenged, open the npmjs.com link shown by npm in your browser and complete verification there. Keep the terminal open until npm finishes. Never send the link or a code to an agent. With no controlling terminal on Unix, run the same command from your own terminal.
+
+The same option supports `npm trust list PACKAGE` and `npm trust github PACKAGE --repo OWNER/REPO --file release.yml --allow-publish`. Use the exact argument order shown. It does not change normal `run` behavior.
+
 ## Grant credentials to agents
 
 Credentials are deny-by-default: a new agent gets none.
