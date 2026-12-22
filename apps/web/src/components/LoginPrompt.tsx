@@ -24,7 +24,7 @@ const WHAT: Record<LoginRequest['service'], string> = {
 };
 
 type Status = NpmLoginStatus | GithubLoginStatus;
-type Phase = 'ask' | 'installing' | 'running' | 'done' | 'failed';
+type Phase = 'confirming' | 'ask' | 'installing' | 'running' | 'done' | 'failed';
 
 const hashRequestId = (): string | undefined => /^#login\/([^/]+)$/.exec(window.location.hash)?.[1];
 const time = (iso?: string): string | undefined =>
@@ -41,6 +41,7 @@ export function LoginPrompt({ token }: { token?: string }) {
   const [copied, copy] = useCopy();
   const opened = useRef<string | undefined>(undefined);
 
+  const starting = useRef(false);
   const revision = useRef(0);
   const refresh = useCallback(() => {
     const version = revision.current;
@@ -136,7 +137,7 @@ export function LoginPrompt({ token }: { token?: string }) {
     refresh();
   };
   const notNow = async () => {
-    if (!token) return;
+    if (!token || starting.current) return;
     try {
       await loginApi.dismiss(current.id, token);
     } catch (e) {
@@ -148,13 +149,18 @@ export function LoginPrompt({ token }: { token?: string }) {
     close();
   };
   const signIn = async () => {
-    if (!token) return;
+    if (!token || starting.current) return;
+    starting.current = true;
+    setPhase('confirming');
     setError(null);
     try {
       setStatus(await loginApi.start(current.id, token));
       setPhase('running');
     } catch (e) {
+      setPhase('failed');
       setError(e instanceof Error ? e.message : 'Could not start the sign-in');
+    } finally {
+      starting.current = false;
     }
   };
   const cancel = async () => {
@@ -189,7 +195,13 @@ export function LoginPrompt({ token }: { token?: string }) {
       description={phase === 'done' ? undefined : current.reason ? <>“{current.reason}”</> : undefined}
     >
       <div className="login-prompt" data-login-prompt={current.service} data-phase={phase}>
-        {phase === 'done' ? (
+        {phase === 'confirming' ? (
+          <p role="status" className="login-lead">
+            {/Windows/i.test(navigator.userAgent) ? (
+              <><strong>Waiting for Windows Security…</strong><br />If the prompt is hidden, press Alt+Tab and select Windows Security. Confirm or cancel there.</>
+            ) : 'Waiting for confirmation… Check for a security prompt on your computer.'}
+          </p>
+        ) : phase === 'done' ? (
           <>
             <p className="login-lead">
               {npm?.login || gh?.login ? <>Signed in as <b>{npm?.login ?? gh?.login}</b>. </> : null}

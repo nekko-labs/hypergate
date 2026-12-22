@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LoginRequestStore, loginService } from './login-requests.ts';
+import { LoginConfirmations, LoginRequestStore, loginService } from './login-requests.ts';
 
 describe('LoginRequestStore', () => {
   it('files one request per agent and service, counting retries and keeping the first ask', () => {
@@ -35,4 +35,16 @@ describe('LoginRequestStore', () => {
     expect(loginService('fly')).toBeUndefined();
     expect(loginService(undefined)).toBeUndefined();
   });
+});
+
+it('opens one OS confirmation per service, then allows retry after denial or failure', async () => {
+  const gate = new LoginConfirmations();
+  let release!: (ok: boolean) => void;
+  const first = gate.run('npm', () => new Promise<boolean>(resolve => { release = resolve; }));
+  expect(await gate.run('npm', async () => { throw Error('duplicate'); })).toBeUndefined();
+  expect(await gate.run('github', async () => true)).toBe(true);
+  release(false);
+  expect(await first).toBe(false);
+  await expect(gate.run('npm', async () => { throw Error('failure'); })).rejects.toThrow('failure');
+  expect(await gate.run('npm', async () => true)).toBe(true);
 });

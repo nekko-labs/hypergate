@@ -110,7 +110,7 @@ import { CliInstallRequestStore } from './cli-requests.ts';
 import { CliJobRunner } from './cli-jobs.ts';
 import { probeCliManager, resolveCliUpgrade } from './cli-upgrade.ts';
 import { GithubLogin } from './github-login.ts';
-import { LoginRequestStore, LOGIN_SERVICES, loginService } from './login-requests.ts';
+import { LoginConfirmations, LoginRequestStore, LOGIN_SERVICES, loginService } from './login-requests.ts';
 import {
   NpmLogin,
   isNpmProgram,
@@ -1571,6 +1571,7 @@ const LOGIN_RAISE_EVERY_MS = 60_000;
  * starts the sign-in from an agent's prompt (after the OS asked them to
  * confirm the grant), emptied when it lands.
  */
+const confirmations = new LoginConfirmations();
 const loginGrants = new Map<LoginService, Set<string>>();
 
 /** The connected agents, owned by the boot scope below; set there once they are loaded. */
@@ -3879,7 +3880,10 @@ if (STDIO_MODE) {
       }
       // The sign-in will be handed to this agent, so ask the OS for a person
       // first, naming both: the same bar as approving a credential request.
-      const verdict = await shell.authorize(shell.grantReason(agent.name, `${request.serviceName} sign-in`));
+      const verdict = await confirmations.run(request.service, () =>
+        shell.authorize(shell.grantReason(agent.name, `${request.serviceName} sign-in`)));
+      if (!verdict) return json(res, 409, { error: `Check the pending ${request.serviceName} security prompt.` });
+      if (!loginRequests.get(request.id) || flow.busy()) return json(res, 409, { error: `Sign-in request is no longer available.` });
       if (!verdict.authorized && verdict.reason !== 'unavailable') {
         return json(res, 403, { error: 'the grant was not confirmed', consent: verdict.reason === 'error' ? 'error' : 'denied', detail: verdict.detail });
       }
