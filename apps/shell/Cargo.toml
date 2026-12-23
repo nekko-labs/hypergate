@@ -63,6 +63,12 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_UI_Shell",
+    # The app's taskbar identity on its window and launchers (src/taskbar.rs).
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Storage_EnhancedStorage",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
     # The HKCU Run key, read and written in-process (never via reg.exe, which
     # flashes a console window when spawned from the console-less tray).
     "Win32_System_Registry",
@@ -78,3 +84,7 @@ windows = { version = "0.62.2", features = [
 # Re-checks the downloaded installer's SHA-256 right before it runs. Already in
 # the lockfile through wry; MIT OR Apache-2.0.
 sha2 = "0.10.9"
+
+[target."cfg(windows)".dev-dependencies]
+# A hidden window for the taskbar identity test.
+windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging"] }

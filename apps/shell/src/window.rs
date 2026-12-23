@@ -132,6 +132,9 @@ impl ManagerWindow {
             .build(target)
             .map_err(|e| format!("could not create the manager window: {e}"))?;
         Self::set_icons(&window, window.scale_factor());
+        // Before the webview, so the taskbar never draws the unnamed window.
+        #[cfg(windows)]
+        Self::identify(&window);
 
         let webview = match html {
             Some(html) => Self::attach_html(&window, proxy, html)?,
@@ -412,6 +415,19 @@ impl ManagerWindow {
             use tao::platform::windows::WindowExtWindows;
             window.set_taskbar_icon(Some(mark));
         }
+    }
+
+    /// Tell the taskbar whose window this is. Cosmetic, so a failure is only logged.
+    #[cfg(windows)]
+    fn identify(window: &Window) {
+        use tao::platform::windows::WindowExtWindows;
+        let named = std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .and_then(|exe| crate::taskbar::identify_window(window.hwnd(), &exe));
+        if let Err(e) = named {
+            eprintln!("[hypergate] could not name the window for the taskbar: {e}");
+        }
+        crate::shortcut::adopt_existing();
     }
 
     /// Moved to a monitor with a different scale: swap in the frames that fit it.
