@@ -30,6 +30,8 @@ mod paths;
 mod sandbox;
 mod secrets;
 mod shortcut;
+#[cfg(windows)]
+mod taskbar;
 mod tray;
 mod update;
 mod window;
