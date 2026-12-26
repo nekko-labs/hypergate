@@ -397,7 +397,7 @@ An optional `profile` asks for a certain account. An unknown `id` now names thes
 
 **Limits.** The person decides whether the key is worth handing over. An agent can still ask for a key it has no need for, which is why the form shows who asked and why. With lockdown off, an allowed agent can read the value.
 
-**Not in this change:** key files and multi-line values (`GOOGLE_APPLICATION_CREDENTIALS`, an Apple `.p8`), and keys that come in pairs (AWS). Both need a change to the one-value model; see Multi-value credentials above.
+**Not in this change:** key files and multi-line values (`GOOGLE_APPLICATION_CREDENTIALS`, an Apple `.p8`), and keys that come in pairs (AWS). The first need a form field that keeps line breaks and a way to give a program a file. The second need more than one value per key; see Multi-value credentials above.
 
 **Done when:**
 
