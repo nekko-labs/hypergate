@@ -30,7 +30,7 @@ const hashRequestId = (): string | undefined => /^#login\/([^/]+)$/.exec(window.
 const time = (iso?: string): string | undefined =>
   iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : undefined;
 
-export function LoginPrompt({ token }: { token?: string }) {
+export function LoginPrompt({ token, onOpenChange }: { token?: string; onOpenChange?: (open: boolean) => void }) {
   const [requests, setRequests] = useState<LoginRequest[]>([]);
   const [current, setCurrent] = useState<LoginRequest | null>(null);
   const [phase, setPhase] = useState<Phase>('ask');
@@ -40,6 +40,9 @@ export function LoginPrompt({ token }: { token?: string }) {
   const [job, setJob] = useState<CliJob | null>(null);
   const [copied, copy] = useCopy();
   const opened = useRef<string | undefined>(undefined);
+
+  const isOpen = current !== null;
+  useEffect(() => { onOpenChange?.(isOpen); }, [isOpen, onOpenChange]);
 
   const starting = useRef(false);
   const revision = useRef(0);

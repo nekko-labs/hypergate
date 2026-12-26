@@ -38,6 +38,9 @@ const boot = async () => {
       PORT: String(PORT),
       HYPERGATE_NO_KEYCHAIN: '1',
       HYPERGATE_NO_AUTHORIZE: '1',
+      // An agent asking for a missing key brings the app forward. Not from here.
+      HYPERGATE_NO_RAISE: '1',
+      HYPERGATE_NO_NOTIFY: '1',
       // The catalog answers from the bundled snapshot: no pull from vaizer.app.
       HYPERGATE_NO_REMOTE_CATALOG: '1',
     },
@@ -440,6 +443,38 @@ if (deduped.length !== 1) fail(`asking twice must dedupe to one request, got ${d
 if (deduped[0].attempts < 2) fail(`the deduped request should count attempts, got ${deduped[0].attempts}`);
 if (deduped[0].reason !== 'smoke test needs the token') fail(`the later reason should stick: ${JSON.stringify(deduped[0])}`);
 ok('credential_request files once, counts attempts, and keeps the supplied reason');
+
+// A key the vault does not have: the agent names it, the person supplies it.
+const NEW_VALUE = 'smoke-new-key-value-1234567890';
+const askNewKey = async (args) => {
+  const r = await mcp(allowed.token, 'tools/call', { name: 'hypergate__credential_request', arguments: args });
+  return { error: !!(r.body?.error || r.body?.result?.isError), text: JSON.stringify(r.body), data: (() => { try { return JSON.parse(r.body?.result?.content?.[0]?.text ?? '{}'); } catch { return {}; } })() };
+};
+const unknownId = await askNewKey({ id: 'no-such-key' });
+if (!unknownId.error || !unknownId.text.includes('envVar')) fail(`an unknown id should name the other forms: ${unknownId.text}`);
+if (!(await askNewKey({ name: 'x', envVar: 'LD_PRELOAD' })).error) fail('LD_PRELOAD must be refused as a key name');
+const newAsk = await askNewKey({ service: 'stripe', reason: 'smoke: read test invoices' });
+if (!newAsk.data.filed || newAsk.data.allowed || !newAsk.data.url?.includes('#new-key/')) fail(`a missing key should file a request: ${newAsk.text}`);
+const waiting = (await (await fetch(`${BASE}/api/credential-requests`)).json()).newKeys;
+if (waiting?.length !== 1 || waiting[0].envVar !== 'STRIPE_SECRET_KEY') fail(`the new-key request should be listed: ${JSON.stringify(waiting)}`);
+const saveUrl = `${BASE}/api/credential-requests/new/${waiting[0].id}/save`;
+const saveBody = JSON.stringify({ value: NEW_VALUE, allow: true });
+const jsonHeaders = { 'content-type': 'application/json' };
+if ((await fetch(saveUrl, { method: 'POST', headers: jsonHeaders, body: saveBody })).status !== 401) fail('saving a key needs the master token');
+if ((await fetch(saveUrl, { method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${allowed.token}` }, body: saveBody })).status !== 401) fail('an agent token must not save a key');
+if ((await fetch(saveUrl, { method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${master}`, origin: 'https://evil.example' }, body: saveBody })).status !== 403) fail('a cross-origin page must not save a key');
+const saved = await (await fetch(saveUrl, { method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${master}` }, body: saveBody })).json();
+if (!saved.ok || !saved.granted || JSON.stringify(saved).includes(NEW_VALUE)) fail(`save should store and grant, without echoing the value: ${JSON.stringify(saved)}`);
+const askedAfterSave = await askNewKey({ service: 'stripe' });
+if (!askedAfterSave.data.allowed || askedAfterSave.data.id !== saved.credentialId) fail(`the agent should be told it can use the key: ${askedAfterSave.text}`);
+const injected = await (await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${allowed.token}` }, body: JSON.stringify({ ids: [saved.credentialId] }),
+})).json();
+if (injected.env?.STRIPE_SECRET_KEY !== NEW_VALUE) fail('hypergate run should get the new key with no other step');
+for (const path of ['/api/credential-requests', '/api/usage/events?limit=200', '/api/analytics', '/api/credentials'])
+  if ((await (await fetch(`${BASE}${path}`)).text()).includes(NEW_VALUE)) fail(`${path} carries the pasted value`);
+await fetch(`${BASE}/api/credentials/${saved.credentialId}`, { method: 'DELETE', headers: { authorization: `Bearer ${master}` } });
+ok('a missing key is requested by an agent, pasted by a person, and usable at once');
 
 // ── the CLI tools, from an agent's side ──────────────────────────────────────
 // clis_list answers with what is installed; cli_install_request files a request

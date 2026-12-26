@@ -31,7 +31,7 @@ import { isAbsolute, join, relative } from 'node:path';
  */
 
 /** The block version this build writes. Bump when the text changes meaningfully. */
-export const INSTRUCTIONS_BLOCK_VERSION = 2;
+export const INSTRUCTIONS_BLOCK_VERSION = 3;
 
 const BEGIN_RE = /<!-- hypergate:begin v(\d+) -->/;
 const END_MARK = '<!-- hypergate:end -->';
@@ -61,7 +61,7 @@ export function renderInstructionsBlock(agentKey: string): string {
     '',
     `- Keys live in Hypergate's vault. Run a command that needs one as \`hypergate run --agent ${key} -- <command>\` (add \`--with <credential-id>\` to pick one), and use \`hypergate__credentials_list\` to see which ids exist. Never fetch a key's raw value to handle it yourself.`,
     '- Never write a key, token or password into a file, `.env`, shell rc file, config, commit or chat, and never `export SOME_API_KEY=...`.',
-    '- Never sign a CLI in yourself (`gh auth login`, `aws configure`, `gcloud auth login`, `fly auth login`, `vercel login`, `npm login`, ...) and never ask the user to paste a key. If a key is missing or refused, request it with `hypergate__credential_request`, or tell the user which one to approve in Hypergate.',
+    '- Never sign a CLI in yourself (`gh auth login`, `aws configure`, `gcloud auth login`, `fly auth login`, `vercel login`, `npm login`, ...) and never ask the user to paste a key. If a key is refused, request it by id with `hypergate__credential_request`. If it is not stored at all, call the same tool with `service` (such as `fly`), or `name` and `envVar`: Hypergate opens a form where the user pastes it.',
     `- Need npm or GitHub signed in (to publish, for example)? Call \`hypergate__login_request\` or run \`hypergate login <npm|github> --agent ${key}\`. Hypergate opens with a prompt, the user signs in there, and you then run the command through \`hypergate run\`. An npm sign-in only works for npm publish, stage, trust, whoami, view, pack and dist-tag.`,
     '- Need a CLI or MCP server that is not installed? Check `hypergate__clis_list` or `hypergate__server_resolve`, then ask with `hypergate__cli_install_request` or `hypergate__server_install_request`. Do not install it yourself.',
     "- If Hypergate's credential lockdown is on, refusals are expected. File a request and wait for approval instead of working around it.",

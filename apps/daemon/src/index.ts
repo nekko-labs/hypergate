@@ -99,12 +99,15 @@ import {
   serverCheckInputs,
   repinServerArgs,
   currentToolUpdates,
+  NEW_KEY_FORMS,
+  parseNewKeyAsk,
 } from '@hypergate/core';
 import { registryConnections } from '@hypergate/shared';
 import { openStore } from './store.ts';
 import { CredentialVault } from './vault.ts';
 import { AgentInstructions } from './instructions.ts';
 import { CredentialRequestStore } from './requests.ts';
+import { NewKeyDesk } from './new-key-desk.ts';
 import { ServerInstallRequestStore } from './server-requests.ts';
 import { CliInstallRequestStore } from './cli-requests.ts';
 import { CliJobRunner } from './cli-jobs.ts';
@@ -190,6 +193,7 @@ import type {
   CredentialRequestsResponse,
   DeleteCredentialResponse,
   ResolveCredentialRequestResponse,
+  SaveNewKeyRequest,
   RevealCredentialResponse,
   ResolveCredentialsRequest,
   RollCredentialRequest,
@@ -1427,7 +1431,7 @@ const credentialBuiltins = (
       name: 'credential_request',
       title: 'Request access to a credential',
       description:
-        'Ask the user for access to a credential this client may not fetch. Returns a URL to give the user so they can approve it. Filing a request grants nothing by itself; retry credential_env once the user approves.',
+        'Ask the user for a credential. Pass "id" for one that is stored but not allowed. For one that is not stored yet, pass "service" (such as "fly"), or "name" and "envVar" for a service Hypergate has no guide for: Hypergate opens a form where the user pastes the key, so it never enters this conversation. Asking grants nothing by itself; ask again once the user is done, and "allowed": true with an "id" means you can use it.',
       // Files pending state, so not read-only — but idempotent: `file()` keys on
       // (agent, credential) and bumps `attempts` rather than adding a row, so
       // asking twice still leaves the user a single decision to make.
@@ -1435,19 +1439,23 @@ const credentialBuiltins = (
       inputSchema: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: 'Credential id, from credentials_list' },
+          id: { type: 'string', description: 'A stored credential id, from credentials_list' },
+          service: { type: 'string', description: 'A service whose key is not stored yet, such as fly, stripe or openai' },
+          name: { type: 'string', description: 'With envVar: what to call a key for a service Hypergate has no guide for' },
+          envVar: { type: 'string', description: 'With name: the environment variable the command reads, such as ACME_API_KEY' },
+          profile: { type: 'string', description: 'Which account, when the user has several' },
           reason: {
             type: 'string',
-            description: 'One short line on what the key is for. Shown to the user beside the request.',
+            description: 'One short line on what the key is for. Shown to the user beside the request. Never put a secret in it.',
           },
         },
-        required: ['id'],
       },
       call: (args) => {
         const id = String(args.id ?? '').trim();
+        if (!id) return newKeys.ask(args, asker, scope);
         const reason = typeof args.reason === 'string' ? args.reason.slice(0, 200) : undefined;
         const row = vault.get(id);
-        if (!row) throw new Error(`Unknown credential "${id}". Use credentials_list to see what exists.`);
+        if (!row) throw new Error(`Unknown credential "${id}". Use credentials_list to see what exists. ${NEW_KEY_FORMS}`);
         // Already granted: say so rather than filing a request the user would
         // open to find nothing to decide.
         if (scope === '*' || isCredentialAllowed(scope, id))
@@ -1563,8 +1571,30 @@ const githubLogin = new GithubLogin({
 const loginRequests = new LoginRequestStore();
 const loginUrl = (id: string): string => `http://localhost:${PORT}/#login/${encodeURIComponent(id)}`;
 /** When each pending request last brought the window forward, so a retry loop does not keep stealing focus. */
-const loginRaisedAt = new Map<string, number>();
+const raisedAt = new Map<string, number>();
 const LOGIN_RAISE_EVERY_MS = 60_000;
+/** Longer for a key: the person leaves for the provider's site to create one, and may take a while. */
+const NEW_KEY_RAISE_EVERY_MS = 10 * 60_000;
+
+/**
+ * Put a request in front of the person: the window, else a notification, else
+ * nothing (the caller hands out the URL). `onShow` runs only when this call
+ * really brings it forward, not when it did so a moment ago.
+ */
+const bringForward = async (
+  id: string,
+  everyMs: number,
+  title: string,
+  body: string,
+  onShow?: () => void,
+): Promise<FileLoginResponse['shown']> => {
+  const last = raisedAt.get(id);
+  if (last !== undefined && Date.now() - last <= everyMs) return 'window';
+  raisedAt.set(id, Date.now());
+  onShow?.();
+  if ((await raiseManager({ port: PORT, shellBin: shell.shellBin })) !== 'none') return 'window';
+  return shell.notify(title, body) ? 'notification' : 'none';
+};
 
 /**
  * Agents a sign-in in progress will be handed to. Filled when the person
@@ -1576,6 +1606,20 @@ const loginGrants = new Map<LoginService, Set<string>>();
 
 /** The connected agents, owned by the boot scope below; set there once they are loaded. */
 let agentRoster: () => AgentClient[] = () => [];
+
+// ── keys agents need that the vault does not have (new-key-desk.ts) ─────────
+const newKeys = new NewKeyDesk({
+  store: credentialRequests,
+  vault,
+  agents: () => agentRoster(),
+  saveAgents: (clients) => saveClients(clients),
+  lockdown: lockdownOn,
+  namesVisible: () => loadSettings().agentsSeeAllCredentialNames !== false,
+  authorize: (reason) => shell.authorize(reason),
+  recordRefusal: recordLockdownRefusal,
+  show: (id, title, body) => bringForward(id, NEW_KEY_RAISE_EVERY_MS, title, body, () => credentialRequests.markShown(id)),
+  baseUrl: `http://localhost:${PORT}`,
+});
 
 /** Give a finished sign-in to the agents that asked for it, and close their requests. */
 function grantAfterLogin(service: LoginService, credentialId: string): string[] {
@@ -1590,7 +1634,7 @@ function grantAfterLogin(service: LoginService, credentialId: string): string[] 
     granted.push(agent.id);
   }
   if (granted.length) saveClients(clients);
-  for (const r of loginRequests.resolveService(service)) loginRaisedAt.delete(r.id);
+  for (const r of loginRequests.resolveService(service)) raisedAt.delete(r.id);
   return granted;
 }
 
@@ -1676,16 +1720,12 @@ const fileLogin = async (
   }
   const { request } = loginRequests.file({ service, agentId: asker.id, agentName: asker.name, reason });
   const url = loginUrl(request.id);
-  let shown: FileLoginResponse['shown'] = 'none';
-  const last = loginRaisedAt.get(request.id);
-  if (last === undefined || Date.now() - last > LOGIN_RAISE_EVERY_MS) {
-    loginRaisedAt.set(request.id, Date.now());
-    const raised = await raiseManager({ port: PORT, shellBin: shell.shellBin });
-    if (raised !== 'none') shown = 'window';
-    else if (shell.notify(`${asker.name} needs you to sign in to ${request.serviceName}`, 'Open Hypergate to sign in.')) shown = 'notification';
-  } else {
-    shown = 'window';
-  }
+  const shown = await bringForward(
+    request.id,
+    LOGIN_RAISE_EVERY_MS,
+    `${asker.name} needs you to sign in to ${request.serviceName}`,
+    'Open Hypergate to sign in.',
+  );
   return {
     filed: true,
     allowed: false,
@@ -2669,6 +2709,16 @@ if (STDIO_MODE) {
     const credential = vault.get(credentialId);
     if (!agent || !credential || isCredentialAllowed(agent.credentials, credentialId)) return undefined;
     return { agentName: agent.name, credentialName: credential.name };
+  }, (agentId, key) => {
+    const agent = clients.find((c) => c.id === agentId);
+    if (!agent) return undefined;
+    try {
+      // Checked again, not trusted: the file could predate a rule. A custom
+      // name was never saved, so the variable stands in for it.
+      return { agentName: agent.name, ...parseNewKeyAsk(key.service ? { service: key.service } : { name: key.envVar, envVar: key.envVar }) };
+    } catch {
+      return undefined;
+    }
   });
   const persistClients = debounce(() => saveClients(clients), 1500);
   // Update migration: an agent saved under one of Nekko Agent's earlier names
@@ -3868,7 +3918,7 @@ if (STDIO_MODE) {
       if (!request) return json(res, 404, { error: 'not_found' });
       if (loginReqM[2] === 'dismiss') {
         loginRequests.resolve(request.id);
-        loginRaisedAt.delete(request.id);
+        raisedAt.delete(request.id);
         return json(res, 200, { ok: true });
       }
       const flow = request.service === 'npm' ? npmLogin : githubLogin;
@@ -4024,8 +4074,32 @@ if (STDIO_MODE) {
     // answering one is a grant, so it needs the master token like every other
     // vault mutation.
     if (pathname === '/api/credential-requests' && req.method === 'GET') {
-      const out: CredentialRequestsResponse = { requests: credentialRequests.list() };
+      const out: CredentialRequestsResponse = newKeys.list();
       return json(res, 200, out);
+    }
+
+    // The person's answer to "an agent needs a key you have not stored". The
+    // value arrives here, from the manager's own form, and goes to the vault;
+    // the variable and the guide come from the request, not from this body.
+    const newKeyM = /^\/api\/credential-requests\/new\/([^/]+)\/(save|dismiss)$/.exec(pathname);
+    if (newKeyM && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      const id = decodeURIComponent(newKeyM[1]);
+      if (newKeyM[2] === 'dismiss') {
+        if (!newKeys.dismiss(id)) return json(res, 404, { error: 'not_found' });
+        raisedAt.delete(id);
+        return json(res, 200, { ok: true });
+      }
+      let body: Partial<SaveNewKeyRequest>;
+      try {
+        body = JSON.parse(await readBody(req)) as Partial<SaveNewKeyRequest>;
+      } catch {
+        // Not the parser's message: it quotes the text it failed on.
+        return json(res, 400, { error: 'invalid_json' });
+      }
+      const result = await newKeys.save(id, body ?? {});
+      if (result.status === 200) raisedAt.delete(id);
+      return json(res, result.status, result.body);
     }
 
     const credReqM = /^\/api\/credential-requests\/([^/]+)\/(approve|deny)$/.exec(pathname);

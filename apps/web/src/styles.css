@@ -1202,6 +1202,10 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 .login-digits { font-size: 22px; letter-spacing: 0.08em; }
 .login-log { margin: 0; max-height: 120px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--card-2); white-space: pre-wrap; }
 .login-error { margin: 0; color: var(--danger); }
+/* The form for a key an agent needs (NewKeyPrompt.tsx). */
+.nk-field { display: grid; gap: 5px; }
+.nk-field input { width: 100%; }
+.nk-note { margin: 0; }
 .request-dialog {
   margin: auto; width: min(680px, 94vw); max-height: 85vh; padding: 16px;
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper); color: var(--ink);

@@ -1076,9 +1076,53 @@ export interface CredentialRequest {
   attempts: number;
 }
 
-/** Pending requests, newest first (`GET /api/credential-requests`). */
+/**
+ * An agent asking for a key the vault does not have yet.
+ *
+ * Filing one stores and grants nothing: the person pastes the value into the
+ * manager's form, or dismisses it. `name` is the guide's name when `service`
+ * is set and the agent's own words when it is not; `reason` is always the
+ * agent's. Neither is ever a link.
+ */
+export interface NewKeyRequest {
+  id: string;
+  /** The guide that covers this key. Absent for a key the agent named itself. */
+  service?: string;
+  envVar: string;
+  name: string;
+  /** The account the agent asked for. */
+  profile?: string;
+  agentId: string;
+  agentName: string;
+  reason?: string;
+  askedAt: string;
+  attempts: number;
+  /** When Hypergate last put the form in front of the person. Absent: it waits in the list. */
+  shownAt?: string;
+}
+
+/** `POST /api/credential-requests/new/:id/save`. The variable and guide come from the request, never from this body. */
+export interface SaveNewKeyRequest {
+  value: string;
+  /** Also grant the key to the agent that asked. */
+  allow: boolean;
+  /** For a key with no guide: what to call it, and which programs may use it. */
+  name?: string;
+  programs?: string[];
+}
+
+export interface SaveNewKeyResponse {
+  ok: true;
+  credentialId: string;
+  granted: boolean;
+  consent?: 'approved' | 'unavailable';
+}
+
+/** Pending requests, oldest first (`GET /api/credential-requests`). */
 export interface CredentialRequestsResponse {
   requests: CredentialRequest[];
+  /** Keys agents need that are not stored yet. */
+  newKeys: NewKeyRequest[];
 }
 
 /** What approving or denying a request did. */

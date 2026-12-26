@@ -19,6 +19,7 @@ export * from './connect.js';
 export * from './agents.js';
 export * from './agent-instructions.js';
 export * from './credentials.js';
+export * from './new-key.js';
 export * from './oauth.js';
 export * from './account.js';
 export * from './update.js';

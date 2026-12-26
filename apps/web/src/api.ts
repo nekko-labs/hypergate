@@ -38,7 +38,7 @@ import type {
   InstructionsWriteResponse,
   ToolUpdatesInfo,
 } from '@hypergate/shared';
-import type { GithubLoginStatus, LoginRequestsResponse, NpmLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
+import type { SaveNewKeyRequest, SaveNewKeyResponse, GithubLoginStatus, LoginRequestsResponse, NpmLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
 
 // Dev proxies /api → daemon; in a packaged build set VITE_DAEMON_URL.
 const BASE = (import.meta.env.VITE_DAEMON_URL ?? '').replace(/\/$/, '');
@@ -371,6 +371,36 @@ const masterCall = async <T>(method: string, path: string, token: string): Promi
   const body = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(body.error ?? `${res.status}`);
   return body;
+};
+
+/** Keys agents need that are not stored yet (new-key-desk.ts in the daemon). */
+export const newKeyApi = {
+  /** A refusal at the OS prompt is a result, not a transport error, so the body always comes back. */
+  save: async (
+    id: string,
+    body: SaveNewKeyRequest,
+    token: string,
+  ): Promise<SaveNewKeyResponse | { ok: false; error: string; consent?: 'denied' | 'error' }> => {
+    try {
+      const res = await fetch(`${BASE}/api/credential-requests/new/${encodeURIComponent(id)}/save`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      const out = await res.json();
+      return res.ok ? out : { ok: false, error: out.error ?? 'Could not store the key.', consent: out.consent };
+    } catch {
+      return { ok: false, error: 'Could not reach Hypergate. Try again.' };
+    }
+  },
+  dismiss: async (id: string, token: string): Promise<boolean> => {
+    const res = await fetch(`${BASE}/api/credential-requests/new/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+    // Already gone counts: there is nothing left to dismiss.
+    return !!res && (res.ok || res.status === 404);
+  },
 };
 
 /** Sign-ins agents asked for (login-requests.ts in the daemon). */

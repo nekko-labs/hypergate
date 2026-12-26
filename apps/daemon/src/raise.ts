@@ -48,6 +48,8 @@ const startApp = (bin: string): boolean => {
 };
 
 export const raiseManager = async (deps: RaiseDeps): Promise<RaiseOutcome> => {
+  // Same contract as HYPERGATE_NO_NOTIFY: a test daemon must not open the developer's real app.
+  if (process.env.HYPERGATE_NO_RAISE === '1') return 'none';
   if (await (deps.send ?? sendOpen)(deps.port + 1)) return 'window';
   const bin = deps.shellBin();
   if (bin && (deps.spawnApp ?? startApp)(bin)) return 'started';

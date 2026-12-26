@@ -357,9 +357,9 @@ The keys themselves — API keys and access tokens for the CLIs and MCP servers 
 | Sign in with GitHub | One OAuth login for the person's own GitHub account gives one token that reaches every org and repo the account can already see, so there is no fine-grained token to make per org. **Sign in with GitHub** in Credentials, or `hypergate cred github-login`, starts it with `POST /api/github/login` (master token; under lockdown, a person confirms first). The daemon runs the person's installed `gh` with documented flags only (`auth login --web --insecure-storage --expiring=false --skip-ssh-key --git-protocol https --scopes workflow`), with `GH_CONFIG_DIR` set to a throwaway 0700 folder under `~/.hypergate/tmp` and stdin closed. The panel and CLI show the one-time code and link to github.com/login/device. Once the person approves, the daemon reads the token with `gh auth token`, stores it, and deletes the folder. The folder is also deleted on failure, cancel, or the 15-minute code expiry. The token never touches gh's keyring, the person's real gh config, or their git config: non-interactive gh skips its credential-helper and SSH prompts. `--expiring=false` matters because the vault keeps a copy, and an 8-hour token that only gh can refresh would go stale there. By default the token replaces the stored GitHub credential's value, so its grants and server references carry over and those servers restart. `--into <id>` picks a different credential and `--new` adds one. Scopes: gh's minimum (`repo`, `read:org`, `gist`) plus `workflow`. GitHub lists the grant under the **GitHub CLI** OAuth app, so an org that restricts OAuth apps has to allow GitHub CLI, and a SAML SSO org may ask the person to authorize it. Hypergate never copies gh's OAuth client id into its own code, because that would present Hypergate as GitHub CLI. A native device flow under Hypergate's own OAuth app is the planned second path | shipped | unreleased |
 | Multi-value credentials | Credentials that are a pair (e.g. `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`) — the one-value model deliberately excludes AWS for now rather than shipping a broken guide. Google Cloud is out for the same reason (`GOOGLE_APPLICATION_CREDENTIALS` is a file path) and Clerk for a different one (its dashboard root has no stable anonymous URL to link) | planned | later |
 
-#### Asking for a key the vault does not have yet (planned)
+#### Asking for a key the vault does not have yet (shipped, unreleased)
 
-An agent can ask for access to a stored key, but it cannot ask for one that is missing: `hypergate__credential_request` answers `Unknown credential`, and the agent's only move is to ask the person to paste the key into the chat. With this change the agent names the key it needs, Hypergate opens on a form for it, and the person pastes the value there.
+An agent used to be able to ask only for a stored key. For a missing one its only move was to ask the person to paste it into the chat. Now the agent names the key it needs, Hypergate opens on a form for it, and the person pastes the value there.
 
 It works for every connected agent, because the request is a tool on Hypergate's own gateway.
 
@@ -371,16 +371,16 @@ It works for every connected agent, because the request is a tool on Hypergate's
 | `service`, such as `fly` | A key that has a guide |
 | `name` and `envVar` | Any other key |
 
-An optional `profile` asks for a certain account. An unknown `id` now names these two forms in its error. We extend the existing tool so an agent has one place to ask for a key.
+An optional `profile` asks for a certain account, and then only a key labelled with that profile matches. An unknown `id` now names these two forms in its error. We extend the existing tool so an agent has one place to ask for a key.
 
 **What happens:**
 
 1. If the agent can already use a matching key, the tool returns `allowed: true` and its id. Nothing is filed.
-2. If a matching key is stored but not granted, it becomes an ordinary access request.
-3. Otherwise Hypergate files a new-key request and brings its window forward, as `login_request` does. If the window cannot open, it sends a notification. The tool returns a URL the agent can give the person.
+2. If a matching key is stored but not granted, it becomes an ordinary access request. If several match, the tool lists them and asks for an `id`. When agents may not see credential names, it names none.
+3. Otherwise Hypergate files a new-key request and brings its window forward, as `login_request` does. If the window cannot open, it sends a notification. The tool returns a URL the agent can give the person. A repeat brings the window forward at most once every 10 minutes, because the person may be on the provider's site creating the key.
 4. npm and GitHub sign-ins go to `login_request`, and the tool says so.
 
-**What the person sees.** The Add credential form, headed with the agent's name and its reason, with the service, environment variable and **Get it** link filled in from the guide. They paste the value and choose **Save and allow**, **Save only** or **Dismiss**. Save and allow stores the key and grants it to that agent in one step. Under lockdown the OS confirms once, with a prompt that names the key and the agent.
+**What the person sees.** The Add credential form, headed with the agent's name and its reason, with the service, environment variable and **Get it** link filled in from the guide. They paste the value and choose **Save and allow**, **Save only** or **Dismiss**. Save and allow stores the key and grants it to that agent in one step, after one OS prompt that names the key and the agent (every grant asks, with lockdown on or off). Save only asks the OS only under lockdown. If the prompt is declined, nothing is stored or granted. Closing the form is not an answer: the request waits in the Credentials list with **Add key** and **Dismiss**.
 
 **What the agent gets.** The id and `allowed: true` the next time it asks, or a note that the person dismissed it. The value never appears in the request or its result. Whether the agent can read it later follows the existing rules: under lockdown it cannot.
 
@@ -389,15 +389,20 @@ An optional `profile` asks for a certain account. An unknown `id` now names thes
 - A request grants nothing and stores nothing. Only the person's save does.
 - An agent's words are shown as its words. Links come only from a guide, so an agent cannot put its own link on the form.
 - `envVar` must be a plain variable name. Names that change how programs start (`PATH`, `LD_*`, `DYLD_*`, `NODE_OPTIONS` and similar) are refused.
-- A key with a guide is bound to the guide's programs. Any other key is bound to none until the person picks one, and the form asks for it under lockdown.
+- A key with a guide is bound to the guide's programs. Any other key, or one whose guide has no program, is bound to none until the person picks one, and the form asks for it under lockdown.
 - The same agent asking for the same key again adds to one row. New-key requests share the limit of 50 pending requests and the 24-hour lifetime.
 - The daemon saves the agent, service or variable name, time and attempts. The reason and a custom name stay in memory. After a restart the row shows the variable name.
-- After a dismissal, the same request does not bring the window forward again for an hour.
+- After a dismissal, the same request does not bring the window forward again for an hour. It is listed, and the agent is told it was dismissed. A restart forgets the dismissal.
+- When the key arrives another way (the Add credential form, a sign-in, another agent's request), what is left becomes an access request.
 - Saving needs the master token and a same-origin request, like every other vault change.
 
 **Limits.** The person decides whether the key is worth handing over. An agent can still ask for a key it has no need for, which is why the form shows who asked and why. With lockdown off, an allowed agent can read the value.
 
-**Not in this change:** key files and multi-line values (`GOOGLE_APPLICATION_CREDENTIALS`, an Apple `.p8`), and keys that come in pairs (AWS). The first need a form field that keeps line breaks and a way to give a program a file. The second need more than one value per key; see Multi-value credentials above.
+**Not in this change:** key files and multi-line values (`GOOGLE_APPLICATION_CREDENTIALS`, an Apple `.p8`), which the form refuses rather than breaks, and keys that come in pairs (AWS). The first need a form field that keeps line breaks and a way to give a program a file. The second need more than one value per key; see Multi-value credentials above.
+
+**Code:** rules in `packages/core/src/new-key.ts`, the flow in `apps/daemon/src/new-key-desk.ts`, the form in `apps/web/src/components/NewKeyPrompt.tsx`.
+
+**Not verified yet:** the window coming forward and a real Touch ID or Windows Hello prompt from an installed app, on macOS and Windows. Tests use a stand-in for the app and the prompt.
 
 **Done when:**
 

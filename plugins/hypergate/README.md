@@ -50,6 +50,10 @@ which files a request in the manager and returns a link. Open the link, press
 **Approve**, and Claude Code's next attempt succeeds. Nothing is granted by the
 request itself, and every fetch, refusal and reveal shows up in Analytics.
 
+If the key is not stored at all, Claude Code names the service instead, and Hypergate
+opens a form where you paste it. The key goes straight to the vault, not through the
+conversation.
+
 Claude Code can see the *names* of keys it has not been granted, so that it can ask
 for them by name. It never sees a value, or even the masked hint. Turn off **Agents
 can see credential names** in Settings if you would rather it saw only what you have
