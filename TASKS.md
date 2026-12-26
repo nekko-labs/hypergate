@@ -1127,3 +1127,14 @@ Philip: move the manager footer's font attribution into new documentation, add a
 - [x] **Tests** (`apps/site/scripts/build-docs.test.mjs`, in the site's `npm test`): every page builds with no unresolved link, `llms.txt` and `sitemap.xml` are current, every page has a description of 160 characters or fewer. · Added: 2026-12-12 · Done: 2026-12-12
 - [ ] **Hermes agent icon** (`apps/web/public/marks/hermes.png`): no license or source recorded in ASSETS.md or NOTICE.txt. Find its source and license, then add it to ASSETS.md, the notices and both licenses pages, or replace it. · Added: 2026-12-12
 - [ ] **Full third-party notices in the app**: the daemon bundle inlines the MCP SDK and Zod, the manager bundles React, the shell links its crates, and the standalone daemon embeds Node.js, but no file with their license texts ships. Generate one at build time (npm license files plus `cargo about` or similar) and link it from `licenses.html`. · Added: 2026-12-12
+
+## Agents ask for a key the vault does not have
+
+Today `credential_request` only knows stored keys, so an agent that needs a new one asks for it in the chat. Spec: [Asking for a key the vault does not have yet](SPEC.md#310-credential-vault-shipped).
+
+- [x] **Spec**: the request, the form, what is stored and the limits. · Added: 2026-12-26 · Done: 2026-12-26
+- [ ] **Core**: accept `service` or `name` + `envVar` in `credential_request`, refuse unsafe variable names, and keep new-key requests in the pending store with its limit and lifetime. · Added: 2026-12-26
+- [ ] **Daemon**: the four outcomes, bringing the window forward (shared with `fileLogin`), and one route that saves and grants with a single OS prompt under lockdown. · Added: 2026-12-26
+- [ ] **Manager**: the Add credential form opened by a request, with Save and allow, Save only and Dismiss. Design frames first. · Added: 2026-12-26
+- [ ] **Guidance**: gateway instructions in both lockdown modes, the instruction block Hypergate writes for agents, and the docs hub pages. · Added: 2026-12-26
+- [ ] **Later**: key files and multi-line values, then pairs. · Added: 2026-12-26
