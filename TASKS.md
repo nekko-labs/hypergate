@@ -1130,11 +1130,12 @@ Philip: move the manager footer's font attribution into new documentation, add a
 
 ## Agents ask for a key the vault does not have
 
-Today `credential_request` only knows stored keys, so an agent that needs a new one asks for it in the chat. Spec: [Asking for a key the vault does not have yet](SPEC.md#310-credential-vault-shipped).
+`credential_request` only knew stored keys, so an agent that needed a new one asked for it in the chat. Spec: [Asking for a key the vault does not have yet](SPEC.md#310-credential-vault-shipped).
 
 - [x] **Spec**: the request, the form, what is stored and the limits. · Added: 2026-12-26 · Done: 2026-12-26
-- [ ] **Core**: accept `service` or `name` + `envVar` in `credential_request`, refuse unsafe variable names, and keep new-key requests in the pending store with its limit and lifetime. · Added: 2026-12-26
-- [ ] **Daemon**: the four outcomes, bringing the window forward (shared with `fileLogin`), and one route that saves and grants with a single OS prompt under lockdown. · Added: 2026-12-26
-- [ ] **Manager**: the Add credential form opened by a request, with Save and allow, Save only and Dismiss. Design frames first. · Added: 2026-12-26
-- [ ] **Guidance**: gateway instructions in both lockdown modes, the instruction block Hypergate writes for agents, and the docs hub pages. · Added: 2026-12-26
+- [x] **Core**: accept `service` or `name` + `envVar` in `credential_request`, refuse unsafe variable names, and keep new-key requests in the pending store with its limit and lifetime. · Added: 2026-12-26 · Done: 2026-12-26
+- [x] **Daemon**: the four outcomes, bringing the window forward (shared with `fileLogin`), and one route that saves and grants with a single OS prompt under lockdown. · Added: 2026-12-26 · Done: 2026-12-26
+- [x] **Manager**: the Add credential form opened by a request, with Save and allow, Save only and Dismiss. Design frames first. · Added: 2026-12-26 · Done: 2026-12-26
+- [x] **Guidance**: gateway instructions in both lockdown modes, the instruction block Hypergate writes for agents, and the docs hub pages. · Added: 2026-12-26 · Done: 2026-12-26
+- [ ] **Check in the installed app**: the window comes forward and the real OS prompt shows, on macOS and Windows. · Added: 2026-12-26
 - [ ] **Later**: key files and multi-line values, then pairs. · Added: 2026-12-26

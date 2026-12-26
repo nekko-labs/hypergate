@@ -29,6 +29,7 @@ import type {
   CredentialGuideInfo,
   CredentialInfo,
   CredentialRequest,
+  NewKeyRequest,
   OAuthAppInfo,
   ConnectShell,
   ConnectTargetStatus,
@@ -58,7 +59,7 @@ import {
   resolveRegistryConnection,
   searchGuides,
 } from '@hypergate/shared';
-import { api } from './api';
+import { newKeyApi, api } from './api';
 import { AdviceNote } from './components/AdviceNote';
 import { NekkoLabsChip } from './components/NekkoLabsChip';
 import { Dialog } from './components/Dialog';
@@ -78,7 +79,9 @@ import { useToast } from './toast';
 import { AmbientPanel } from './components/AmbientPanel';
 import { NpmLoginPanel } from './components/NpmLoginPanel';
 import { GithubLoginPanel } from './components/GithubLoginPanel';
+import { GuideHint } from './components/GuideHint';
 import { LoginPrompt } from './components/LoginPrompt';
+import { NewKeyPrompt } from './components/NewKeyPrompt';
 import { AlertSettings } from './components/AlertSettings';
 import { MANAGER_VIEWS, trackManagerFeature, useManagerUsageReports, type ManagerView as View } from './manager-analytics';
 type ServerSection = 'agents' | 'mcp-servers' | 'cli' | 'credentials';
@@ -464,12 +467,20 @@ export function App() {
   // agent can file one while the user is looking at a different page.
   const [reviewing, setReviewing] = useState(false);
   const [credRequests, setCredRequests] = useState<CredentialRequest[]>([]);
+  // Keys agents need that are not stored yet, from the same list.
+  const [newKeys, setNewKeys] = useState<NewKeyRequest[]>([]);
+  const [openKey, setOpenKey] = useState<string | undefined>();
+  const [loginOpen, setLoginOpen] = useState(false);
+  const waitingKeys = credRequests.length + newKeys.length;
   useEffect(() => {
-    if (!credRequests.length) setReviewing(false);
-  }, [credRequests.length]);
+    if (!waitingKeys) setReviewing(false);
+  }, [waitingKeys]);
   const refreshCredRequests = useCallback(() => {
-    void api.credentialRequests().then((r) => setCredRequests(r.requests)).catch(() => {});
+    void api.credentialRequests().then((r) => { setCredRequests(r.requests); setNewKeys(r.newKeys ?? []); }).catch(() => {});
   }, []);
+  // The review dialog sits above everything, so it steps aside for the form.
+  const onKeyFormOpen = useCallback(() => setReviewing(false), []);
+  const onKeyFormClosed = useCallback(() => setOpenKey(undefined), []);
   // Pending CLI install requests, held here for the same reasons.
   const [cliRequests, setCliRequests] = useState<CliInstallRequest[]>([]);
   const refreshCliRequests = useCallback(() => {
@@ -481,19 +492,30 @@ export function App() {
     void api.serverRequests().then((r) => setServerRequests(r.requests)).catch(() => {});
   }, []);
   useEffect(() => {
-    refreshCredRequests();
     refreshCliRequests();
     refreshServerRequests();
     // Polled, not pushed: the daemon has no channel to the page, and a request
     // is only interesting on a human timescale. 10s is well inside the window
     // where an agent is still waiting to retry.
     const t = setInterval(() => {
-      refreshCredRequests();
       refreshCliRequests();
       refreshServerRequests();
     }, 10_000);
     return () => clearInterval(t);
-  }, [refreshCredRequests, refreshCliRequests, refreshServerRequests]);
+  }, [refreshCliRequests, refreshServerRequests]);
+  useEffect(() => {
+    refreshCredRequests();
+    // Sooner than the others: a request for a missing key brings this window
+    // forward, and the form should be there when it arrives.
+    const t = setInterval(refreshCredRequests, 3_000);
+    window.addEventListener('focus', refreshCredRequests);
+    window.addEventListener('hashchange', refreshCredRequests);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', refreshCredRequests);
+      window.removeEventListener('hashchange', refreshCredRequests);
+    };
+  }, [refreshCredRequests]);
 
   // The OS's answer about proving who is at the keyboard, which decides whether
   // Reveal is offered at all. Fetched once: it cannot change while we run.
@@ -722,7 +744,16 @@ export function App() {
   return (
     <div className={inShell ? `app app-shell app-${shell!.platform}` : 'app'}>
       <CloseChoice />
-      <LoginPrompt token={gateway?.token} />
+      <LoginPrompt token={gateway?.token} onOpenChange={setLoginOpen} />
+      <NewKeyPrompt
+        token={gateway?.token}
+        requests={newKeys}
+        hold={loginOpen}
+        openId={openKey}
+        onOpen={onKeyFormOpen}
+        onClosed={onKeyFormClosed}
+        onChange={() => { refreshCredRequests(); refreshAgents(); }}
+      />
       {/* In the desktop shell this strip *is* the window's title bar: the mark
           sits in the top-left corner of the window, the controls run to the
           top-right, and the window buttons continue that line rather than
@@ -732,16 +763,16 @@ export function App() {
           <GateMark />
           <span className="wordmark">Hypergate</span>
           <div className="spacer" />
-          {credRequests.length > 0 && (
+          {waitingKeys > 0 && (
             <button
               type="button"
               className="btn sm request-review"
               title="Review pending credential requests"
-              aria-label={`Review pending credential requests: ${credRequests.length}`}
+              aria-label={`Review pending credential requests: ${waitingKeys}`}
               onClick={() => setReviewing(true)}
             >
-              <span className="n-badge">{credRequests.length}</span>
-              {credRequests.length === 1 ? 'Request' : 'Requests'}
+              <span className="n-badge">{waitingKeys}</span>
+              {waitingKeys === 1 ? 'Request' : 'Requests'}
             </button>
           )}
           <div className="topbar-tools">
@@ -753,7 +784,7 @@ export function App() {
         </div>
       </header>
 
-      {reviewing && credRequests.length > 0 && (
+      {reviewing && waitingKeys > 0 && (
         <dialog
           className="request-dialog"
           aria-label="Credential requests"
@@ -764,7 +795,7 @@ export function App() {
             <strong>Credential requests</strong>
             <button className="btn sm" autoFocus>Close</button>
           </form>
-          <PendingRequests requests={credRequests} token={gateway?.token} onChange={() => {
+          <PendingRequests requests={credRequests} newKeys={newKeys} onAddKey={setOpenKey} token={gateway?.token} onChange={() => {
             refreshCredRequests();
             refreshAgents();
           }} />
@@ -797,9 +828,9 @@ export function App() {
                       >
                         {section.label}
                         {/* Keep the section count in sync with the top bar. */}
-                        {section.id === 'credentials' && credRequests.length > 0 && (
+                        {section.id === 'credentials' && waitingKeys > 0 && (
                           <span className="n-badge" title="Agents waiting for credential access">
-                            {credRequests.length}
+                            {waitingKeys}
                           </span>
                         )}
                         {section.id === 'mcp-servers' && serverRequests.length > 0 && (
@@ -1003,6 +1034,8 @@ export function App() {
                     onAgentsChange={refreshAgents}
                     authorize={authorize}
                     requests={credRequests}
+                    newKeys={newKeys}
+                    onAddKey={setOpenKey}
                     onRequestsChange={refreshCredRequests}
                   />
                 </section>
@@ -1863,7 +1896,7 @@ function ServerAgents({ server, agents, onChange }: { server: ServerStatus; agen
  * the API, so every row shows metadata + a masked hint. Rolling and deleting
  * live here; per-agent grants mirror the per-server switches.
  */
-function CredentialsSection({ agents, token, onAgentsChange, authorize, requests, onRequestsChange }: {
+function CredentialsSection({ agents, token, onAgentsChange, authorize, requests, newKeys, onAddKey, onRequestsChange }: {
   agents: AgentClientInfo[];
   /** Master gateway token — required for every vault mutation. */
   token?: string;
@@ -1872,6 +1905,9 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
   authorize?: AuthorizeCapability;
   /** Pending access requests, polled by the parent so the nav badge agrees. */
   requests: CredentialRequest[];
+  /** Keys agents need that are not stored yet. */
+  newKeys: NewKeyRequest[];
+  onAddKey: (requestId: string) => void;
   onRequestsChange: () => void;
 }) {
   const [creds, setCreds] = useState<CredentialInfo[] | null>(null);
@@ -1881,7 +1917,8 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
     void api.credentials().then(setCreds).catch(() => setCreds([]));
     void api.credentialGuides().then(setGuides).catch(() => {});
   }, []);
-  useEffect(() => { load(); }, [load]);
+  // Answering a request for a missing key adds a row from outside this section.
+  useEffect(() => { load(); }, [load, newKeys.length]);
 
   // The credential a deep link asked us to focus. An agent's refusal hands the
   // user a URL, and landing on the page with fifty rows and no idea which one
@@ -1908,8 +1945,8 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
         can also fetch a key through the gateway's <span className="mono">hypergate__credential_env</span> tool.
       </p>
       <LockdownToggle token={token} />
-      {requests.length > 0 && (
-        <PendingRequests requests={requests} token={token} onChange={() => { onRequestsChange(); load(); onAgentsChange(); }} />
+      {requests.length + newKeys.length > 0 && (
+        <PendingRequests requests={requests} newKeys={newKeys} onAddKey={onAddKey} token={token} onChange={() => { onRequestsChange(); load(); onAgentsChange(); }} />
       )}
       <AmbientPanel token={token} onImported={load} />
       {creds && <GithubLoginPanel token={token} creds={creds} onStored={load} />}
@@ -1978,8 +2015,10 @@ function useCredentialDeepLink(): string | undefined {
  * a secret by hand. Now the refusal lands here, naming who asked, for what, and
  * how long they have been stuck, with the two buttons that end it.
  */
-function PendingRequests({ requests, token, onChange }: {
+function PendingRequests({ requests, newKeys, onAddKey, token, onChange }: {
   requests: CredentialRequest[];
+  newKeys: NewKeyRequest[];
+  onAddKey: (requestId: string) => void;
   token?: string;
   onChange: () => void;
 }) {
@@ -2022,15 +2061,48 @@ function PendingRequests({ requests, token, onChange }: {
     setBusy(null);
   };
 
+  const dismiss = async (r: NewKeyRequest) => {
+    if (!token) return;
+    setBusy(r.id);
+    if (await newKeyApi.dismiss(r.id, token)) onChange();
+    else toast.show('Could not dismiss the request', 'error');
+    setBusy(null);
+  };
+  const count = requests.length + newKeys.length;
+
   return (
     <div className="panel cred-requests" ref={reveal}>
       <div className="row between wrap-gap" style={{ marginBottom: 6 }}>
         <span className="server-name">
-          {requests.length === 1 ? 'An agent is asking for a key' : `${requests.length} agents are asking for keys`}
+          {count === 1 ? 'An agent is asking for a key' : `${count} requests for keys`}
         </span>
-        <span className="small muted">Approving grants exactly this one credential to exactly this one agent.</span>
+        {requests.length > 0 && (
+          <span className="small muted">Approving grants exactly this one credential to exactly this one agent.</span>
+        )}
       </div>
       <div className="list">
+        {newKeys.map((r) => (
+          <div key={r.id} className="list-row">
+            <div className="row between wrap-gap">
+              <div className="row wrap-gap" style={{ gap: 8, flex: 1, minWidth: 220 }}>
+                <span className="pill pill-starting"><span className="dot" />waiting</span>
+                <span className="server-name">{r.agentName}</span>
+                <span className="small muted">needs a new key</span>
+                <span className="chip">{r.name}</span>
+                {r.attempts > 1 && <span className="small muted" title="How many times it has asked">asked {r.attempts}×</span>}
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn sm btn-primary" disabled={busy === r.id || !token} onClick={() => onAddKey(r.id)}>Add key</button>
+                <button className="btn sm" disabled={busy === r.id || !token} onClick={() => void dismiss(r)}>Dismiss</button>
+              </div>
+            </div>
+            {/* Agent-supplied text. Rendered as text, never as markup. */}
+            {r.reason && <div className="small" style={{ marginTop: 4 }}>“{r.reason}”</div>}
+            <div className="small muted" style={{ marginTop: 3 }}>
+              Asked {new Date(r.askedAt).toLocaleTimeString()} · <span className="mono">{r.envVar}</span>
+            </div>
+          </div>
+        ))}
         {requests.map((r) => (
           <div key={r.id} className="list-row">
             <div className="row between wrap-gap">
@@ -2135,23 +2207,6 @@ function CredentialProfile({ c, token, onChange }: { c: CredentialInfo; token?: 
         Pick which folders use it with <span className="mono">hypergate profile rule github.com/&lt;owner&gt; &lt;profile&gt;</span> (or a path).
       </div>
     </>
-  );
-}
-
-/** How to get this credential, shown in the add flow and beside Replace value. */
-function GuideHint({ g }: { g: CredentialGuideInfo }) {
-  const [, copy] = useCopy();
-  return (
-    <span className="row wrap-gap" style={{ gap: 8 }}>
-      {g.createUrl && (
-        <a className="btn sm" href={g.createUrl} target="_blank" rel="noreferrer">Get it ↗</a>
-      )}
-      {g.createCommand && (
-        <button className="chip mono" title="Copy the command" onClick={() => copy(`guide-${g.service}`, g.createCommand!)}>
-          $ {g.createCommand} ⧉
-        </button>
-      )}
-    </span>
   );
 }
 

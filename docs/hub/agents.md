@@ -27,11 +27,12 @@ hypergate --json cli ls                 # installed CLIs
 
 | Missing | Check | Request |
 | --- | --- | --- |
-| A key | `hypergate__credentials_list` | `hypergate__credential_request` `{id, reason}` |
+| Access to a stored key | `hypergate__credentials_list` | `hypergate__credential_request` `{id, reason}` |
+| A key that is not stored | `hypergate__credentials_list` | `hypergate__credential_request` `{service, reason}`, or `{name, envVar, reason}` with no guide |
 | A CLI | `hypergate__clis_list` | `hypergate__cli_install_request` `{id, reason}` |
 | An MCP server | `hypergate__server_resolve` `{name}` | `hypergate__server_install_request` `{name, reason}` |
 
-Each request returns a URL. Tell the user to open it and approve. Requests expire after an hour and are lost if the daemon restarts, so file again if needed. Repeated requests for the same item are merged.
+Each request returns a URL. Tell the user to open it and approve. Key requests expire after a day. The others expire after an hour and are lost if the daemon restarts, so file again if needed. Repeated requests for the same item are merged.
 
 Details: [Built-in gateway tools](gateway-tools.md).
 

@@ -6,7 +6,7 @@ Every connected agent sees these tools beside its servers' tools. The `hypergate
 | --- | --- | --- |
 | `hypergate__credentials_list` | none | Credential metadata, never values: `id`, `name`, `service`, `envVar`, `profile`, `allowed`. Credentials you can't use are listed with a request URL. |
 | `hypergate__credential_env` | `id` | Lockdown off: the env var map and value. Lockdown on: env var names, bound programs and the `hypergate run` line to use. Not granted: files a request and returns its URL. |
-| `hypergate__credential_request` | `id`, `reason?` | A request URL. |
+| `hypergate__credential_request` | `id`, or `service` (such as `fly`), or `name` and `envVar`; `profile?`, `reason?` | A request URL. For a key that is not stored yet, Hypergate opens a form where the user pastes it. `allowed: true` and an `id` when you can already use a match. |
 | `hypergate__login_request` | `service` (`npm`, `github`), `reason?` | Opens Hypergate with a sign-in prompt for the user. `allowed: true` when a sign-in is already usable. |
 | `hypergate__clis_list` | `query?` | Installed CLIs with version and update status. With `query`, also npm and Homebrew matches. |
 | `hypergate__cli_install_request` | `id`, or `channel` (`npm`, `brew`) and `package`; `reason?` | A request URL. Approving runs the install with a visible log. |
@@ -27,4 +27,4 @@ Every connected agent sees these tools beside its servers' tools. The `hypergate
 
 ## Requests
 
-Requests are held in memory for one hour, up to 50 at a time, merged per agent and item. Approve or deny them in the manager. Approving a credential request always asks for OS confirmation.
+CLI, server and sign-in requests are held in memory for one hour. Credential requests last 24 hours and survive a restart. Each kind holds up to 50 at a time, merged per agent and item. Approve or deny them in the manager. Approving a credential request, or saving a new key and allowing it, always asks for OS confirmation.

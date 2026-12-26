@@ -34,6 +34,18 @@ The id is a slug of the name, such as `fly-io-api-token`. Find ids with `cred ls
 
 **Sign in with GitHub** (or `hypergate cred github-login`) stores one token that reaches every org and repo your account can see. It uses your installed `gh` in a throwaway config folder.
 
+## Keys agents ask for
+
+An agent that needs a key you have not stored calls `hypergate__credential_request` with a service (`fly`), or a name and environment variable for a service without a guide. Hypergate comes to the front with a form that says which agent is asking and why. Paste the key there, not in the chat.
+
+- **Save and allow** stores the key and lets that agent use it. Your computer asks you to confirm once.
+- **Save only** stores it without allowing the agent.
+- **Dismiss** tells the agent no. Hypergate won't come forward for the same request again for an hour.
+
+Closing the form keeps the request waiting under **Credentials**. The **Get it** link always comes from Hypergate's guide, never from the agent. With lockdown on, a key with no guide also needs the name of the program that may use it.
+
+The form takes one-line keys. It refuses key files such as a `.p8`, and names that change how programs run, such as `PATH` or `NODE_OPTIONS`.
+
 ## Sign-ins agents ask for
 
 An agent that needs npm or GitHub signed in asks Hypergate instead of running `npm login` or `gh auth login`: it calls `hypergate__login_request`, or runs `hypergate login npm --agent <id>`. Hypergate brings its window to the front with a prompt naming the agent and what the sign-in is for. If the CLI is missing, the prompt installs it first.
