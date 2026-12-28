@@ -22,6 +22,7 @@ test('only known labels under current consent leave the device; withdrawal rotat
   a.track('page_view', 'home'); assert.equal(calls.length, 0); assert.equal(values.size, 0);
   a.setConsent('granted'); a.track('page_view', 'private-path'); a.track('toString','home'); manager.track('view_opened','settings');
   assert.equal(calls.length, 0);
+  a.track('page_leave','private-path'); assert.equal(calls.length,0);
   a.track('download_clicked','other'); assert.equal(calls.length,1);
   const [url, options] = calls[0]; const event = JSON.parse(options.body);
   assert.equal(url, `${config.host}/i/v0/e/`); assert.equal(options.referrerPolicy, 'no-referrer'); assert.equal(options.credentials,'omit');

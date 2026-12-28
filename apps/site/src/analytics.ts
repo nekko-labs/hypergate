@@ -114,7 +114,15 @@ export function initSiteAnalytics(page: Page): void {
   close.addEventListener('click', () => settings.close());
   manage.hidden = false;
   window.addEventListener('storage', sync);
-  window.addEventListener('pageshow', sync);
+  window.addEventListener('pageshow', (event) => {
+    // Back/forward cache: the same document is a new visit.
+    if (event.persisted) pageRecorded = false;
+    sync();
+  });
+  // Pairs with page_view, so a visit has an end. track() drops it if consent was withdrawn.
+  window.addEventListener('pagehide', () => {
+    if (pageRecorded) analytics.track('page_leave', page);
+  });
   sync();
 
   if (!analytics.available()) return;

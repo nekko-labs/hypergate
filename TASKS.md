@@ -612,6 +612,7 @@ Measure adoption without exporting local gateway activity. See [SPEC §3.14](SPE
 - [x] Add a separate, reversible opt-in for coarse native Manager usage; keep the browser Manager, Nekko Agent embed, daemon and CLI out of scope.
 - [x] Align app/site privacy, terms, READMEs and spec. Document what each adoption signal can and cannot show.
 - [x] Verified intercepted requests and silence before opt-in and after withdrawal, DNT/GPC and non-native exclusions; inspected desktop and mobile browser evidence.
+- [x] Record when an opted-in visitor leaves a site page (`hypergate_site_page_leave`), so visit length can be measured. · Added: 2026-12-28 · Done: 2026-12-28
 - [ ] Verify the actual packaged Manager webview (not the simulated shell-marker browser).
 - [ ] Verify the configured PostHog destination and expected event shape for the built release surfaces before marking collection live.
 

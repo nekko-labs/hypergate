@@ -214,17 +214,23 @@ async function verify(browser) {
   await page.getByRole('link', { name: 'Terms', exact: true }).click();
   await page.getByRole('heading', { name: 'Terms', exact: true }).waitFor();
   await count(requests, 8);
+  // Playwright does not report requests sent while a page unloads, so fire the event on a live page.
+  const leave = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await leave();
+  await count(requests, 9);
   await manage(page).click();
   await dialog(page).getByRole('button', { name: 'Turn analytics off' }).click();
   assert.deepEqual(await local(page), denied);
+  await leave();
+  await count(requests, 9);
   await visit(page, after, '/');
   await page.locator('a[data-download-primary]').first().click({ noWaitAfter: true });
-  await count(requests, 8);
+  await count(requests, 9);
 
   for (const [i, [event, value]] of [
     ['page_view', 'home'], ['download_clicked', 'macos'], ['install_command_copied', 'shell'],
     ['page_view', 'releases'], ['download_clicked', 'windows'], ['download_clicked', 'other'],
-    ['page_view', 'privacy'], ['page_view', 'terms'],
+    ['page_view', 'privacy'], ['page_view', 'terms'], ['page_leave', 'terms'],
   ].entries()) await assertEvent(requests[i], event, value, accepted[idKey]);
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

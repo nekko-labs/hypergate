@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Hypergate** — last updated 27 November 2026.
+**Hypergate** — last updated 28 December 2026.
 
 Hypergate is local-first. No account or hosted control plane is required, unless you turn on the optional cloud bridge below. The
 local gateway’s activity history is not shared with Nekko Labs or PostHog.
@@ -23,7 +23,7 @@ based on your consent. Declining does not limit the site or app.
 
 | Where | What is sent if you opt in | How to change your choice |
 | --- | --- | --- |
-| **Website** | Visits to the home, release notes, docs, privacy and terms pages; supported installer-link clicks by platform (macOS, Windows, Linux or a portable archive); successful copies of the shell install command. These actions measure interest, not downloads or completed installations. | **Privacy choices** in the footer |
+| **Website** | Visits to the home, release notes, docs, privacy and terms pages, and when you leave them; supported installer-link clicks by platform (macOS, Windows, Linux or a portable archive); successful copies of the shell install command. These actions measure interest, not downloads or completed installations. | **Privacy choices** in the footer |
 | **Native Hypergate desktop Manager** | The Manager becoming active for reporting in the current document, which of its four views you open (Servers, People, Analytics or Settings), and reports of adding, starting, stopping or restarting a server, or connecting an agent, through the Manager. No device, server or agent names are sent. The browser-based Manager, Nekko Agent's embedded Manager, the background tray, the daemon and CLI commands do not send these events. | **Settings → Share usage reports** |
 
 Each report uses a fixed event and value, the Hypergate product and the reporting
