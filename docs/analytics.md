@@ -17,6 +17,17 @@ use separate random IDs, not installation or person IDs. Clearing storage or
 withdrawing consent can reset an ID. Treat a distinct-ID count as a count of
 observed IDs only.
 
+## Page leaves and visit length
+
+`hypergate_site_page_leave` (from 2026-12-28) pairs with `hypergate_site_page_view`:
+same page label, same random ID. The time between them is how long the page was
+open, including time in a background tab. A leave can be missing when the browser
+is killed, so treat a view without a leave as unknown, not as a bounce.
+
+These are custom events. PostHog's own **Web analytics** page and its
+**Installation Health** checks read only `$pageview` and `$pageleave` with a
+session ID and URL, which Hypergate does not send, so they stay empty here.
+
 ## Check GitHub downloads
 
 Use an authenticated GitHub CLI (through the approved Hypergate connection where
