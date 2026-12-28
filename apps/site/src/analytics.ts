@@ -34,7 +34,7 @@ export function initSiteAnalytics(page: Page): void {
       </svg>
       <h2 id="analytics-banner-title">Care for a cookie?</h2>
     </div>
-    <p>Our cookies are made with only the best ingredients. No spam or data sales risks inside. They only tell us which pages get visited and how people install Hypergate.</p>
+    <p>Our cookies are made with only the best ingredients. No spam or data sales risks inside. They only tell us which pages get visited, for how long, and how people install Hypergate.</p>
     <div class="analytics-actions">
       <button type="button" class="btn btn-ghost" data-deny>No thanks</button>
       <button type="button" class="btn btn-ghost" data-allow>Accept cookies</button>
@@ -85,7 +85,7 @@ export function initSiteAnalytics(page: Page): void {
 
     if (available && choice === 'granted' && !pageRecorded) {
       pageRecorded = true;
-      analytics.track('page_view', page);
+      analytics.pageview(page);
     }
   }
 
@@ -119,10 +119,7 @@ export function initSiteAnalytics(page: Page): void {
     if (event.persisted) pageRecorded = false;
     sync();
   });
-  // Pairs with page_view, so a visit has an end. track() drops it if consent was withdrawn.
-  window.addEventListener('pagehide', () => {
-    if (pageRecorded) analytics.track('page_leave', page);
-  });
+  window.addEventListener('pagehide', () => analytics.pageleave(page));
   sync();
 
   if (!analytics.available()) return;

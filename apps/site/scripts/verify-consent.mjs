@@ -13,8 +13,9 @@ const off = 'http://127.0.0.1:4522';
 const evidence = process.env.SITE_EVIDENCE_DIR;
 const collector = 'https://us.i.posthog.com/i/v0/e/';
 const testKey = 'phc_test140';
-const consentKey = 'hypergate.analytics.site.v1.choice';
-const idKey = 'hypergate.analytics.site.v1.id';
+const consentKey = 'hypergate.analytics.site.v2.choice';
+const sessionKey = 'hypergate.analytics.site.v2.session';
+const idKey = 'hypergate.analytics.site.v2.id';
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const repo = 'https://github.com/nekko-labs/hypergate';
 const tag = 'v1.34.0';
@@ -23,7 +24,7 @@ const portableZipUrl = `${repo}/releases/download/${tag}/${portableZipName}`;
 const names = [
   'hypergate-1.34.0-macos-arm64.dmg', 'hypergate-macos-apple-silicon.dmg',
   'hypergate-1.34.0-windows-x64-setup.exe', 'hypergate-1.34.0-linux-x64.deb',
-  'hypergate-1.34.0-linux-x64.tar.gz', portableZipName, 'SHA256SUMS',
+  'hypergate-1.34.0-linux-x64.tar.gz', 'hypergate-linux-x64.tar.gz', portableZipName, 'SHA256SUMS',
 ];
 const release = {
   tag_name: tag, name: 'Midnight icons', published_at: '2026-11-24T12:00:00Z',
@@ -101,15 +102,24 @@ const dialog = (p) => p.getByRole('dialog', { name: 'Privacy choices' });
 const manage = (p) => p.getByRole('button', { name: 'Privacy choices' });
 const local = (p) => p.evaluate(() => Object.fromEntries(Object.entries(localStorage)));
 const bannerAction = (p, label) => bubble(p).getByRole('button', { name: label });
+const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const paths = { home: '/', releases: '/release-notes.html', privacy: '/privacy/', terms: '/terms/' };
 async function assertEvent(req, event, value, distinctId) {
   assert.match(distinctId, uuidV4);
   assert.equal(req.url(), collector);
   assert.equal(req.method(), 'POST');
-  assert.deepEqual(JSON.parse(req.postData()), {
+  const sent = JSON.parse(req.postData());
+  const { $session_id: session, $prev_pageview_duration: duration, ...properties } = sent.properties;
+  assert.match(session, uuidV7);
+  const native = event.startsWith('$');
+  assert.equal(typeof duration, event === '$pageleave' ? 'number' : 'undefined');
+  assert.deepEqual({ ...sent, properties }, {
     api_key: testKey,
-    event: `hypergate_site_${event}`,
+    event: native ? event : `hypergate_site_${event}`,
     properties: {
       distinct_id: distinctId, product: 'hypergate', surface: 'site', value,
+      ...(native ? { $current_url: after + paths[value], $host: new URL(after).host, $pathname: paths[value] } : {}),
+      ...(event === '$pageleave' ? { $prev_pageview_pathname: paths[value] } : {}),
       $process_person_profile: false, $geoip_disable: true,
     },
   });
@@ -168,7 +178,7 @@ async function verify(browser) {
   await count(requests, 1);
   assert.deepEqual(await ctx.cookies(), []);
   const accepted = await local(page);
-  assert.equal(Object.keys(accepted).length, 2);
+  assert.deepEqual(Object.keys(accepted).sort(), [consentKey, idKey, sessionKey].sort());
   assert.equal(accepted[consentKey], 'granted');
   assert.match(accepted[idKey], uuidV4);
   await page.locator('a[data-download-primary]').first().focus();
@@ -228,10 +238,11 @@ async function verify(browser) {
   await count(requests, 9);
 
   for (const [i, [event, value]] of [
-    ['page_view', 'home'], ['download_clicked', 'macos'], ['install_command_copied', 'shell'],
-    ['page_view', 'releases'], ['download_clicked', 'windows'], ['download_clicked', 'other'],
-    ['page_view', 'privacy'], ['page_view', 'terms'], ['page_leave', 'terms'],
+    ['$pageview', 'home'], ['download_clicked', 'macos'], ['install_command_copied', 'shell'],
+    ['$pageview', 'releases'], ['download_clicked', 'windows'], ['download_clicked', 'other'],
+    ['$pageview', 'privacy'], ['$pageview', 'terms'], ['$pageleave', 'terms'],
   ].entries()) await assertEvent(requests[i], event, value, accepted[idKey]);
+  assert.equal(new Set(requests.map((req) => JSON.parse(req.postData()).properties.$session_id)).size, 1, 'one visit, one session');
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
   await ctx.close();
@@ -263,17 +274,11 @@ async function verify(browser) {
     await bannerAction(p, 'Accept cookies').click();
     await count(check.requests, 1);
     const id = (await local(p))[idKey];
-    await assertEvent(check.requests[0], 'page_view', 'home', id);
+    await assertEvent(check.requests[0], '$pageview', 'home', id);
     if (opts.device === linux) {
-      const picker = p.locator('.hero [data-linux-picker]');
+      const picker = p.locator('.hero [data-download-picker]');
       await picker.locator('summary').click();
-      const disabledRpm = picker.locator('[data-linux-format="rpm"]');
-      assert.equal(await disabledRpm.getAttribute('href'), null);
-      assert.equal(await disabledRpm.getAttribute('aria-disabled'), 'true');
-      await disabledRpm.click({ force: true });
-      assert.deepEqual(check.destinations, []);
-      await count(check.requests, 1);
-      await picker.locator('[data-linux-format="tar.gz"]').click();
+      await picker.locator('a[href$=".tar.gz"]').first().click();
       await count(check.requests, 2);
       await assertEvent(check.requests[1], 'download_clicked', 'linux', id);
       assert(check.destinations.some((href) => href.endsWith('.tar.gz')));
@@ -295,10 +300,10 @@ async function verify(browser) {
   await manage(phone).tap();
   await dialog(phone).getByRole('button', { name: 'Allow analytics' }).tap();
   await count(mobile.requests, 1);
-  await assertEvent(mobile.requests[0], 'page_view', 'home', (await local(phone))[idKey]);
+  await assertEvent(mobile.requests[0], '$pageview', 'home', (await local(phone))[idKey]);
   assert.deepEqual(mobile.unexpected, []);
   await mobile.ctx.close();
-  console.log('Linux picker, disabled RPM, Intel release fallback, and mobile touch choices pass.');
+  console.log('Linux picker, Intel release fallback, and mobile touch choices pass.');
 
   const failure = await context(browser, 'desktop', { failReleases: true });
   const fallbackPage = await failure.ctx.newPage();
@@ -380,7 +385,7 @@ async function capture(browser) {
       await page.waitForTimeout(950);
       await page.keyboard.press('Escape');
       await count(requests, mode === 'desktop' ? 2 : 1);
-      await assertEvent(requests[0], 'page_view', 'home', id);
+      await assertEvent(requests[0], '$pageview', 'home', id);
       if (mode === 'desktop') await assertEvent(requests[1], 'install_command_copied', 'shell', id);
       assert.deepEqual(await local(page), { [consentKey]: 'denied' });
       assert.deepEqual(unexpected, []);
