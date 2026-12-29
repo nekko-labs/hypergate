@@ -132,6 +132,12 @@ const logs = await (await fetch(`${BASE}/api/servers/echo/logs`)).json();
 if (!Array.isArray(logs.logs)) fail(`logs endpoint shape changed: ${JSON.stringify(logs).slice(0, 120)}`);
 ok(`logs endpoint returned ${logs.logs.length} line(s)${logs.entries ? ' (durable, timestamped)' : ' (in-memory fallback)'}`);
 
+// Google sign-in needs an OAuth client this build may not carry: say so plainly.
+const gmailApp = await (await fetch(`${BASE}/api/oauth/app/gmail`)).json();
+if (gmailApp.configured !== false || !String(gmailApp.notConfigured).includes("Google sign-in isn't set up in this build") || !gmailApp.requirement?.registerUrl)
+  fail(`Gmail without a client should say Google sign-in isn't set up in this build and offer the one-time setup: ${JSON.stringify(gmailApp)}`);
+ok("Gmail without an OAuth client says \"Google sign-in isn't set up in this build\" and keeps the one-time setup");
+
 // ── per-agent permissions ───────────────────────────────────────────────────
 const blocked = await (await fetch(`${BASE}/api/clients`, {
   method: 'POST', headers: { 'content-type': 'application/json' },

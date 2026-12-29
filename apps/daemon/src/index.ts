@@ -15,7 +15,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
+import { auth, discoverOAuthServerInfo, startAuthorization } from '@modelcontextprotocol/sdk/client/auth.js';
+import { mintAccessToken, AccessTokenCache } from './signin-token.ts';
 import {
   Supervisor,
   createGateway,
@@ -53,6 +54,9 @@ import {
   shellsFor,
   HypergateOAuthProvider,
   refusalForMissing,
+  oauthProviderFor,
+  scopeForPermissions,
+  permissionsInScope,
   HYPERGATE_OAUTH_IDENTITY,
   HYPERGATE_CLIENT_METADATA_URL,
   setServerAllowed,
@@ -144,6 +148,8 @@ import {
 } from '@hypergate/core';
 import type {
   CredentialMeta,
+  CredentialRefusal,
+  ServerPermissionsInfo,
   InsightsResponse,
   SetAgentToolsRequest,
   TeamAddress,
@@ -1102,7 +1108,7 @@ const storedClientSecret = (id: string): string | undefined => appStore(id).load
 const resolvedClientId = (cfg: ManagedServerConfig): string | undefined =>
   packagerClientId(cfg) || storedClientId(cfg.id);
 const resolvedClientSecret = (cfg: ManagedServerConfig): string | undefined =>
-  cfg.clientSecret || envKey('HYPERGATE_CLIENTSECRET', cfg.id) || storedClientSecret(cfg.id);
+  cfg.clientSecret || envKey('HYPERGATE_CLIENTSECRET', cfg.id) || bakedClient(cfg.id)?.secret || storedClientSecret(cfg.id);
 /**
  * Only what a *packager* set, which is the narrower question `usesOAuth` asks.
  *
@@ -1113,7 +1119,25 @@ const resolvedClientSecret = (cfg: ManagedServerConfig): string | undefined =>
  * never asked for, with the pasted token saved and never used.
  */
 const packagerClientId = (cfg: ManagedServerConfig): string | undefined =>
-  cfg.clientId || envKey('HYPERGATE_CLIENTID', cfg.id);
+  cfg.clientId || envKey('HYPERGATE_CLIENTID', cfg.id) || bakedClient(cfg.id)?.id;
+/**
+ * The OAuth client Nekko Labs registered for a provider, put into the build by
+ * the release (`HYPERGATE_BUILD_OAUTH`, a JSON object by server id, read when the
+ * daemon is bundled), never into source. With it a user never sees app setup.
+ * Dev runs and builds without it have none, and keep the one-time dialog.
+ */
+declare const __HYPERGATE_BUILD_OAUTH__: string | undefined;
+const BAKED_OAUTH: Record<string, { id?: string; secret?: string }> = (() => {
+  try {
+    return typeof __HYPERGATE_BUILD_OAUTH__ === 'string' && __HYPERGATE_BUILD_OAUTH__ ? JSON.parse(__HYPERGATE_BUILD_OAUTH__) : {};
+  } catch {
+    return {};
+  }
+})();
+function bakedClient(id: string): { id?: string; secret?: string } | undefined {
+  const c = BAKED_OAUTH[id];
+  return c?.id ? c : undefined;
+}
 /**
  * Enough of a credential to recognise it, and never enough to use it. A client id
  * is not a secret, but returning it whole would make the API a way to read one
@@ -1123,7 +1147,7 @@ const maskCredential = (value: string): string =>
   value.length <= 10 ? `${value.slice(0, 2)}…` : `${value.slice(0, 6)}…${value.slice(-4)}`;
 /** Where a resolved client id came from, for the setup UI to report honestly. */
 const clientIdSource = (cfg: ManagedServerConfig): OAuthAppInfo['source'] =>
-  cfg.clientId ? 'config' : envKey('HYPERGATE_CLIENTID', cfg.id) ? 'env' : storedClientId(cfg.id) ? 'keychain' : undefined;
+  cfg.clientId ? 'config' : envKey('HYPERGATE_CLIENTID', cfg.id) ? 'env' : bakedClient(cfg.id) ? 'build' : storedClientId(cfg.id) ? 'keychain' : undefined;
 /** Token-auth entries can still use OAuth when the user has supplied an app id. */
 const usesOAuth = (cfg: ManagedServerConfig): boolean => cfg.auth === 'oauth' || (cfg.auth === 'token' && !!packagerClientId(cfg));
 const storedBearerToken = (cfg: ManagedServerConfig): string | undefined => secretStore(cfg.id).load(TOKEN_KEY);
@@ -1138,8 +1162,26 @@ const makeProvider = (cfg: ManagedServerConfig): HypergateOAuthProvider =>
     softwareId: HYPERGATE_OAUTH_IDENTITY.softwareId,
     clientId: resolvedClientId(cfg),
     clientSecret: resolvedClientSecret(cfg),
-    scope: cfg.scope,
+    // A provider with a profile (Google) gets exactly the scopes chosen, never
+    // everything its server lists, and the parameters it needs for a refresh token.
+    scope: profileOf(cfg) ? scopeForPermissions(profileOf(cfg)!, permissionsFor(cfg)) : cfg.scope,
+    authorizationParams: profileOf(cfg)?.authorizationParams,
+    omitResource: profileOf(cfg)?.omitResource,
   });
+const profileOf = (cfg: Pick<ManagedServerConfig, 'url'>) => oauthProviderFor(cfg.url);
+const K_PENDING_PERMISSIONS = 'pending_permissions';
+/** Permissions asked for and not yet approved in the browser, else the ones in force. */
+const pendingPermissions = (id: string): string[] | undefined => {
+  const raw = secretStore(id).load(K_PENDING_PERMISSIONS);
+  if (!raw) return undefined;
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const permissionsFor = (cfg: ManagedServerConfig): string[] | undefined => pendingPermissions(cfg.id) ?? cfg.permissions;
 /** A remote server with no usable credential yet needs the user to authenticate. */
 const needsAuth = (cfg: ManagedServerConfig): boolean =>
   cfg.runtime === 'remote' &&
@@ -1413,6 +1455,18 @@ const credentialBuiltins = (
             message: `Credential lockdown is on, so the value is not returned. Run the command that needs it through Hypergate: ${lockdownRunLine(id, asker?.id)}${
               programs.length ? ` (it is injected only into: ${programs.join(', ')})` : ' (it is not bound to any program yet; the user can bind one in Hypergate)'
             }.`,
+          };
+        }
+        // A browser sign-in (Gmail) is never a value an agent holds either: it
+        // reaches a command through `hypergate run`, as a short-lived token.
+        if (row.signin) {
+          const line = `hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- <command>`;
+          return {
+            id,
+            session: true,
+            envVars: Object.keys(credentialEnv(row, '')),
+            run: line,
+            message: `"${id}" is a browser sign-in, so no value is returned. Run the command that needs it through Hypergate; it gets a short-lived access token as ${row.envVar}: ${line}`,
           };
         }
         // A sign-in session is never handed out as a value: with it, an agent
@@ -1772,6 +1826,95 @@ const removeCredential = (id: string): { servers: string[]; agents: string[] } |
   }
   if (prunedServers.length) saveConfig(servers);
   return { servers: prunedServers, agents: prunedAgents };
+};
+
+// ── browser sign-ins that can stand in for a key ─────────────────────────────
+// A managed OAuth server whose provider has a profile with `runToken` (Google
+// only, today) gets a vault row, so `hypergate run --with gmail` is governed by
+// the same grants, program bindings, lockdown and audit as any key. The row has
+// no value: the access token is minted from the sign-in's refresh token when a
+// command asks for it, and only the access token (about an hour) leaves here.
+const signinTokens = new AccessTokenCache();
+
+/** Where a provider's tokens are refreshed. A loopback URL may stand in for it in tests only. */
+const signinTokenUrl = (profile: NonNullable<ReturnType<typeof profileOf>>): string => {
+  const override = process.env.HYPERGATE_TEST_TOKEN_URL;
+  if (override) {
+    try {
+      const u = new URL(override);
+      if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) return override;
+    } catch {
+      /* fall through to the real endpoint */
+    }
+  }
+  return profile.runToken!.tokenUrl;
+};
+
+/** Make sure a connected sign-in has its row. Called wherever a sign-in completes. */
+const syncSigninCredential = (cfg: ManagedServerConfig): void => {
+  const profile = profileOf(cfg);
+  if (!profile?.runToken || !makeProvider(cfg).hasTokens()) return;
+  vault.ensureSignin({
+    id: cfg.id,
+    name: profile.runToken.credentialName(cfg.name),
+    envVar: profile.runToken.envVar,
+    serverId: cfg.id,
+    provider: profile.id,
+  });
+};
+
+/** Does this sign-in row still have a sign-in behind it? Cheap: no network. */
+const signinIsLive = (row: CredentialMeta): boolean => {
+  const cfg = row.signin ? servers.find((s) => s.id === row.signin!.serverId) : undefined;
+  return !!cfg && !!makeProvider(cfg).tokens()?.refresh_token;
+};
+
+/** A fresh access token for a sign-in row, or why there is none. */
+const mintSigninToken = async (
+  row: CredentialMeta,
+): Promise<{ ok: true; envVar: string; token: string } | { ok: false; reason: 'signed_out' | 'unavailable'; detail: string }> => {
+  const cfg = row.signin ? servers.find((s) => s.id === row.signin!.serverId) : undefined;
+  const profile = cfg ? profileOf(cfg) : undefined;
+  const envVar = profile?.runToken?.envVar;
+  if (!cfg || !profile?.runToken || !envVar) return { ok: false, reason: 'signed_out', detail: 'the sign-in is gone' };
+  const cached = signinTokens.get(cfg.id);
+  if (cached) return { ok: true, envVar, token: cached };
+  const provider = makeProvider(cfg);
+  const refresh = provider.tokens()?.refresh_token;
+  const clientId = resolvedClientId(cfg);
+  if (!refresh || !clientId) return { ok: false, reason: 'signed_out', detail: 'not signed in' };
+  const minted = await mintAccessToken({
+    tokenUrl: signinTokenUrl(profile),
+    clientId,
+    clientSecret: resolvedClientSecret(cfg),
+    refreshToken: refresh,
+  });
+  if (!minted.ok) {
+    // A dead grant is dropped, so the server reads "needs sign-in" instead of
+    // failing quietly on every call.
+    if (minted.reason === 'signed_out') {
+      secretStore(cfg.id).remove('tokens');
+      signinTokens.forget(cfg.id);
+    }
+    return minted;
+  }
+  signinTokens.set(cfg.id, minted.accessToken, minted.expiresInSeconds);
+  return { ok: true, envVar, token: minted.accessToken };
+};
+
+/**
+ * `hypergate run --with <sign-in id>` with the sign-in gone or never made: the
+ * same "not set up" the CLI turns into exit 78, with the one next step.
+ */
+const signedOutRefusal = (row: CredentialMeta, detail?: string): CredentialRefusal => {
+  const cfg = row.signin ? servers.find((s) => s.id === row.signin!.serverId) : undefined;
+  const where = cfg ? `${cfg.name} is signed out` : `${row.name} is gone`;
+  return {
+    code: 'not_set_up',
+    id: row.id,
+    name: cfg?.name ?? row.name,
+    error: `${where}${detail ? ` (${detail})` : ''}. Sign in again in Hypergate (Servers, ${cfg?.name ?? row.name}), then run again.`,
+  };
 };
 
 /** End expired sign-in sessions: revoke at the registry, then remove from the vault. */
@@ -2441,6 +2584,34 @@ const runOAuth = async (
 };
 
 /**
+ * Ask the provider again, for a different set of scopes, without touching the
+ * working sign-in: the old tokens stay until new ones arrive from the browser.
+ * (`auth()` would see tokens and return at once, which is why this builds the
+ * authorization request itself and lets the usual callback finish it.)
+ */
+const beginConsent = async (cfg: ManagedServerConfig): Promise<{ authUrl?: string; error?: string }> => {
+  const provider = makeProvider(cfg);
+  const clientInformation = provider.clientInformation();
+  if (!clientInformation) return { error: `${profileOf(cfg)?.notConfigured ?? 'No OAuth app is set up for this server.'}` };
+  try {
+    provider.clearFlowState();
+    const info = await discoverOAuthServerInfo(cfg.url ?? '');
+    const { authorizationUrl, codeVerifier } = await startAuthorization(info.authorizationServerUrl, {
+      metadata: info.authorizationServerMetadata,
+      clientInformation,
+      redirectUrl: provider.redirectUrl,
+      scope: provider.clientMetadata.scope,
+      state: provider.state(),
+    });
+    provider.saveCodeVerifier(codeVerifier);
+    provider.redirectToAuthorization(authorizationUrl);
+    return { authUrl: provider.lastAuthorizationUrl() };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+};
+
+/**
  * Persist a validated server and get it running (or waiting for a sign-in).
  *
  * The shared tail of every path that adds a server: the browser's Add flow
@@ -2459,6 +2630,7 @@ const commitServer = async (cfg: ManagedServerConfig): Promise<ServerStatus> => 
   if (isRemote && usesOAuth(cfg)) {
     const result = await runOAuth(cfg);
     if (result.authorized) {
+      syncSigninCredential(cfg);
       await supervisor.start(cfg);
       return statusFor(cfg) as ServerStatus;
     }
@@ -2783,6 +2955,14 @@ if (STDIO_MODE) {
   // wait for the PATH repair, since a stdio child that cannot find `npx` fails
   // to start at all and would only be retried by hand.
   let bootComplete = false;
+  // A sign-in made before its row existed (or with the row deleted by hand) gets it back.
+  for (const cfg of servers) {
+    try {
+      syncSigninCredential(cfg);
+    } catch {
+      /* a broken grant must not stop the daemon booting */
+    }
+  }
   const booted = pathRepaired
     .then(() => startEnabled())
     .then(() => {
@@ -3127,8 +3307,16 @@ if (STDIO_MODE) {
       if (!result.authorized) return oauthPage(res, false, `Could not complete sign-in: ${result.error ?? 'unknown error'}`);
       // A fresh grant may be a different person; the old label must not stick.
       forgetAccount(cfg.id);
+      signinTokens.forget(cfg.id);
       const live = servers.find((s) => s.id === cfg.id);
       if (live) {
+        // A re-consent for a permission has finished: what was asked for is now in force.
+        const asked = pendingPermissions(live.id);
+        if (asked) {
+          live.permissions = asked;
+          secretStore(live.id).remove(K_PENDING_PERMISSIONS);
+        }
+        syncSigninCredential(live);
         live.enabled = true;
         saveConfig(servers);
         await supervisor.start(live);
@@ -3677,9 +3865,11 @@ if (STDIO_MODE) {
             home: homedir(),
           });
         }
+        // A browser sign-in is only ever injected when asked for by id: a bare
+        // `hypergate run` hands over keys, not a Google session.
         const allowedIds = explicit
           ? permittedIds
-          : permittedIds.filter((id) => inProfile(vault.get(id)?.profile, active?.profile));
+          : permittedIds.filter((id) => !vault.get(id)?.signin && inProfile(vault.get(id)?.profile, active?.profile));
         let wanted = allowedIds;
         if (explicit) {
           // Missing and not-granted are different next steps. An agent token
@@ -3695,6 +3885,12 @@ if (STDIO_MODE) {
           const refusal = refusals.find((r) => r.code === 'not_set_up') ?? refusals[0];
           if (refusal) return json(res, refusal.code === 'not_set_up' ? 404 : 403, refusal);
           wanted = body.ids!;
+          // Signed out (or never finished connecting) is "not set up", whatever
+          // the grants say: nobody can fix it by allowing it.
+          for (const id of wanted) {
+            const row = vault.get(id);
+            if (row?.signin && !signinIsLive(row)) return json(res, 404, signedOutRefusal(row));
+          }
           // `hypergate run --check`: the answer to "would this be allowed?",
           // with no value read, no program bound and nothing audited as a fetch.
           if (body.check === true) return json(res, 200, { ok: true, ids: wanted });
@@ -3768,6 +3964,18 @@ if (STDIO_MODE) {
         if (collisions.length)
           return json(res, 409, { error: collisionMessage(collisions, active), code: 'ambiguous_env', collisions });
         const { env, used } = vault.envFor(wanted);
+        for (const id of wanted) {
+          const row = vault.get(id);
+          if (!row?.signin) continue;
+          const minted = await mintSigninToken(row);
+          if (!minted.ok) {
+            if (minted.reason === 'signed_out') return json(res, 404, signedOutRefusal(row));
+            return json(res, 502, { error: `${row.name}: ${minted.detail}. Try again in a moment.`, code: 'signin_unavailable', id });
+          }
+          env[minted.envVar] = minted.token;
+          used.push(id);
+          vault.touch(id);
+        }
         if (used.some((id) => isNpmSession(vault.get(id)))) {
           // npm reads its token from a config file, not NPM_TOKEN: point it at
           // one that names ${NPM_TOKEN}, and keep package scripts from running
@@ -4071,6 +4279,9 @@ if (STDIO_MODE) {
     if (credM && req.method === 'DELETE') {
       if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
       const id = decodeURIComponent(credM[1]);
+      // A browser sign-in is ended where it was made: deleting its row here would
+      // leave the sign-in itself behind, still connected.
+      if (vault.get(id)?.signin) return json(res, 400, { error: 'This is a browser sign-in. Disconnect it under Servers.', code: 'signin' });
       if (lockdownOn()) {
         const existing = vault.get(id);
         if (!existing) return json(res, 404, { error: 'not_found' });
@@ -4608,6 +4819,9 @@ if (STDIO_MODE) {
       const id = rmM[1];
       await supervisor.remove(id);
       deleteOAuth(id);
+      signinTokens.forget(id);
+      const signinRow = vault.forSignin(id);
+      if (signinRow) removeCredential(signinRow.id);
       servers = servers.filter((s) => s.id !== id);
       saveConfig(servers);
       // `'*'` needs no pruning: it means "every server there is", and this one
@@ -4638,6 +4852,7 @@ if (STDIO_MODE) {
       if (cfg.auth !== 'token') cfg.auth = cfg.auth === 'none' ? 'none' : 'oauth';
       const result = await runOAuth(cfg);
       if (result.authorized) {
+        syncSigninCredential(cfg);
         cfg.enabled = true;
         saveConfig(servers);
         await supervisor.start(cfg);
@@ -4645,6 +4860,54 @@ if (STDIO_MODE) {
       }
       supervisor.markAuthorizing(cfg);
       return json(res, 200, { ...statusFor(cfg), authUrl: result.authUrl, error: result.error } as ServerStatus);
+    }
+
+    // ── optional permissions of a sign-in (Gmail: drafts and sending) ─────────
+    // Off until the person turns one on. Turning it on, or off, asks the provider
+    // again for exactly the new set; the answer is whatever the provider grants,
+    // so the switch never claims more than Google said yes to.
+    const signinPermM = /^\/api\/servers\/([^/]+)\/permissions$/.exec(pathname);
+    if (signinPermM) {
+      const cfg = servers.find((s) => s.id === signinPermM[1]);
+      const profile = cfg ? profileOf(cfg) : undefined;
+      if (!cfg || !profile) return json(res, 404, { error: 'not_found' });
+      const info = (): ServerPermissionsInfo => {
+        const pending = pendingPermissions(cfg.id);
+        const granted = permissionsInScope(profile, makeProvider(cfg).tokens()?.scope);
+        return {
+          serverId: cfg.id,
+          provider: profile.name,
+          base: profile.baseDescription,
+          permissions: profile.permissions.map((p) => ({
+            id: p.id,
+            label: p.label,
+            description: p.description,
+            enabled: granted.includes(p.id),
+            ...(pending && pending.includes(p.id) !== granted.includes(p.id) ? { pending: true } : {}),
+          })),
+        };
+      };
+      if (req.method === 'GET') return json(res, 200, info());
+      if (req.method === 'POST') {
+        if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+        try {
+          const body = JSON.parse(await readBody(req)) as { id?: unknown; enabled?: unknown };
+          const perm = profile.permissions.find((p) => p.id === body.id);
+          if (!perm || typeof body.enabled !== 'boolean') return json(res, 400, { error: 'unknown permission' });
+          const current = new Set(pendingPermissions(cfg.id) ?? permissionsInScope(profile, makeProvider(cfg).tokens()?.scope));
+          if (body.enabled) current.add(perm.id);
+          else current.delete(perm.id);
+          secretStore(cfg.id).save(K_PENDING_PERMISSIONS, JSON.stringify([...current]));
+          const started = await beginConsent(cfg);
+          if (!started.authUrl) {
+            secretStore(cfg.id).remove(K_PENDING_PERMISSIONS);
+            return json(res, 502, { error: started.error ?? 'could not start the sign-in' });
+          }
+          return json(res, 200, { ...info(), authUrl: started.authUrl });
+        } catch {
+          return json(res, 400, { error: 'invalid_json' });
+        }
+      }
     }
 
     // ── the one-time OAuth app, for providers that don't register one for you ──
@@ -4675,6 +4938,8 @@ if (STDIO_MODE) {
           redirectUri: OAUTH_REDIRECT,
           storage: useKeychain() ? 'keychain' : 'file',
           requirement,
+          // Plainly, when this build has no client of its own for the provider.
+          ...(!clientId && oauthProviderFor(entry.url) ? { notConfigured: oauthProviderFor(entry.url)!.notConfigured } : {}),
         };
         return json(res, 200, info);
       }

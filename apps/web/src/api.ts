@@ -19,6 +19,7 @@ import type {
   CliAuthHint,
   StartCliJobRequest,
   OAuthAppInfo,
+  ServerPermissionsInfo,
   CreateCredentialRequest,
   CredentialGuideInfo,
   CredentialInfo,
@@ -243,6 +244,18 @@ export const api = {
     j<{ ok: boolean }>(`/api/oauth/app/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
+    }),
+  // Optional permissions of a browser sign-in (Gmail: drafts and sending). Null
+  // when the server has none.
+  serverPermissions: (id: string) =>
+    j<ServerPermissionsInfo>(`/api/servers/${encodeURIComponent(id)}/permissions`).catch(() => null),
+  // Turning one on or off asks the provider again for the new set; the reply
+  // carries the browser URL to approve it at. Master token, like saving an app.
+  setServerPermission: (id: string, permission: string, enabled: boolean, token: string) =>
+    j<ServerPermissionsInfo & { authUrl?: string }>(`/api/servers/${encodeURIComponent(id)}/permissions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: permission, enabled }),
     }),
   clients: () => j<AgentClientInfo[]>('/api/clients'),
   // `target` marks the agent as a known harness from the catalog: the daemon

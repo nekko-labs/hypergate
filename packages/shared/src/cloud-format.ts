@@ -3,7 +3,7 @@
 // An id Hypergate only knows from the live Vaizer pull is deliberately not portable:
 // it joins this list when `npm run catalog:sync` brings it into the snapshot, in a
 // release both ends can parse. Hypergate Cloud keeps its own copy of this list.
-export const catalogIds = ["nekko-agent","context7","supabase","linear","figma","vercel","github","playwright","cloudflare","cloudflare-docs","atlassian","azure","aws","gcp-toolbox","higgsfield","meta-ads","freee","freee-sign","figma-devmode","filesystem","fetch","postgres","fly","nekko-vault","floop"] as const;
+export const catalogIds = ["nekko-agent","context7","supabase","linear","figma","vercel","github","playwright","cloudflare","cloudflare-docs","atlassian","azure","aws","gcp-toolbox","higgsfield","meta-ads","freee","freee-sign","figma-devmode","filesystem","fetch","postgres","fly","nekko-vault","floop","gmail"] as const;
 const catalog = new Set<string>(catalogIds);
 export interface PortableSetup {
   version: 1; startMinimized: boolean; closeAction: 'ask' | 'tray' | 'quit';

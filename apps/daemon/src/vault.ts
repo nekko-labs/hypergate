@@ -132,10 +132,43 @@ export class CredentialVault {
     return { ...meta };
   }
 
+  /** The row standing for a managed server's browser sign-in, when there is one. */
+  forSignin(serverId: string): CredentialMeta | undefined {
+    const row = this.load().find((r) => r.signin?.serverId === serverId);
+    return row ? { ...row } : undefined;
+  }
+
+  /**
+   * Add (once) the row that stands for a browser sign-in, so it takes grants,
+   * program bindings and audit like any key. No value is stored: `hypergate run`
+   * mints a short-lived token from the sign-in when the row is used. The row's id
+   * is the server's id (`gmail`) unless a stored key already has it.
+   */
+  ensureSignin(spec: { id: string; name: string; envVar: string; serverId: string; provider: string }): CredentialMeta {
+    const existing = this.forSignin(spec.serverId);
+    if (existing) return existing;
+    const rows = this.load();
+    let id = spec.id;
+    for (let n = 2; rows.some((r) => r.id === id); n += 1) id = `${spec.id}-signin${n > 2 ? `-${n}` : ''}`;
+    const meta: CredentialMeta = {
+      id,
+      name: spec.name,
+      kind: 'token',
+      service: spec.provider,
+      envVar: spec.envVar,
+      createdAt: new Date().toISOString(),
+      signin: { serverId: spec.serverId, provider: spec.provider },
+    };
+    rows.push(meta);
+    this.save();
+    return { ...meta };
+  }
+
   /** Replace the value in place. The id, references, and grants all survive. */
   roll(id: string, value: string): CredentialMeta | undefined {
     const row = this.load().find((r) => r.id === id);
     if (!row) return undefined;
+    if (row.signin) throw new Error('this is a browser sign-in, not a stored key: sign in again under Servers');
     if (typeof value !== 'string' || !value.trim()) throw new Error('value required');
     this.writeValue(id, value.trim());
     row.rotatedAt = new Date().toISOString();
@@ -249,7 +282,8 @@ export class CredentialVault {
     const used: string[] = [];
     for (const id of ids) {
       const row = this.load().find((r) => r.id === id);
-      if (!row?.envVar) continue;
+      // A sign-in row has no stored value; the daemon mints its token itself.
+      if (!row?.envVar || row.signin) continue;
       const value = this.value(id);
       if (value === undefined) continue;
       Object.assign(env, credentialEnv(row, value));

@@ -23,6 +23,7 @@
     "daemon": "node --experimental-strip-types apps/daemon/src/index.ts",
     "smoke:http": "node scripts/smoke-http.mjs",
     "smoke:features": "node scripts/smoke-features.mjs",
+    "smoke:signin": "node scripts/smoke-signin.mjs",
     "smoke:ambient": "node scripts/smoke-ambient.mjs",
     "smoke:claims": "node scripts/smoke-claims.mjs",
     "smoke:shell": "node scripts/smoke-shell.mjs",

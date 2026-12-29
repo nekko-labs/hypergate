@@ -99,6 +99,12 @@ export interface ManagedServerConfig {
   clientSecret?: string;
   /** Optional OAuth scope to request (space-delimited), when the provider needs it. */
   scope?: string;
+  /**
+   * Which of the provider's optional permissions are on (ids from its profile in
+   * `@hypergate/core`'s `oauth-providers`, such as Gmail's `compose`). Off unless
+   * the person turned one on. The scope asked for is derived from this.
+   */
+  permissions?: string[];
   /** Resource ceilings enforced by the OS (process runtime). */
   limits?: ResourceLimits;
   /** Whether the supervisor should run it. */
@@ -333,8 +339,8 @@ export interface OAuthAppRequirement {
 export interface OAuthAppInfo {
   serverId: string;
   configured: boolean;
-  /** `config` = in servers.json, `env` = HYPERGATE_CLIENTID_*, `keychain` = set up in the app. */
-  source?: 'config' | 'env' | 'keychain';
+  /** `config` = in servers.json, `env` = HYPERGATE_CLIENTID_*, `build` = put in this build by the release, `keychain` = set up in the app. */
+  source?: 'config' | 'env' | 'build' | 'keychain';
   /** First and last few characters only — enough to recognise, never the whole id. */
   clientIdHint?: string;
   /** Whether a client secret is stored alongside it. */
@@ -344,6 +350,27 @@ export interface OAuthAppInfo {
   /** Where credentials would be stored if saved now. */
   storage: 'keychain' | 'file';
   requirement?: OAuthAppRequirement;
+  /** Set for a provider whose own client this build would normally carry: said plainly when it does not. */
+  notConfigured?: string;
+}
+
+/** One optional permission of a connected sign-in, and whether Google has been told yes. */
+export interface ServerPermission {
+  id: string;
+  label: string;
+  description: string;
+  /** Granted now: what the provider says the sign-in covers. */
+  enabled: boolean;
+  /** Asked for and waiting on the browser. */
+  pending?: boolean;
+}
+
+export interface ServerPermissionsInfo {
+  serverId: string;
+  provider: string;
+  /** What a plain sign-in covers, in words. */
+  base: string;
+  permissions: ServerPermission[];
 }
 
 /**
@@ -842,6 +869,12 @@ export interface CredentialMeta {
    * hours). Past it, the credential is no longer handed out and is removed.
    */
   expiresAt?: string;
+  /**
+   * Set when this row is not a stored key but a browser sign-in held by a
+   * managed OAuth server (Gmail). It has no value in the vault: `hypergate run`
+   * mints a short-lived access token from the sign-in when the row is used.
+   */
+  signin?: { serverId: string; provider: string };
 }
 
 /** A credential plus where it is stored and what currently depends on it. */

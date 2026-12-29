@@ -49,6 +49,7 @@ jobs:
       # over HTTP, and the management API end to end.
       - run: npm run smoke:http
       - run: npm run smoke:features
+      - run: npm run smoke:signin
       - run: npm run smoke:ambient
       - run: npm run smoke:claims
 
