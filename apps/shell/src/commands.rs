@@ -864,7 +864,11 @@ pub fn run_with_credentials(
     profile: Option<&str>,
     argv: &[String],
     npm_approval: bool,
+    check: bool,
 ) -> Result<ExitCode, String> {
+    if check {
+        return check_credentials(agent, with, profile);
+    }
     let (argv0, rest) = argv
         .split_first()
         .ok_or("nothing to run — pass the command after `--`")?;
@@ -898,7 +902,10 @@ pub fn run_with_credentials(
     if npm_approval {
         crate::npm_approval::validate(program, with, rest)?;
     }
-    let resolved = api::resolve_credentials(agent, with, Some(&path_str), rest, &ctx)?;
+    let resolved = match api::resolve_credentials_checked(agent, with, Some(&path_str), rest, &ctx, false)? {
+        api::Resolved::Ok(v) => v,
+        api::Resolved::Refused(r) => return Ok(refusal_exit(&r)),
+    };
     let env = resolved["env"].as_object().cloned().unwrap_or_default();
     let used = resolved["used"].as_array().map(Vec::len).unwrap_or(0);
     let via = match resolved["profile"]["profile"].as_str() {
@@ -930,6 +937,59 @@ pub fn run_with_credentials(
         Some(code) => ExitCode::from(u8::try_from(code.clamp(0, 255)).unwrap_or(1)),
         None => ExitCode::from(1),
     })
+}
+
+/// Exit status for a refused credential: 78 when it is not set up (or signed
+/// out), 77 when it exists but this agent has no grant. The sentence says what
+/// to do; the last stderr line is the fixed, parseable one other tools rely on.
+/// A child's own exit code never goes through here, so it passes unchanged.
+pub fn refusal_exit(r: &api::Refusal) -> ExitCode {
+    let set_up = r.code == "not_set_up";
+    eprintln!("hypergate: {}", r.message);
+    eprintln!("{}", needs_line(set_up, &r.id, &r.name));
+    ExitCode::from(refusal_status(set_up))
+}
+
+/// 78 (EX_CONFIG) for not set up, 77 (EX_NOPERM) for not allowed.
+pub fn refusal_status(set_up: bool) -> u8 {
+    if set_up { 78 } else { 77 }
+}
+
+pub fn needs_line(set_up: bool, id: &str, name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|c| match c {
+            '"' => '\'',
+            '\r' | '\n' | '\\' => ' ',
+            c => c,
+        })
+        .collect();
+    format!(
+        "hypergate: {} id={id} name=\"{name}\"",
+        if set_up { "needs-setup" } else { "needs-access" }
+    )
+}
+
+/// `hypergate run --check`: ask whether a run would be allowed, without running
+/// anything. The daemon answers yes or no and sends no value, so there is
+/// nothing here to inject or print.
+fn check_credentials(agent: Option<&str>, with: &[String], profile: Option<&str>) -> Result<ExitCode, String> {
+    if with.is_empty() {
+        return Err("--check needs at least one --with <credential id>".into());
+    }
+    let (cwd, remote) = here();
+    let ctx = api::RunContext {
+        profile,
+        cwd: cwd.as_deref(),
+        remote: remote.as_deref(),
+    };
+    match api::resolve_credentials_checked(agent, with, None, &[], &ctx, true)? {
+        api::Resolved::Ok(_) => {
+            println!("ok: {}", with.join(", "));
+            Ok(ExitCode::SUCCESS)
+        }
+        api::Resolved::Refused(r) => Ok(refusal_exit(&r)),
+    }
 }
 
 /// Drop a matched pair of surrounding double quotes. argv never goes through
@@ -2371,6 +2431,20 @@ fn explain_resolve(key: &str, err: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn refusal_lines_and_exit_codes_are_the_contract() {
+        assert_eq!(
+            super::needs_line(true, "gmail", "Gmail"),
+            "hypergate: needs-setup id=gmail name=\"Gmail\""
+        );
+        assert_eq!(
+            super::needs_line(false, "fly", "Fly \"prod\"\n"),
+            "hypergate: needs-access id=fly name=\"Fly 'prod' \""
+        );
+        assert_eq!(super::refusal_status(true), 78);
+        assert_eq!(super::refusal_status(false), 77);
+    }
+
     use super::*;
 
     // ── credential lockdown ──
