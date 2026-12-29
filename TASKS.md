@@ -102,6 +102,11 @@ Same as the org: spec is the product source of truth, plan is broken-down-first,
 
 Mirror of Part 1 §5. `[x]` = shipped per the prior plan · `[ ]` = open.
 
+## Connector search (#219)
+
+- [x] 2026-12-29, implemented in source: [Connector discovery](SPEC.md) uses read-only MCP metadata and the caller's filtered action snapshot, never a second install path. Verified permission revocation with the isolated echo server. Copy reviewed source to Nekko Agent with its offline sync script.
+- [ ] Confirm a real PostHog session and verify action coverage as providers change.
+
 ## Epic 0 — Scaffold
 - [x] **Workspace project docs** — spec/plan/tasks/README/AGENTS/memory.
 - [x] **Repo skeleton** — npm workspaces, tsconfig.base, build/test scripts. Repo live: github.com/nekko-labs/hypergate (README splash).

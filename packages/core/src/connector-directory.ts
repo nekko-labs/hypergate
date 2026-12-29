@@ -49,7 +49,7 @@ const routes: [name: string, hypergate: string | null, native: string | null, ex
   ['Slack', null, 'slack', 'read channels and messages'],
   ['Discord', null, 'discord', 'read servers and channels'],
   ['Microsoft Teams', null, 'teams', 'post to a channel via webhook'],
-  ['Gmail', null, 'gmail', 'read email threads'],
+  ['Gmail', 'gmail', 'gmail', 'read email threads'],
   ['Google Drive', null, 'gdrive', 'find documents and files'],
   ['Google Docs', null, 'gdocs', 'read recent documents'],
   ['Google Calendar', null, 'gcal', 'read calendar events'],
@@ -103,6 +103,7 @@ const candidates = [
 /** The caller supplies only permitted action names, never endpoints, credentials or descriptions. */
 export function searchConnectors(args: Record<string, unknown>, visible: readonly string[] = []) {
   const { query = '', offset = 0 } = args;
+  if (args.live !== undefined && typeof args.live !== 'boolean') throw new Error('Use true or false for live.');
   if (typeof query !== 'string' || query.length > 120 || (query.trim() && !key(query))) throw new Error('Use a service or action up to 120 characters.');
   if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) throw new Error('Use a non-negative integer offset.');
   const exact = key(query);
