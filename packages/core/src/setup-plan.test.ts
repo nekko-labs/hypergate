@@ -109,6 +109,11 @@ describe('planSetup', () => {
     const plan = planSetup(e, { installedCommands: [] });
     expect(plan.steps.map((s) => s.kind)).toEqual(['signin']);
     expect(plan.steps[0].url).toBe('https://mcp.linear.app/mcp');
+    expect(plan.ready).toBe(false);
+    const signedInServer = { id: e.id, url: 'https://mcp.linear.app/mcp' };
+    expect(planSetup(e, { signedInServer }).ready).toBe(true);
+    expect(planSetup({ ...e, url: 'https://example.org/mcp' }, { signedInServer }).ready).toBe(false);
+    expect(planSetup({ ...e, id: 'other' }, { signedInServer }).ready).toBe(false);
   });
 
   it('plans a pasted token for a remote token server', () => {

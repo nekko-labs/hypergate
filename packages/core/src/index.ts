@@ -8,6 +8,7 @@ export * from './insights.js';
 export * from './proxy.js';
 export * from './registry.js';
 export * from './catalog.js';
+export * from './connector-directory.js';
 export * from './registry-search.js';
 export * from './resolve.js';
 export * from './setup-plan.js';

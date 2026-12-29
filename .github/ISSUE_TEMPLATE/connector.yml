@@ -1,0 +1,29 @@
+name: Propose a public connector
+description: Request review of a publicly documented service. Do not submit private servers or credentials.
+title: 'Connectors: add '
+body:
+  - type: markdown
+    attributes:
+      value: This proposal is public. Keep private servers in your own manager. Never include tokens, customer data, workspace URLs or configuration files. Nothing is installed or published automatically.
+  - type: input
+    id: service
+    attributes:
+      label: Public service name
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Publisher's public documentation URL
+    validations:
+      required: true
+  - type: textarea
+    id: actions
+    attributes:
+      label: Requested actions and permissions
+      description: Separate reads from changes. Include authentication requirements and public license information if known.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: Maintainers review publisher identity, licensing, setup, permissions and isolated tests before adding a route. Directory-only names cannot start servers.
