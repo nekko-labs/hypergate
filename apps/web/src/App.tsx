@@ -72,6 +72,7 @@ import { LockdownToggle } from './components/LockdownToggle';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { WindowButtons } from './components/WindowButtons';
 import { connectClient, inShell, onTitleBarMouseDown, shell } from './lib/shell';
+import { parseConnectHash, resolveConnectTarget } from './lib/connect-link';
 import { SignInPermissions } from './components/servers/SignInPermissions';
 import { OAuthAppDialog } from './components/servers/OAuthAppDialog';
 import { TokenDialog } from './components/servers/TokenDialog';
@@ -447,6 +448,11 @@ export function App() {
   const usageReports = useManagerUsageReports(view);
   const [servers, setServers] = useState<ServerStatus[] | null>(null);
   const [registry, setRegistry] = useState<RegistryEntry[]>([]);
+  const [registryLoaded, setRegistryLoaded] = useState(false);
+  /** Server whose row a `#connect/<id>` link asked to open; cleared once seen. */
+  const [connectOpen, setConnectOpen] = useState<string | undefined>();
+  /** Catalog entry a `#connect/<id>` link points at, highlighted in the add panel. */
+  const [connectCatalog, setConnectCatalog] = useState<string | undefined>();
   const [gateway, setGateway] = useState<GatewayInfo | null>(null);
   const [stats, setStats] = useState<AnalyticsSummary | null>(null);
   const [agents, setAgents] = useState<AgentClientInfo[]>([]);
@@ -556,13 +562,45 @@ export function App() {
 
   useEffect(() => {
     void refresh();
-    void api.registry().then(setRegistry).catch(() => {});
+    void api.registry().then(setRegistry).catch(() => {}).finally(() => setRegistryLoaded(true));
     void api.gateway().then(setGateway).catch(() => {});
     // The daemon knows its version; a hardcoded chip goes stale every release.
     void api.health().then((h) => setVersion(h.version)).catch(() => {});
     const t = setInterval(refresh, 2000);
     return () => clearInterval(t);
   }, [refresh]);
+
+  // `#connect/<id>`: where another app's "Connect X" button lands. Consumed like
+  // the credentials link (on mount and on hashchange, then removed). It only
+  // opens things: the sign-in and the install stay the person's click.
+  const [connectId, setConnectId] = useState<string | undefined>(() => parseConnectHash(window.location.hash));
+  useEffect(() => {
+    const onHash = () => { const id = parseConnectHash(window.location.hash); if (id) setConnectId(id); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  useEffect(() => {
+    if (!connectId || servers === null || !registryLoaded) return;
+    const target = resolveConnectTarget(connectId, servers, registry);
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    setConnectId(undefined);
+    setView('servers');
+    if (target.kind === 'server') {
+      setActiveSection('mcp-servers');
+      setConnectOpen(target.id);
+      revealServer(target.id);
+      setTimeout(() => setConnectOpen(undefined), 6000);
+    } else if (target.kind === 'catalog') {
+      setActiveSection('mcp-servers');
+      setShowCatalog(true);
+      setConnectCatalog(target.id);
+      setTimeout(() => setConnectCatalog(undefined), 6000);
+    } else {
+      setActiveSection('credentials');
+      // The credentials link reads the hash, so hand it over in its own form.
+      window.location.hash = `#credentials/${encodeURIComponent(target.id)}`;
+    }
+  }, [connectId, servers, registry, registryLoaded, revealServer]);
 
   useEffect(() => {
     const p = pendingReveal.current;
@@ -952,7 +990,7 @@ export function App() {
                     </EmptyState>
                   ) : servers && servers.length > 0 ? (
                     <div className="panel"><div className="list">
-                      {servers.map((s) => <ServerRow key={s.id} s={s} agents={agents} token={gateway?.token} onChange={refresh} onToken={(server) => {
+                      {servers.map((s) => <ServerRow key={s.id} s={s} agents={agents} token={gateway?.token} forceOpen={connectOpen === s.id} onChange={refresh} onToken={(server) => {
                         const entry = registry.find((e) => e.id === server.id);
                         const tokenConnection = entry && registryConnections(entry).find((connection) => connection.auth === 'token');
                         setTokenTarget({ id: server.id, name: server.name, label: entry?.tokenLabel ?? tokenConnection?.tokenLabel, url: entry?.tokenUrl ?? tokenConnection?.tokenUrl });
@@ -962,7 +1000,7 @@ export function App() {
                     </div></div>
                   ) : null}
 
-                  {showCatalog && <AddCatalog curated={registry} onPick={handlePick} onPrefer={preferInstead} />}
+                  {showCatalog && <AddCatalog curated={registry} onPick={handlePick} onPrefer={preferInstead} focusId={connectCatalog} />}
 
                   {adding && (
                     <AddServer
@@ -1624,8 +1662,10 @@ function LogPane({ lines }: { lines: string[] | null }) {
   return <LogConsole lines={lines} />;
 }
 
-function ServerRow({ s, agents, token, onChange, onToken, onOAuthApp }: {
+function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp }: {
   s: ServerStatus;
+  /** A `#connect/<id>` link asked for this row: open it. */
+  forceOpen?: boolean;
   agents: AgentClientInfo[];
   token?: string;
   onChange: () => void;
@@ -1634,6 +1674,7 @@ function ServerRow({ s, agents, token, onChange, onToken, onOAuthApp }: {
   onOAuthApp: (server: ServerStatus) => void;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
   const [logs, setLogs] = useState<string[] | null>(null);
   const [armed, setArmed] = useState(false);
   const toast = useToast();
@@ -2013,10 +2054,18 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
  * reload for the rest of the session.
  */
 function useCredentialDeepLink(): string | undefined {
-  const [id, setId] = useState<string | undefined>(() => {
+  const read = (): string | undefined => {
     const m = /^#credentials\/([^/]+)(?:\/request)?$/.exec(window.location.hash);
     return m ? decodeURIComponent(m[1]) : undefined;
-  });
+  };
+  const [id, setId] = useState<string | undefined>(read);
+  // A link opened while the manager is already up changes only the hash, and a
+  // `#connect/<id>` that fell through to credentials hands its id over this way.
+  useEffect(() => {
+    const onHash = () => { const next = read(); if (next) setId(next); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   useEffect(() => {
     if (!id) return;
     // Scroll the section into view: the deep link's whole job.
@@ -3678,11 +3727,21 @@ function CatalogRow({
   e,
   onPick,
   onPrefer,
+  highlight,
 }: {
   e: RegistryEntry;
   onPick: (e: RegistryEntry, hasTokenConnection?: boolean) => void;
   onPrefer?: (advice: Advice) => void;
+  /** A `#connect/<id>` link points here. */
+  highlight?: boolean;
 }) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!highlight) return;
+    // After the panel's own scroll-into-view, which runs once this row has mounted.
+    const t = setTimeout(() => rowRef.current?.scrollIntoView({ block: 'center' }), 150);
+    return () => clearTimeout(t);
+  }, [highlight]);
   const options = registryConnections(e);
   const [selectedId, setSelectedId] = useState(options[0]?.id);
   const selected = resolveRegistryConnection(e, selectedId);
@@ -3692,7 +3751,7 @@ function CatalogRow({
   const token = selected.runtime === 'remote' && selected.auth === 'token';
   const trust = trustChip(e);
   return (
-    <div className="list-row">
+    <div ref={rowRef} className={highlight ? 'list-row cred-focus' : 'list-row'}>
       <div className="row between wrap-gap">
         <div style={{ flex: 1, minWidth: 200 }}>
           <div className="row wrap-gap" style={{ gap: 8 }}>
@@ -3746,8 +3805,10 @@ function CatalogRow({
 }
 
 /** The "+ Add server" area: search the official MCP registry, or pick from the curated list. */
-function AddCatalog({ curated, onPick, onPrefer }: {
+function AddCatalog({ curated, onPick, onPrefer, focusId }: {
   curated: RegistryEntry[];
+  /** A `#connect/<id>` link points at this entry: scroll to it and mark it. */
+  focusId?: string;
   onPick: (e: RegistryEntry | 'custom', hasTokenConnection?: boolean) => void;
   onPrefer?: (advice: Advice) => void;
 }) {
@@ -3820,7 +3881,7 @@ function AddCatalog({ curated, onPick, onPrefer }: {
             )
           ) : (
             <>
-              {sortedCurated.map((e) => <CatalogRow key={e.id} e={e} onPick={onPick} onPrefer={onPrefer} />)}
+              {sortedCurated.map((e) => <CatalogRow key={e.id} e={e} onPick={onPick} onPrefer={onPrefer} highlight={focusId === e.id} />)}
               <div className="list-row">
                 <div className="row between wrap-gap">
                   <div style={{ flex: 1, minWidth: 200 }}>
