@@ -29,3 +29,4 @@ export * from './profiles.js';
 export * from './tool-updates.js';
 export * from './credential-refusal.js';
 export * from './oauth-providers.js';
+export * from './sign-in-first.js';

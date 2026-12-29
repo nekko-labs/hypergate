@@ -6,7 +6,7 @@ For an AI agent on a machine that runs Hypergate. Get credentials, CLIs and serv
 
 1. **Run commands that need a credential through Hypergate.** Use `hypergate run --agent <your-agent> -- <command>`. Add `--with <credential-id>` to pick one.
 2. **Never handle a raw value.** Don't fetch a value to use yourself. Don't write one to a file, `.env`, shell profile, config, commit or chat. Don't `export` one.
-3. **Never sign a CLI in yourself** (`gh auth login`, `aws configure`, `vercel login`, ...). Never ask the user to paste a key.
+3. **Sign-in first, a key almost never.** Browser sign-in (Gmail and any server that signs in with OAuth) is the default; a CLI's own login is next; a pasted key is for what has neither. **Never sign a CLI in yourself** (`gh auth login`, `aws configure`, `vercel login`, ...). Never ask the user to paste a key.
 4. **Request what is missing.** Use the request tools below and give the user the URL they return.
 5. **Under lockdown, refusals are expected.** File a request and wait. Don't work around it.
 

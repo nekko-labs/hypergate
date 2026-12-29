@@ -54,6 +54,8 @@ import {
   shellsFor,
   HypergateOAuthProvider,
   refusalForMissing,
+  signInFor,
+  REGISTRY,
   oauthProviderFor,
   scopeForPermissions,
   permissionsInScope,
@@ -1426,7 +1428,7 @@ const credentialBuiltins = (
         const id = String(args.id ?? '').trim();
         const row = vault.get(id);
         if (!row) {
-          const r = refusalForMissing({ id, exists: false, distinguish: true });
+          const r = refusalForMissing({ id, exists: false, distinguish: true, hint: setupHint(id) });
           throw new Error(`${r.error} (code: ${r.code}) Use credentials_list to see what exists.`);
         }
         if (scope !== '*' && !isCredentialAllowed(scope, id)) {
@@ -1514,7 +1516,7 @@ const credentialBuiltins = (
         const reason = typeof args.reason === 'string' ? args.reason.slice(0, 200) : undefined;
         const row = vault.get(id);
         if (!row) {
-          const r = refusalForMissing({ id, exists: false, distinguish: true });
+          const r = refusalForMissing({ id, exists: false, distinguish: true, hint: setupHint(id) });
           throw new Error(`${r.error} (code: ${r.code}) Use credentials_list to see what exists. ${NEW_KEY_FORMS}`);
         }
         // Already granted: say so rather than filing a request the user would
@@ -1668,6 +1670,13 @@ const loginGrants = new Map<LoginService, Set<string>>();
 /** The connected agents, owned by the boot scope below; set there once they are loaded. */
 let agentRoster: () => AgentClient[] = () => [];
 
+/** Catalog servers that sign in with OAuth (bundled list), for steering a key ask to a sign-in. */
+const oauthCatalogServers = (): Array<{ id: string; name: string }> =>
+  REGISTRY.filter((e) => registryConnections(e).some((c) => c.auth === 'oauth')).map((e) => ({ id: e.id, name: e.name }));
+
+/** The sentence that leads from a missing id to the sign-in that covers it, when one does. */
+const setupHint = (id: string): string | undefined => signInFor({ id }, oauthCatalogServers())?.instruction;
+
 // ── keys agents need that the vault does not have (new-key-desk.ts) ─────────
 const newKeys = new NewKeyDesk({
   store: credentialRequests,
@@ -1680,6 +1689,7 @@ const newKeys = new NewKeyDesk({
   recordRefusal: recordLockdownRefusal,
   show: (id, title, body) => bringForward(id, NEW_KEY_RAISE_EVERY_MS, title, body, () => credentialRequests.markShown(id)),
   baseUrl: `http://localhost:${PORT}`,
+  signInFor: (named) => signInFor(named, oauthCatalogServers()),
 });
 
 /** Give a finished sign-in to the agents that asked for it, and close their requests. */
@@ -3878,7 +3888,7 @@ if (STDIO_MODE) {
           // is what `hypergate run` is, may always be told.
           const canDistinguish = scope.kind === 'master' || loadSettings().agentsSeeAllCredentialNames !== false;
           const refusals = body.ids!.filter((id) => !allowedIds.includes(id)).map((id) =>
-            refusalForMissing({ id, rowName: vault.get(id)?.name, exists: !!vault.get(id), distinguish: canDistinguish }),
+            refusalForMissing({ id, rowName: vault.get(id)?.name, exists: !!vault.get(id), distinguish: canDistinguish, hint: setupHint(id) }),
           );
           // Something that is not set up outranks something that is not allowed:
           // it is the one nobody can fix by granting.

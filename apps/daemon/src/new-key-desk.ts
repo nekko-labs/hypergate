@@ -16,7 +16,7 @@ import {
   parseNewKeyAsk,
   setCredentialAllowed,
 } from '@hypergate/core';
-import type { CredentialScope } from '@hypergate/core';
+import type { CredentialScope, SignInRoute } from '@hypergate/core';
 import type { CredentialRequestStore } from './requests.ts';
 import { consentSafeName, saveAndGrantReason } from './shell.ts';
 import type { AuthorizeVerdict } from './shell.ts';
@@ -49,6 +49,8 @@ export interface NewKeyDeskDeps {
   recordRefusal: (tool: string, client: string, error: string) => void;
   /** Bring the manager forward, or say how else the person was told. */
   show: (requestId: string, title: string, body: string) => Promise<Shown>;
+  /** Does a sign-in cover what was asked for? Offered before any key form. */
+  signInFor?: (named: { service?: string; name?: string; envVar?: string }) => SignInRoute | undefined;
   /** The manager's address, for links given to an agent. */
   baseUrl: string;
 }
@@ -62,6 +64,8 @@ export interface NewKeyAnswer {
   url?: string;
   shown?: Shown;
   dismissed?: boolean;
+  /** Set when a sign-in covers the ask, so there is no key form to wait for. */
+  signIn?: { kind: 'browser' | 'cli'; target: string };
   message: string;
 }
 
@@ -121,6 +125,13 @@ export class NewKeyDesk {
         url,
         message: `Ask the user to approve this key at ${url}, then ask again.`,
       };
+    }
+
+    // Sign-in first: a browser sign-in (Gmail, any catalog OAuth server) or a CLI
+    // login covers this, so no key form is filed. A pasted key is for what has neither.
+    const route = this.deps.signInFor?.({ service: ask.service, name: ask.name, envVar: ask.envVar });
+    if (route && !(route.kind === 'cli' && (ask.service === 'npm' || ask.service === 'github'))) {
+      return { filed: false, allowed: false, signIn: { kind: route.kind, target: route.target }, message: route.instruction };
     }
 
     if (ask.service === 'npm' || ask.service === 'github') {

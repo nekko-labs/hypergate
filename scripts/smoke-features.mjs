@@ -459,6 +459,16 @@ const askNewKey = async (args) => {
 const unknownId = await askNewKey({ id: 'no-such-key' });
 if (!unknownId.error || !unknownId.text.includes('envVar')) fail(`an unknown id should name the other forms: ${unknownId.text}`);
 if (!(await askNewKey({ name: 'x', envVar: 'LD_PRELOAD' })).error) fail('LD_PRELOAD must be refused as a key name');
+// Sign-in first: a Google ask is steered to the browser sign-in, and files no key form.
+const gmailAsk = await askNewKey({ name: 'Gmail app password', envVar: 'GMAIL_APP_PASSWORD', reason: 'smoke: send a report' });
+if (gmailAsk.error || gmailAsk.data.filed !== false || gmailAsk.data.signIn?.target !== 'gmail' || !gmailAsk.data.message.includes('--with gmail'))
+  fail(`a Gmail key ask should steer to the sign-in: ${gmailAsk.text}`);
+if ((await (await fetch(`${BASE}/api/credential-requests`)).json()).newKeys.length !== 0) fail('a sign-in-covered ask must not file a key form');
+const gmailMissing = await fetch(`${BASE}/api/credentials/resolve`, { method: 'POST', headers: credHeaders, body: JSON.stringify({ ids: ['gmail-app-password'] }) });
+const gmailMissingBody = await gmailMissing.json();
+if (gmailMissing.status !== 404 || gmailMissingBody.code !== 'not_set_up' || !gmailMissingBody.error.includes('browser sign-in'))
+  fail(`the motivating refusal should lead to connecting Google: ${gmailMissing.status} ${JSON.stringify(gmailMissingBody)}`);
+ok('Google asks lead to the browser sign-in, not a key form, and the missing-key refusal says how to connect Google');
 const newAsk = await askNewKey({ service: 'stripe', reason: 'smoke: read test invoices' });
 if (!newAsk.data.filed || newAsk.data.allowed || !newAsk.data.url?.includes('#new-key/')) fail(`a missing key should file a request: ${newAsk.text}`);
 const waiting = (await (await fetch(`${BASE}/api/credential-requests`)).json()).newKeys;
