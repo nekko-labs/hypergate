@@ -72,6 +72,7 @@ import { LockdownToggle } from './components/LockdownToggle';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { WindowButtons } from './components/WindowButtons';
 import { connectClient, inShell, onTitleBarMouseDown, shell } from './lib/shell';
+import { SignInPermissions } from './components/servers/SignInPermissions';
 import { OAuthAppDialog } from './components/servers/OAuthAppDialog';
 import { TokenDialog } from './components/servers/TokenDialog';
 import { AgentInstructionsBlock, InstructionsChip, InstructionsFirstOffer, harnessFor, useInstructions, type Instructions } from './components/agents/AgentInstructions';
@@ -951,7 +952,7 @@ export function App() {
                     </EmptyState>
                   ) : servers && servers.length > 0 ? (
                     <div className="panel"><div className="list">
-                      {servers.map((s) => <ServerRow key={s.id} s={s} agents={agents} onChange={refresh} onToken={(server) => {
+                      {servers.map((s) => <ServerRow key={s.id} s={s} agents={agents} token={gateway?.token} onChange={refresh} onToken={(server) => {
                         const entry = registry.find((e) => e.id === server.id);
                         const tokenConnection = entry && registryConnections(entry).find((connection) => connection.auth === 'token');
                         setTokenTarget({ id: server.id, name: server.name, label: entry?.tokenLabel ?? tokenConnection?.tokenLabel, url: entry?.tokenUrl ?? tokenConnection?.tokenUrl });
@@ -1585,6 +1586,23 @@ function RowDetail({ id, children }: { id: string; children: ReactNode }) {
 }
 
 /** One labelled section inside an opened row. */
+function SignInPermissionsBlock({ s, token, onChange }: { s: ServerStatus; token?: string; onChange: () => void }) {
+  const auth = { reserve: reserveAuthWindow, open: openAuth };
+  // The block's own heading only appears for a sign-in that has permissions.
+  const [has, setHas] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void api.serverPermissions(s.id).then((v) => { if (live) setHas(!!v && v.permissions.length > 0); });
+    return () => { live = false; };
+  }, [s.id]);
+  if (!has) return null;
+  return (
+    <Block label="Permissions">
+      <SignInPermissions s={s} token={token} auth={auth} onChange={onChange} />
+    </Block>
+  );
+}
+
 function Block({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <section className="detail-block">
@@ -1606,9 +1624,10 @@ function LogPane({ lines }: { lines: string[] | null }) {
   return <LogConsole lines={lines} />;
 }
 
-function ServerRow({ s, agents, onChange, onToken, onOAuthApp }: {
+function ServerRow({ s, agents, token, onChange, onToken, onOAuthApp }: {
   s: ServerStatus;
   agents: AgentClientInfo[];
+  token?: string;
   onChange: () => void;
   onToken: (server: ServerStatus) => void;
   /** Open the one-time OAuth app setup for a provider that needs one. */
@@ -1768,6 +1787,9 @@ function ServerRow({ s, agents, onChange, onToken, onOAuthApp }: {
         <Block label={<>Tools <span className="dl-count">{s.tools.length}</span></>}>
           <ToolList serverId={s.id} tools={s.toolDetails ?? s.tools.map((name) => ({ name }))} />
         </Block>
+      )}
+      {isRemote && s.state !== 'authorizing' && (
+        <SignInPermissionsBlock s={s} token={token} onChange={onChange} />
       )}
       {agents.length > 0 && (
         <Block label={<>Agents <span className="dl-count">{allowedBy}/{agents.length}</span></>}>

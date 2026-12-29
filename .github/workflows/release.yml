@@ -63,6 +63,9 @@ jobs:
           path: artifacts
 
       - name: Assemble the npm packages
+        env:
+          HYPERGATE_BUILD_GOOGLE_CLIENT_ID: ${{ secrets.HYPERGATE_GOOGLE_CLIENT_ID }}
+          HYPERGATE_BUILD_GOOGLE_CLIENT_SECRET: ${{ secrets.HYPERGATE_GOOGLE_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           for name in win32-x64 win32-arm64 darwin-arm64 linux-x64 linux-arm64; do

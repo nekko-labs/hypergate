@@ -81,7 +81,11 @@ export function OAuthAppDialog({
     <Dialog
       title={`Set up ${name} sign-in`}
       onClose={onClose}
-      description={`${name} doesn't register apps automatically, so browser sign-in needs one OAuth app of your own. This is a one-time setup — every sign-in after it is a single click.`}
+      description={
+        info.notConfigured
+          ? `${info.notConfigured} ${name} has no automatic app registration, so until this build carries Nekko Labs' own app, sign-in needs one OAuth client you register once (a developer setup). Every sign-in after it is a single click.`
+          : `${name} doesn't register apps automatically, so browser sign-in needs one OAuth app of your own. This is a one-time setup — every sign-in after it is a single click.`
+      }
     >
       <ol className="oauth-steps">
         <li>
@@ -107,7 +111,7 @@ export function OAuthAppDialog({
               onChange={(e) => setClientId(e.target.value)}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Ov23li…"
+              placeholder={info.notConfigured ? '1234567890-abc….apps.googleusercontent.com' : 'Ov23li…'}
             />
           </label>
           <label className="field" style={{ marginTop: 8 }}>
@@ -135,7 +139,7 @@ export function OAuthAppDialog({
       </p>
       {info.configured && (
         <p className="small muted">
-          An app is already configured ({info.source === 'env' ? 'from the environment' : info.source === 'config' ? 'from the server config' : `client ID ${info.clientIdHint}`}). Saving replaces it.
+          An app is already configured ({info.source === 'env' ? 'from the environment' : info.source === 'build' ? 'built into this release' : info.source === 'config' ? 'from the server config' : `client ID ${info.clientIdHint}`}). Saving replaces it.
         </p>
       )}
       {error && <p className="small" style={{ color: 'var(--danger)' }} role="alert">{error}</p>}

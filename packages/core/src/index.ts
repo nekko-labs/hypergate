@@ -28,3 +28,4 @@ export * from './ambient.js';
 export * from './profiles.js';
 export * from './tool-updates.js';
 export * from './credential-refusal.js';
+export * from './oauth-providers.js';
