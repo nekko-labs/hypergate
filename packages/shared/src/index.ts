@@ -1187,6 +1187,12 @@ export interface ResolveCredentialsRequest {
   ids?: string[];
   /** Master only: resolve under this agent's scope and attribute usage to it. */
   agent?: string;
+  /**
+   * Decide only: with `ids`, answer `{ ok: true, ids }` or the same refusal a
+   * real resolve would give, and never read, return or audit a value. This is
+   * what `hypergate run --check` sends.
+   */
+  check?: boolean;
 }
 
 export interface ResolveCredentialsResponse {
@@ -2302,6 +2308,28 @@ export interface ResolveCredentialsRequest {
   cwd?: string;
   /** The folder's `origin` remote URL, matched against remote rules. */
   remote?: string;
+}
+
+/**
+ * Why `POST /api/credentials/resolve` (and the gateway's `credential_env`) refused
+ * a credential that was asked for by id.
+ *
+ * - `not_set_up`: nothing with that id exists on this machine. Somebody has to
+ *   connect or add it.
+ * - `not_allowed`: it exists, but this agent has no grant for it.
+ *
+ * The HTTP status stays 404 / 403 and `error` stays a plain sentence, so a caller
+ * that only reads `error` keeps working.
+ */
+export type CredentialRefusalCode = 'not_set_up' | 'not_allowed';
+
+export interface CredentialRefusal {
+  error: string;
+  code: CredentialRefusalCode;
+  /** The id that was asked for, as written. */
+  id: string;
+  /** What to call it to a person: the stored name, a known service name, else the id. */
+  name: string;
 }
 
 export interface ResolveCredentialsResponse {

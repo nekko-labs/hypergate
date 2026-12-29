@@ -289,6 +289,12 @@ enum Command {
     /// The values ride only in the child's env, never on the command line and
     /// never printed — so `hypergate run -- flyctl deploy` works without a
     /// `flyctl auth login`, using the Fly token in the vault.
+    ///
+    /// When something asked for with `--with` is not set up (or its sign-in is
+    /// gone) this exits 78, when it exists but the agent may not use it, 77; the
+    /// last line on stderr is then `hypergate: needs-setup id=<id> name="<name>"`
+    /// or `hypergate: needs-access id=<id> name="<name>"`. Any other exit code is
+    /// the command's own.
     Run {
         /// Resolve under this agent's allow-list, and attribute the fetch to it.
         #[arg(long)]
@@ -302,8 +308,13 @@ enum Command {
         /// Give npm publish/trust a local terminal for maintainer approval (one npm session only).
         #[arg(long)]
         npm_approval: bool,
+        /// Run nothing and inject nothing: say whether `--with` would be allowed.
+        /// Exits 0 (yes), 77 (not allowed) or 78 (not set up or signed out), and
+        /// prints no value.
+        #[arg(long)]
+        check: bool,
         /// The command to run, after `--`.
-        #[arg(last = true, required = true)]
+        #[arg(last = true, required_unless_present = "check")]
         argv: Vec<String>,
     },
     /// Profiles: which account's credentials a folder gets.
@@ -1164,8 +1175,9 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             with,
             profile,
             npm_approval,
+            check,
             argv,
-        } => commands::run_with_credentials(agent.as_deref(), &with, profile.as_deref(), &argv, npm_approval),
+        } => commands::run_with_credentials(agent.as_deref(), &with, profile.as_deref(), &argv, npm_approval, check),
         Command::Login { service, agent, reason } => {
             let out = api::file_login(&service, &agent, reason.as_deref())?;
             println!("{}", out["message"].as_str().unwrap_or("Sign-in requested."));

@@ -1141,3 +1141,11 @@ Philip: move the manager footer's font attribution into new documentation, add a
 - [x] **Guidance**: gateway instructions in both lockdown modes, the instruction block Hypergate writes for agents, and the docs hub pages. · Added: 2026-12-26 · Done: 2026-12-26
 - [ ] **Check in the installed app**: the window comes forward and the real OS prompt shows, on macOS and Windows. · Added: 2026-12-26
 - [ ] **Later**: key files and multi-line values, then pairs. · Added: 2026-12-26
+
+## Sign in first: not set up vs not allowed, Google by browser, one order everywhere
+
+Philip's rule: browser sign-in (OAuth) is the default way to connect anything; a CLI's or MCP server's own login is next; a pasted key is almost never asked for. Triggered by an automation that ran `hypergate run --with gmail-app-password -- python3 script.py` and got `403 not permitted` for a key that never existed. Three PRs, split by risk.
+
+- [x] **PR 1: not set up vs not allowed.** `code: not_set_up` (404) vs `not_allowed` (403) with `id` and `name` on `/api/credentials/resolve`; `hypergate run` exits 78 / 77 with the `needs-setup` / `needs-access` last line; `hypergate run --check`; the same words in `credential_env` and `credential_request`. Tests: core `credential-refusal.test.ts`, shell unit tests, `smoke:features`. · Added: 2026-12-30 · Done: 2026-12-30
+- [ ] **PR 2: Gmail by browser sign-in, and `hypergate run --with gmail`.** · Added: 2026-12-30
+- [ ] **PR 3: sign-in first in every ask (credential_request, new-key request, Credentials > add, agent instructions).** · Added: 2026-12-30

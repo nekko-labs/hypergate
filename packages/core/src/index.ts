@@ -27,3 +27,4 @@ export * from './lockdown.js';
 export * from './ambient.js';
 export * from './profiles.js';
 export * from './tool-updates.js';
+export * from './credential-refusal.js';

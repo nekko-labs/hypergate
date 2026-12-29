@@ -52,6 +52,7 @@ import {
   formatCommand,
   shellsFor,
   HypergateOAuthProvider,
+  refusalForMissing,
   HYPERGATE_OAUTH_IDENTITY,
   HYPERGATE_CLIENT_METADATA_URL,
   setServerAllowed,
@@ -1382,7 +1383,10 @@ const credentialBuiltins = (
       call: (args) => {
         const id = String(args.id ?? '').trim();
         const row = vault.get(id);
-        if (!row) throw new Error(`Unknown credential "${id}". Use credentials_list to see what exists.`);
+        if (!row) {
+          const r = refusalForMissing({ id, exists: false, distinguish: true });
+          throw new Error(`${r.error} (code: ${r.code}) Use credentials_list to see what exists.`);
+        }
         if (scope !== '*' && !isCredentialAllowed(scope, id)) {
           // The refusal files the request itself, so an agent that never
           // thought to call credential_request still ends up with something
@@ -1390,8 +1394,8 @@ const credentialBuiltins = (
           const url = fileRequest(id, row.name);
           throw new Error(
             url
-              ? `Not permitted: this client may not fetch credential "${id}". A request has been filed. Ask the user to approve it at ${url}, then try again.`
-              : `Not permitted: this client may not fetch credential "${id}". The user can grant it in Hypergate.`,
+              ? `Not allowed (code: not_allowed): this client may not use "${id}". A request has been filed. Ask the user to approve it at ${url}, then try again.`
+              : `Not allowed (code: not_allowed): this client may not use "${id}". The user can grant it in Hypergate.`,
           );
         }
         if (lockdown) {
@@ -1455,7 +1459,10 @@ const credentialBuiltins = (
         if (!id) return newKeys.ask(args, asker, scope);
         const reason = typeof args.reason === 'string' ? args.reason.slice(0, 200) : undefined;
         const row = vault.get(id);
-        if (!row) throw new Error(`Unknown credential "${id}". Use credentials_list to see what exists. ${NEW_KEY_FORMS}`);
+        if (!row) {
+          const r = refusalForMissing({ id, exists: false, distinguish: true });
+          throw new Error(`${r.error} (code: ${r.code}) Use credentials_list to see what exists. ${NEW_KEY_FORMS}`);
+        }
         // Already granted: say so rather than filing a request the user would
         // open to find nothing to decide.
         if (scope === '*' || isCredentialAllowed(scope, id))
@@ -3675,9 +3682,22 @@ if (STDIO_MODE) {
           : permittedIds.filter((id) => inProfile(vault.get(id)?.profile, active?.profile));
         let wanted = allowedIds;
         if (explicit) {
-          const denied = body.ids!.find((id) => !allowedIds.includes(id));
-          if (denied !== undefined) return json(res, 403, { error: `not permitted: ${denied}` });
+          // Missing and not-granted are different next steps. An agent token
+          // is told which only when it could already see the id in
+          // credentials_list (the opacity switch); the master caller, which
+          // is what `hypergate run` is, may always be told.
+          const canDistinguish = scope.kind === 'master' || loadSettings().agentsSeeAllCredentialNames !== false;
+          const refusals = body.ids!.filter((id) => !allowedIds.includes(id)).map((id) =>
+            refusalForMissing({ id, rowName: vault.get(id)?.name, exists: !!vault.get(id), distinguish: canDistinguish }),
+          );
+          // Something that is not set up outranks something that is not allowed:
+          // it is the one nobody can fix by granting.
+          const refusal = refusals.find((r) => r.code === 'not_set_up') ?? refusals[0];
+          if (refusal) return json(res, refusal.code === 'not_set_up' ? 404 : 403, refusal);
           wanted = body.ids!;
+          // `hypergate run --check`: the answer to "would this be allowed?",
+          // with no value read, no program bound and nothing audited as a fetch.
+          if (body.check === true) return json(res, 200, { ok: true, ids: wanted });
         }
         if (lockdownOn()) {
           // Grants decided *which* keys this caller may have; lockdown decides

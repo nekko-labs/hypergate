@@ -729,20 +729,75 @@ pub fn resolve_body(
 /// to one agent's allow-list (and attributes the fetch to it); `ids` narrows to
 /// specific credentials. The values are in the reply: hand them straight to a
 /// child process's env and nowhere else.
-pub fn resolve_credentials(
+/// Why the daemon would not hand over a credential that was asked for by id.
+/// `code` is `not_set_up` (nothing with that id exists, or its sign-in is gone)
+/// or `not_allowed` (it exists, this agent has no grant).
+#[derive(Debug, PartialEq)]
+pub struct Refusal {
+    pub code: String,
+    pub id: String,
+    pub name: String,
+    pub message: String,
+}
+
+pub enum Resolved {
+    Ok(serde_json::Value),
+    Refused(Refusal),
+}
+
+/// Read a refusal out of an error reply, when it is one of the two we name.
+/// Anything else (a lockdown refusal, a collision, a daemon that is down) stays
+/// an ordinary error.
+pub fn parse_refusal(status: u16, body: &str) -> Option<Refusal> {
+    if status != 403 && status != 404 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let code = v.get("code")?.as_str()?;
+    if code != "not_set_up" && code != "not_allowed" {
+        return None;
+    }
+    let id = v.get("id")?.as_str()?.to_string();
+    Some(Refusal {
+        code: code.to_string(),
+        name: v.get("name").and_then(|n| n.as_str()).unwrap_or(&id).to_string(),
+        message: v.get("error").and_then(|e| e.as_str()).unwrap_or("refused").to_string(),
+        id,
+    })
+}
+
+/// Like `resolve_credentials`, but a refusal for a missing or ungranted id comes
+/// back as data, so `hypergate run` can exit 78 / 77 with the contract line.
+/// `dry` asks the daemon to decide without returning any value.
+pub fn resolve_credentials_checked(
     agent_key: Option<&str>,
     ids: &[String],
     program: Option<&str>,
     args: &[String],
     ctx: &RunContext,
-) -> Result<serde_json::Value, String> {
-    let text = send(
-        "/api/credentials/resolve",
-        Some(&resolve_body(agent_key, ids, program, args, ctx)),
-        // Under lockdown a bare-master resolve waits on an OS prompt.
-        PROMPT_TIMEOUT,
-    )?;
-    serde_json::from_str(&text).map_err(|e| format!("unexpected response from credential resolve: {e}"))
+    dry: bool,
+) -> Result<Resolved, String> {
+    let mut body = resolve_body(agent_key, ids, program, args, ctx);
+    if dry && let Some(o) = body.as_object_mut() {
+        o.insert("check".into(), serde_json::Value::Bool(true));
+    }
+    let path = "/api/credentials/resolve";
+    let url = format!("{}{}", paths::base_url(), path);
+    // Under lockdown a bare-master resolve waits on an OS prompt.
+    let mut req = agent(PROMPT_TIMEOUT).post(&url);
+    if let Some(token) = crate::secrets::gateway_token() {
+        req = req.header("Authorization", &format!("Bearer {token}"));
+    }
+    let mut res = req.send_json(&body).map_err(|e| format!("{e}"))?;
+    let status = res.status().as_u16();
+    let text = res.body_mut().read_to_string().map_err(|e| format!("{e}"))?;
+    if let Some(refusal) = parse_refusal(status, &text) {
+        return Ok(Resolved::Refused(refusal));
+    }
+    let text = check(status, text, path, true)?;
+    serde_json::from_str(&text)
+        .map(Resolved::Ok)
+        .map_err(|e| format!("unexpected response from credential resolve: {e}"))
 }
 
 // ── credential lockdown ──────────────────────────────────────────────────────
@@ -940,5 +995,24 @@ mod ui_url_tests {
         ] {
             assert_eq!(loopback_url(url), None, "{url}");
         }
+    }
+
+    #[test]
+    fn reads_the_two_refusals_and_nothing_else() {
+        let nope =
+            r#"{"error":"\"gmail\" is not set up on this machine.","code":"not_set_up","id":"gmail","name":"Gmail"}"#;
+        let r = super::parse_refusal(404, nope).unwrap();
+        assert_eq!(
+            (r.code.as_str(), r.id.as_str(), r.name.as_str()),
+            ("not_set_up", "gmail", "Gmail")
+        );
+        let denied = r#"{"error":"no","code":"not_allowed","id":"fly"}"#;
+        let d = super::parse_refusal(403, denied).unwrap();
+        assert_eq!((d.code.as_str(), d.name.as_str()), ("not_allowed", "fly"));
+        // A lockdown refusal, a collision or an old daemon is an ordinary error.
+        assert!(super::parse_refusal(403, r#"{"error":"x","code":"program_mismatch"}"#).is_none());
+        assert!(super::parse_refusal(403, r#"{"error":"not permitted: fly"}"#).is_none());
+        assert!(super::parse_refusal(409, nope).is_none());
+        assert!(super::parse_refusal(404, "not json").is_none());
     }
 }

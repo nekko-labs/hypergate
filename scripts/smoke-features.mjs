@@ -635,6 +635,30 @@ const resolveAs = await (await fetch(`${BASE}/api/credentials/resolve`, {
 if (resolveAs.env?.SMOKE_TOKEN !== SECRET_VALUE) fail(`master resolving as the granted agent should get the env: ${JSON.stringify(resolveAs)}`);
 ok('resolve honours scope: master all, an ungranted agent 403, master-as-agent its allow-list');
 
+// Not set up and not allowed are different refusals with different next steps.
+const refusedBody = await resolveDenied.json();
+if (refusedBody.code !== 'not_allowed' || refusedBody.id !== cred.id || !refusedBody.error.includes(cred.id))
+  fail(`an ungranted existing key should say not_allowed with its id: ${JSON.stringify(refusedBody)}`);
+const resolveMissing = await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ agent: 'echo-agent', ids: ['gmail-app-password'] }),
+});
+const missingBody = await resolveMissing.json();
+if (resolveMissing.status !== 404 || missingBody.code !== 'not_set_up' || missingBody.id !== 'gmail-app-password' || /not (permitted|allowed)/.test(missingBody.error))
+  fail(`a key that does not exist should be 404 not_set_up, got ${resolveMissing.status} ${JSON.stringify(missingBody)}`);
+const missingAgent = await (await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${blocked.token}` }, body: JSON.stringify({ ids: ['gmail-app-password'] }),
+})).json();
+if (missingAgent.code !== 'not_set_up') fail(`an agent that can list every id may be told a key is missing: ${JSON.stringify(missingAgent)}`);
+const checkOk = await (await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ agent: 'echo-agent', ids: [cred.id], check: true }),
+})).text();
+if (checkOk.includes(SECRET_VALUE) || checkOk.includes('SMOKE_TOKEN') || !JSON.parse(checkOk).ok) fail(`--check must answer yes with no value: ${checkOk}`);
+const checkNo = await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${blocked.token}` }, body: JSON.stringify({ ids: [cred.id], check: true }),
+});
+if (checkNo.status !== 403) fail(`--check on an ungranted key should be 403, got ${checkNo.status}`);
+ok('resolve tells not_set_up (404) from not_allowed (403), and check answers without a value');
+
 // ── credential profiles ─────────────────────────────────────────────────────
 // Two accounts for one service share an env var. Without a profile the
 // resolve refuses rather than letting the later key silently win; a folder
