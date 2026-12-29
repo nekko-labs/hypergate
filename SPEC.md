@@ -7,6 +7,8 @@ type: code
 
 # Hypergate — Spec
 
+**Search connectors (#219, implemented in MCP, not released).** People and their local agents can find a service by name or example action in the same directory as Nekko Agent. A listing shows the route (Hypergate, a native account or a registry name) or says directory only. Search never installs anything. With live results requested, search also lists matching tool names from running servers, including private additions, limited by the caller's server and tool permissions. No grants travel with the listing. Public suggestions use a separate review form. A stored OAuth grant satisfies the registry sign-in step only for a visible matching server and URL; that is not proof a token is still valid. Manager UI integration, automatic index updates and live PostHog authorization are unverified or future work.
+
 **Agent sign-in confirmation (#211; implemented, live Windows Hello unverified).** While the system asks for consent, the prompt explains how to locate Windows Security and prevents repeat submissions. The daemon allows one pending agent confirmation per service across windows. Denial or failure permits retry.
 
 **npm publish approval (#209; CLI implemented, real npm 2FA unverified).** Opt in with `hypergate run --npm-approval` and one granted npm sign-in. The local maintainer reviews and confirms the command before npm starts. npm handles browser verification and its own retry, with all three streams directed to a new Windows console or the controlling Unix terminal, never through agent pipes. A missing terminal or declined confirmation fails closed. This is not an extra policy on ordinary `run` or a replacement for CI trusted publishing.

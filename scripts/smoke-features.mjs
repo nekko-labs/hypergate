@@ -164,6 +164,26 @@ const allowedCall = await mcp(allowed.token, 'tools/call', { name: 'echo__echo',
 if (allowedCall.body?.result?.content?.[0]?.text !== 'meow') fail(`echo-scoped agent call failed: ${JSON.stringify(allowedCall.body)}`);
 ok('agent scoped to echo can list + call echo__echo');
 
+const findActions = async (token, live) => {
+  const reply = await mcp(token, 'tools/call', { name: 'hypergate__connectors_search', arguments: { query: 'echo', live } });
+  const result = JSON.parse(reply.body?.result?.content?.[0]?.text ?? 'null');
+  if (!result || !Array.isArray(result.results)) fail('connector search did not return a page');
+  return result.visibleActions;
+};
+if ((await findActions(blocked.token, true)).length) fail('connector search disclosed a denied server');
+if ((await findActions(allowed.token, false)) !== undefined) fail('offline search included live tool names');
+if (!(await findActions(allowed.token, true)).includes('echo__echo')) fail('permitted custom tool not found');
+const changeEcho = async (enabled) => {
+  const r = await fetch(`${BASE}/api/clients/${allowed.id}/tools`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: 'echo__echo', allowed: enabled }),
+  });
+  if (!r.ok) fail(`could not update tool policy: ${r.status}`);
+};
+await changeEcho(false);
+if ((await findActions(allowed.token, true)).includes('echo__echo')) fail('connector search revealed a blocked tool');
+await changeEcho(true);
+ok('private connector discovery follows both server and tool permissions');
+
 analytics = await (await fetch(`${BASE}/api/analytics`)).json();
 if (!analytics.clients.some((c) => c.client === 'echo-agent')) fail(`analytics did not attribute the call to echo-agent: ${JSON.stringify(analytics.clients.map((c) => c.client))}`);
 ok('analytics attributes calls to the named agent');

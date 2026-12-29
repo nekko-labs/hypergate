@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { projectSetup } from './cloud-setup.ts';
 import { catalogFromEnv } from './catalog.ts';
+import { directoryTool, searchConnectors, toolAllowed, NS } from '@hypergate/core';
 import { isSetup, fields } from '@hypergate/shared';
 import { resolveUserPath } from './login-path.ts';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -2173,7 +2174,26 @@ const machineSetupContext = async (): Promise<{ installedCommands: string[]; sto
  * already has the Add flow and does not need a queue to talk to themselves
  * through.
  */
-const serverBuiltins = (asker?: { id: string; name: string }): GatewayBuiltinTool[] => [
+const serverBuiltins = (
+  asker?: { id: string; name: string },
+  allowed: (id: string) => boolean = () => true,
+  policy?: import('@hypergate/shared').ToolPolicy,
+): GatewayBuiltinTool[] => [
+  {
+    name: 'connectors_search',
+    ...directoryTool,
+    call: (args) => {
+      // Never start a server for discovery. Use only the supervisor's last listing, with the
+      // same allow-list and tool hints as the gateway, including for custom private servers.
+      const visible = args.live === true ? supervisor.ids().filter(allowed).flatMap((id) => {
+        const status = supervisor.status(id);
+        if (status?.state !== 'ready') return [];
+        return (status.toolDetails ?? []).filter(t => toolAllowed(policy, id, t.name, t.annotations).ok)
+          .map(t => `${id}${NS}${t.name}`);
+      }) : [];
+      return searchConnectors(args, visible);
+    },
+  },
   {
     name: 'server_resolve',
     description:
@@ -2199,13 +2219,16 @@ const serverBuiltins = (asker?: { id: string; name: string }): GatewayBuiltinToo
             : { resolved: false, reason: 'not_found', message: `No server in the registry is called "${name}".` };
         }
         const entry = { ...resolved.entry, advice: adviceForServer(resolved.entry) };
-        const plan = planSetup(entry, await machineSetupContext());
+        const configured = servers.find(srv => srv.id === entry.id && allowed(srv.id));
+        const signedInServer = configured?.runtime === 'remote' && configured.url && configured.url === entry.url &&
+          usesOAuth(configured) && !needsAuth(configured) ? { id: configured.id, url: configured.url } : undefined;
+        const plan = planSetup(entry, { ...await machineSetupContext(), signedInServer });
         return {
           resolved: true,
           name: resolved.name,
           version: resolved.version,
           runs: runSummary(entry),
-          alreadyConfigured: servers.some((srv) => srv.id === entry.id),
+          alreadyConfigured: Boolean(configured),
           advice: entry.advice,
           ready: plan.ready,
           steps: plan.steps.map((step) => ({ kind: step.kind, title: step.title, satisfied: step.satisfied, command: step.command, envVar: step.envVar, url: step.url })),
@@ -3269,7 +3292,7 @@ if (STDIO_MODE) {
               : [
                   ...credentialBuiltins(credScope, asker),
                   ...cliBuiltins(asker),
-                  ...serverBuiltins(asker),
+                  ...serverBuiltins(asker, allowServer, scope.agent.tools),
                   // The audit log describes every other caller's activity, so it
                   // is for agents trusted with everything, not a scoped one.
                   ...(allow === '*' && !scope.agent.tools ? auditBuiltins() : []),
