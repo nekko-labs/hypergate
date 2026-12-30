@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@hypergate/shared": "*",
+    "markdown-to-jsx": "^9.12.2",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },

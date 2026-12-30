@@ -245,7 +245,7 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .verbox .chip-bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 32%, transparent); }
 .vb-panel {
   position: absolute; right: 16px; top: calc(100% + 4px); z-index: 1;
-  width: min(400px, calc(100% - 32px)); max-height: calc(100dvh - 78px);
+  width: min(470px, calc(100% - 32px)); max-height: calc(100dvh - 78px);
   min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px;
   overflow: auto; overscroll-behavior: contain; white-space: normal; user-select: text;
   border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--shadow);
@@ -255,15 +255,19 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
 .vb-panel-head h2 { margin: 3px 0 0; font-size: 16px; color: var(--ink); }
 .vb-kicker { color: var(--ink-2); font-size: 11px; font-weight: 650; }
 .vb-notes {
-  min-height: 48px; max-height: 238px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  min-height: 48px; max-height: 280px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
   padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper-2);
   font-size: 12px; line-height: 1.5; color: var(--ink-2);
 }
 .vb-notes h3, .vb-notes h4 { color: var(--ink); margin: 0; font-size: 12px; }
 .vb-notes h4 { margin-top: 9px; }
-.vb-notes p { margin: 4px 0 0; }
-.vb-notes .vb-note-bullet { position: relative; padding-left: 12px; }
-.vb-note-bullet::before { content: '•'; position: absolute; left: 0; color: var(--accent); }
+.vb-notes :is(p, ul, ol, li, pre) { margin: 4px 0 0; }
+.vb-notes :is(ul, ol) { padding-inline-start: 16px; }
+.vb-notes li::marker, .vb-notes a { color: var(--accent); }
+.vb-notes strong, .vb-notes code { color: var(--ink); }
+.vb-notes code { font: 11px/1.5 var(--font-m); }
+.vb-notes :not(pre) > code, .vb-notes pre { background: var(--card); border-radius: 4px; padding: 1px 4px; }
+.vb-notes pre { padding: 8px; white-space: pre-wrap; }
 .vb-release-link { font-size: 11px; color: var(--ink-2); align-self: flex-start; }
 .vb-release-link:hover { color: var(--ink); }
 .vb-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }

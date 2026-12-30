@@ -69,11 +69,7 @@ fn client_deep_link(client: &str) -> Option<String> {
     }
 }
 
-/// The size the window opens at when the screen has room for it.
-///
-/// The manager is a two-column-ish dashboard — a server list whose rows carry a
-/// state pill, a runtime chip, a tool count and five controls — and it reads
-/// cramped before it reads wide, so the default errs on the generous side.
+/// Fallback when the platform cannot report a monitor.
 const PREFERRED: (f64, f64) = (1360.0, 900.0);
 /// Below this the layout stops giving each panel a usable share of the height,
 /// so the window refuses to be dragged smaller (it scrolls instead).
@@ -92,6 +88,38 @@ const SCREEN_FRACTION: f64 = 0.9;
 /// ours to decide), and telling the page what it agreed to. Keep it in step
 /// with `--titlebar-h` in `apps/web/src/styles.css`.
 const TITLEBAR_HEIGHT: f64 = 52.0;
+
+fn opening_size(screen: Option<LogicalSize<f64>>, saved: Option<(u32, u32)>) -> LogicalSize<f64> {
+    let saved = saved.filter(|&(w, h)| w > 0 && h > 0);
+    let dimension = |extent: Option<f64>, previous: Option<u32>, fallback: f64, minimum: f64| {
+        let size = match (extent, previous) {
+            (Some(limit), Some(value)) if f64::from(value) > limit => limit * SCREEN_FRACTION,
+            (_, Some(value)) => f64::from(value),
+            (Some(limit), None) => (limit * 0.7).round(),
+            (None, None) => fallback,
+        };
+        size.max(minimum)
+    };
+    LogicalSize::new(
+        dimension(screen.map(|s| s.width), saved.map(|s| s.0), PREFERRED.0, MINIMUM.0),
+        dimension(screen.map(|s| s.height), saved.map(|s| s.1), PREFERRED.1, MINIMUM.1),
+    )
+}
+
+#[test]
+fn opens_at_seventy_percent_and_restores_normal_sizes() {
+    let screen = Some(LogicalSize::new(2000.0, 1000.0));
+    assert_eq!(opening_size(screen, None), LogicalSize::new(1400.0, 700.0));
+    assert_eq!(opening_size(screen, Some((1900, 850))), LogicalSize::new(1900.0, 850.0));
+    assert_eq!(
+        opening_size(screen, Some((3000, 2000))),
+        LogicalSize::new(1800.0, 900.0)
+    );
+    assert_eq!(
+        opening_size(Some(LogicalSize::new(800.0, 500.0)), None),
+        LogicalSize::new(600.0, 420.0)
+    );
+}
 
 pub struct ManagerWindow {
     window: Window,
@@ -218,19 +246,20 @@ impl ManagerWindow {
         )
     }
 
-    /// The default size, shrunk to fit when the screen is smaller than we want.
-    ///
-    /// `with_inner_size` is a request, not a constraint: nothing clamps it to
-    /// the display, so a fixed default that suits a desktop monitor opens with
-    /// its bottom edge off a laptop screen.
     fn default_size(target: &EventLoopWindowTarget<Wake>) -> LogicalSize<f64> {
-        let (mut width, mut height) = PREFERRED;
-        if let Some(monitor) = target.primary_monitor() {
-            let screen: LogicalSize<f64> = monitor.size().to_logical(monitor.scale_factor());
-            width = width.min(screen.width * SCREEN_FRACTION).max(MINIMUM.0);
-            height = height.min(screen.height * SCREEN_FRACTION).max(MINIMUM.1);
+        let saved = std::fs::read(crate::paths::data_dir().join("window-size.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let screen = target.primary_monitor().map(|m| m.size().to_logical(m.scale_factor()));
+        opening_size(screen, saved)
+    }
+
+    pub fn normal_size(&self) -> Option<(u32, u32)> {
+        if self.window.is_maximized() || self.window.is_minimized() || self.window.fullscreen().is_some() {
+            return None;
         }
-        LogicalSize::new(width, height)
+        let size = self.window.inner_size().to_logical::<u32>(self.window.scale_factor());
+        (size.width >= MINIMUM.0 as u32 && size.height >= MINIMUM.1 as u32).then_some((size.width, size.height))
     }
 
     /// A new window belongs in the user's browser.

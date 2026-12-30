@@ -1,3 +1,4 @@
+import Markdown from 'markdown-to-jsx';
 import { CloudSetup } from './components/CloudSetup';
 import { CloudBridge } from './components/CloudBridge';
 import { useEffect, useState, useCallback, useId, useRef, useMemo } from 'react';
@@ -1358,15 +1359,19 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
   );
 }
 
-/** Render the release format as text; never turn a remote feed into HTML. */
+/** Keep remote HTML inert and never fetch images from release notes. */
 function ReleaseNotes({ text }: { text: string }) {
-  return text.trim().split(/\r?\n/).map((line, i) => {
-    const heading = /^#{1,6}\s+(.+)$/.exec(line);
-    if (heading) return <h4 key={i}>{heading[1]}</h4>;
-    const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
-    if (bullet) return <p className="vb-note-bullet" key={i}>{bullet[1]}</p>;
-    return line.trim() ? <p key={i}>{line}</p> : null;
-  });
+  return <Markdown options={{
+    disableParsingRawHTML: true,
+    overrides: {
+      h1: { component: 'h4' }, h2: { component: 'h4' }, h3: { component: 'h4' },
+      h5: { component: 'h4' }, h6: { component: 'h4' },
+      code: ({ children }: React.ComponentProps<'code'>) => <code>{children}</code>,
+      img: ({ alt }: { alt?: string }) => <>{alt}</>,
+      a: ({ href, children }: React.ComponentProps<'a'>) => href?.startsWith('https://')
+        ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <>{children}</>,
+    },
+  }}>{text}</Markdown>;
 }
 
 /** A small indeterminate spinner, for the states that are genuinely waiting. */
