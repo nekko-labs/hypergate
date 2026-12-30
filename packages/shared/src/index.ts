@@ -1083,6 +1083,7 @@ export interface DeleteCredentialResponse {
 
 /** Flip one credential for one agent (`POST /api/clients/:id/credentials/:credId`). */
 export interface SetAgentCredentialRequest {
+  askEachTime?: boolean;
   allowed: boolean;
 }
 
@@ -1360,6 +1361,8 @@ export interface AnalyticsSnapshot {
  * client a token that only reaches the servers it needs.
  */
 export interface AgentClient {
+  /** Granted credentials requiring OS consent on every handoff. */
+  askCredentials?: string[];
   id: string;
   name: string;
   /** Bearer token this agent presents on the gateway. Localhost-only, like the master token. */
@@ -2284,6 +2287,8 @@ export interface ProfileRule {
 
 export interface DaemonSettings {
   profileRules?: ProfileRule[];
+  /** What agents may do in each app, by app id. See `app-rules.ts`. */
+  appRules?: Record<string, import('./app-rules.js').AppRules>;
 }
 
 // ── Tool update awareness ─────────────────────────────────────────────────────
@@ -2376,3 +2381,4 @@ export interface ResolveCredentialsResponse {
 }
 export * from './manager-updates.js';
 export * from './app-map.js';
+export * from './app-rules.js';

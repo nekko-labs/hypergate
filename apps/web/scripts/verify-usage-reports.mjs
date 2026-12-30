@@ -24,6 +24,7 @@ const fixtures = {
   '/api/gateway': { url: 'http://127.0.0.1:7777/mcp', stdioCommand: 'hypergate mcp', clientSnippet: {} },
   '/api/update': update, '/api/update/check': update, '/api/update/progress': { stage: 'idle', received: 0 },
   '/api/registry': [], '/api/login-requests': { requests: [] }, '/api/tool-updates/check': { items: {} }, '/api/registry/popularity': {}, '/api/clients': [fixtureAgent],
+  '/api/app-rules': { rules: {} }, '/api/approvals': { approvals: [] },
   '/api/credential-requests': { requests: [] }, '/api/cli-requests': { requests: [] }, '/api/server-requests': { requests: [] },
   '/api/credentials': [], '/api/credentials/guides': [], '/api/clis/catalog': [], '/api/clis': [], '/api/instructions': { harnesses: [] },
   '/api/lockdown': { enabled: false, presence: { available: false } },

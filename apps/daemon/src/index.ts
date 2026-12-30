@@ -9,6 +9,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { projectSetup } from './cloud-setup.ts';
 import { catalogFromEnv } from './catalog.ts';
+import { Approvals, commandConsent } from './approvals.ts';
+import { APP_RULES, APP_RULE_KINDS, appIdForServer, ruleOf, toolRuleKind, type SetAppRuleRequest } from '@hypergate/shared';
+import type { GatewayRules } from '@hypergate/core';
 import { directoryTool, searchConnectors, toolAllowed, NS } from '@hypergate/core';
 import { isSetup, fields } from '@hypergate/shared';
 import { resolveUserPath } from './login-path.ts';
@@ -1310,6 +1313,34 @@ const requestUrl = (credentialId: string): string =>
 // Read live from settings on every use: flipping the switch changes the very
 // next gateway session and the very next `hypergate run`, with nothing to
 // restart. Policy lives in core's lockdown.ts; the IO half in ./lockdown.ts.
+const approvals = new Approvals();
+const appFor = (id: string) => appIdForServer(supervisor.status(id) ?? { id });
+const appRule: GatewayRules['ruleFor'] = (id, hints) => ruleOf(loadSettings().appRules?.[appFor(id)], toolRuleKind(hints));
+
+// Per-agent grants do not apply to the owner's master token. App rules do.
+function gatewayRules(agent?: AgentClient, connection?: AbortSignal): GatewayRules {
+  const token = agent?.token;
+  return {
+    ruleFor: appRule,
+    async ask({ serverId, tool, hints, args, signal }) {
+      const denied = { ok: false as const, reason: 'No approval for this call. Retry and answer in Hypergate within 50 seconds.' };
+      if (STDIO_MODE) return { ok: false, reason: 'Start the Hypergate daemon to approve calls.' };
+      const detail = JSON.stringify(args);
+      if (detail.length > 32000) return { ok: false, reason: 'Too large to review safely. Send a smaller request.' };
+      const appId = appFor(serverId);
+      const appName = supervisor.status(serverId)?.name ?? serverId;
+      const agentName = agent ? agent.name + ' (' + agent.id + ')' : 'Local master';
+      const waiting = approvals.wait({ agentName, appId, appName, kind: toolRuleKind(hints), what: serverId + NS + tool, detail },
+        connection ? AbortSignal.any([connection, signal]) : signal);
+      void bringForward('tool-review', 15000, 'Hypergate', 'A call needs your approval. Open Requests.');
+      if (!await waiting || appFor(serverId) !== appId || connection?.aborted) return denied;
+      if (agent && (!agentRoster().includes(agent) || agent.token !== token ||
+          (agent.servers !== '*' && !agent.servers.includes(serverId)) || !toolAllowed(agent.tools, serverId, tool, hints).ok)) return denied;
+      return { ok: true };
+    },
+  };
+}
+
 const lockdownOn = (): boolean => loadSettings().credentialLockdown === true;
 
 /** The programs a credential gets when nobody bound it: its guide's CLIs. */
@@ -1334,6 +1365,19 @@ const recordLockdownRefusal = (tool: string, client: string, error: string): voi
   });
 
 /** Under lockdown, an action that hands out or widens access needs a person. */
+async function approveKeys(agent: AgentClient, ids: string[], action: string) {
+  const token = agent.token;
+  const locked = lockdownOn();
+  const snapshot = JSON.stringify(ids.map(id => vault.get(id)));
+  return commandConsent(agent, ids,
+    () => agentRoster().includes(agent) && agent.token === token && locked === lockdownOn() && snapshot === JSON.stringify(ids.map(id => vault.get(id))),
+    async keys => {
+      const names = keys.map(id => shell.consentSafeName(id)).join(', ');
+      const reason = 'let ' + shell.consentSafeName(agent.name) + ' ' + action + ' once: ' + names;
+      return reason.length <= 240 && (await shell.authorize(reason)).authorized;
+    });
+}
+
 const requirePresence = presenceGate({
   authorize: (reason) => shell.authorize(reason),
   recordRefusal: recordLockdownRefusal,
@@ -1425,7 +1469,7 @@ const credentialBuiltins = (
         properties: { id: { type: 'string', description: 'Credential id, from credentials_list' } },
         required: ['id'],
       },
-      call: (args) => {
+      call: async (args) => {
         const id = String(args.id ?? '').trim();
         const row = vault.get(id);
         if (!row) {
@@ -1481,6 +1525,10 @@ const credentialBuiltins = (
             run: `hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- npm <publish|stage|trust|whoami|view|pack|dist-tag> ...`,
             message: `"${id}" is an npm sign-in session, so its value is not returned. Run npm through Hypergate instead: hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- npm publish ...`,
           };
+        }
+        if (asker) {
+          const agent = agentRoster().find(a => a.id === asker.id);
+          if (!agent || !await approveKeys(agent, [id], 'receive the key value') || lockdownOn()) throw new Error('Key handoff not approved.');
         }
         const value = vault.value(id);
         if (value === undefined) throw new Error(`Credential "${id}" has no stored value. Roll it in Hypergate.`);
@@ -2191,7 +2239,7 @@ const serverBuiltins = (
       const visible = args.live === true ? supervisor.ids().filter(allowed).flatMap((id) => {
         const status = supervisor.status(id);
         if (status?.state !== 'ready') return [];
-        return (status.toolDetails ?? []).filter(t => toolAllowed(policy, id, t.name, t.annotations).ok)
+        return (status.toolDetails ?? []).filter(t => toolAllowed(policy, id, t.name, t.annotations).ok && appRule(id, t.annotations) !== 'off')
           .map(t => `${id}${NS}${t.name}`);
       }) : [];
       return searchConnectors(args, visible);
@@ -2799,6 +2847,7 @@ if (STDIO_MODE) {
       // A local stdio spawn is the user's own process: master-equivalent scope.
       {
         caller: 'stdio (local)',
+        rules: gatewayRules(),
         builtins: [...credentialBuiltins('*'), ...cliBuiltins()],
         instructions: gatewayInstructions({ lockdown: lockdownOn() }),
         guard: secretGuard,
@@ -3306,12 +3355,15 @@ if (STDIO_MODE) {
           builtins = [...credentialBuiltins(credScope), ...cliBuiltins(), ...serverBuiltins(), ...auditBuiltins()];
         }
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+        const connection = new AbortController();
+        res.once('close', () => connection.abort());
         const gateway = createGateway(
           supervisor,
           gatewayIdentity(VERSION),
           {
             caller,
             allowServer,
+            rules: gatewayRules(scope.kind === 'agent' ? scope.agent : undefined, connection.signal),
             builtins,
             instructions: gatewayInstructions({ lockdown: lockdownOn() }),
             toolPolicy: scope.kind === 'agent' ? scope.agent.tools : undefined,
@@ -3828,6 +3880,39 @@ if (STDIO_MODE) {
       },
     });
 
+    if (pathname === '/api/app-rules' || pathname === '/api/approvals') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      const review = pathname === '/api/approvals';
+      res.setHeader('Cache-Control', 'no-store');
+      if (req.method === 'GET') return json(res, 200, review ? { approvals: approvals.list() } : { rules: loadSettings().appRules ?? {} });
+      if (req.method !== 'POST') return json(res, 405, { error: 'method' });
+      try {
+        const b = JSON.parse(await readBody(req)) as SetAppRuleRequest & { id: string; approve: boolean };
+        if (review) {
+          const item = approvals.list().find(a => a.id === b.id);
+          if (!item || typeof b.approve !== 'boolean') return json(res, 400, { error: 'invalid_request' });
+          if (b.approve && lockdownOn() && !(await shell.authorize('allow one call to ' + shell.consentSafeName(item.what))).authorized)
+            return json(res, 403, { error: 'Confirmation required' });
+          if (!approvals.answer(item.id, b.approve)) return json(res, 409, { error: 'expired' });
+          return json(res, 200, { approvals: approvals.list() });
+        }
+        const { appId, kind, rule } = b;
+        if (!APP_RULE_KINDS.includes(kind) || !APP_RULES.includes(rule) || !servers.some(s => appIdForServer(s) === appId))
+          return json(res, 400, { error: 'invalid_rule' });
+        const previous = ruleOf(loadSettings().appRules?.[appId], kind);
+        if (APP_RULES.indexOf(rule) > APP_RULES.indexOf(previous) && lockdownOn() &&
+            !(await shell.authorize(rule + ' ' + kind + ' for ' + shell.consentSafeName(appId))).authorized)
+          return json(res, 403, { error: 'Confirmation required' });
+        const settings = loadSettings();
+        const rules = settings.appRules ??= {};
+        if (ruleOf(rules[appId], kind) !== previous) return json(res, 409, { error: 'Rule changed' });
+        rules[appId] = { ...rules[appId], [kind]: rule };
+        saveSettings(settings);
+        for (const a of approvals.list()) if (a.appId === appId && a.kind === kind) approvals.answer(a.id, false);
+        return json(res, 200, { rules });
+      } catch { return json(res, 400, { error: 'Could not apply decision' }); }
+    }
+
     if (pathname === '/api/credentials' && req.method === 'GET') return json(res, 200, vault.list().map(credentialInfo));
 
     // The guides: where each service's credential comes from, plus whether one
@@ -3870,10 +3955,12 @@ if (STDIO_MODE) {
         const body = JSON.parse((await readBody(req)) || '{}') as ResolveCredentialsRequest;
         let credScope: '*' | string[] | undefined;
         let caller: string;
+        let runner = scope.kind === 'agent' ? scope.agent : undefined;
         if (scope.kind === 'master') {
           if (body.agent) {
             const found = matchAgents(clients, body.agent);
             if (found.length !== 1) return json(res, found.length ? 409 : 404, { error: found.length ? 'ambiguous_agent' : 'unknown_agent' });
+            runner = found[0];
             credScope = found[0].credentials;
             caller = found[0].name;
           } else {
@@ -3999,6 +4086,13 @@ if (STDIO_MODE) {
         );
         if (collisions.length)
           return json(res, 409, { error: collisionMessage(collisions, active), code: 'ambiguous_env', collisions });
+        if (runner && wanted.length) {
+          const program = typeof body.program === 'string' ? shell.consentSafeName(body.program.split(/[\\/]/).pop()!) : 'a command';
+          if (!await approveKeys(runner, wanted, 'use keys with ' + program)) {
+            recordLockdownRefusal('credential_env', caller, 'Key handoff not approved');
+            return json(res, 403, { error: 'Key handoff not approved. OS confirmation is required for Ask each time.' });
+          }
+        }
         const { env, used } = vault.envFor(wanted);
         for (const id of wanted) {
           const row = vault.get(id);
@@ -4499,7 +4593,9 @@ if (STDIO_MODE) {
         if (b.allowed && !vault.get(credId)) return json(res, 404, { error: 'unknown_credential' });
         // Under lockdown a grant needs a person, the same prompt approving a
         // request shows. Revoking never does: taking access away is always safe.
-        if (b.allowed && lockdownOn() && !isCredentialAllowed(agent.credentials, credId)) {
+        if (b.askEachTime !== undefined && typeof b.askEachTime !== 'boolean') return json(res, 400, { error: 'invalid_mode' });
+        const asked = agent.askCredentials?.includes(credId);
+        if (b.allowed && lockdownOn() && (!isCredentialAllowed(agent.credentials, credId) || (asked && b.askEachTime === false))) {
           const gate = await requirePresence(
             shell.grantReason(agent.name, vault.get(credId)?.name ?? credId),
             'credential_grant',
@@ -4507,6 +4603,10 @@ if (STDIO_MODE) {
           );
           if (!gate.ok) return json(res, gate.status, gate.body);
         }
+        const asks = new Set(agent.askCredentials);
+        if (b.allowed && b.askEachTime) asks.add(credId);
+        else if (!b.allowed || b.askEachTime === false) asks.delete(credId);
+        agent.askCredentials = [...asks];
         agent.credentials = setCredentialAllowed(agent.credentials, credId, b.allowed, vault.ids());
         saveClients(clients);
         if (b.allowed) {
