@@ -43,6 +43,10 @@ import type { SaveNewKeyRequest, SaveNewKeyResponse, GithubLoginStatus, LoginReq
 
 // Dev proxies /api → daemon; in a packaged build set VITE_DAEMON_URL.
 const BASE = (import.meta.env.VITE_DAEMON_URL ?? '').replace(/\/$/, '');
+const decision = (token: string, body?: unknown): RequestInit => ({
+  method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
 const j = async <T>(path: string, init?: RequestInit): Promise<T> => {
   const res = await fetch(`${BASE}${path}`, init);
   if (!res.ok) throw new Error(`${res.status}`);
@@ -159,11 +163,15 @@ export const api = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     }),
-  setAgentCredential: (agentId: string, credentialId: string, allowed: boolean, token: string) =>
+  rules: (token: string, update?: import('@hypergate/shared').SetAppRuleRequest) =>
+    j<import('@hypergate/shared').AppRulesResponse>('/api/app-rules', decision(token, update)),
+  approvals: (token: string, answer?: { id: string; approve: boolean }) =>
+    j<import('@hypergate/shared').ApprovalsResponse>('/api/approvals', decision(token, answer)),
+  setAgentCredential: (agentId: string, credentialId: string, allowed: boolean, token: string, askEachTime?: boolean) =>
     j<AgentClientInfo>(`/api/clients/${encodeURIComponent(agentId)}/credentials/${encodeURIComponent(credentialId)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ allowed }),
+      body: JSON.stringify({ allowed, askEachTime }),
     }),
   // Credential lockdown. Turning it off asks the OS to confirm a person is
   // present, so like the reveal door a refusal is a result, not a transport

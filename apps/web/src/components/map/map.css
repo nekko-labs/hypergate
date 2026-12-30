@@ -170,3 +170,10 @@
 }
 
 .upd-section.dashboard-section { min-height: 0; padding: 0 0 26px; }
+
+.rule-panel, .rule-review { margin-top: 12px; padding: 14px; }
+.rule-review, .rule-row { overflow-wrap: anywhere; }
+.rule-review pre { white-space: pre-wrap; max-height: 30vh; overflow: auto; }
+.rule-row, .perm-panel .perm-toggle-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+.perm-panel .seg button { padding: 6px 9px; white-space: nowrap; }
+.rule-legend::before { content: ''; display: inline-block; width: 24px; margin: 0 8px 4px 0; border-top: 2px dashed currentColor; }

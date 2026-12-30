@@ -1,3 +1,4 @@
+import { APP_RULE_KINDS, APP_RULES, ruleOf, type Approval, type AppRules, type SetAppRuleRequest } from '@hypergate/shared';
 import { CloudSetup } from './components/CloudSetup';
 import { CloudBridge } from './components/CloudBridge';
 import { useEffect, useState, useCallback, useId, useRef, useMemo } from 'react';
@@ -492,7 +493,34 @@ export function App() {
   const [newKeys, setNewKeys] = useState<NewKeyRequest[]>([]);
   const [openKey, setOpenKey] = useState<string | undefined>();
   const [loginOpen, setLoginOpen] = useState(false);
-  const waitingKeys = credRequests.length + newKeys.length;
+  const [rules, setRules] = useState<Record<string, AppRules>>();
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [saving, setSaving] = useState(false);
+  const master = gateway?.token;
+  const revision = useRef(0);
+  useEffect(() => {
+    if (!master) return;
+    const poll = () => {
+      const version = ++revision.current;
+      void api.approvals(master).then(r => { if (version === revision.current) setApprovals(r.approvals); }).catch(() => {});
+      void api.rules(master).then(r => { if (version === revision.current) setRules(r.rules); }).catch(() => {});
+    };
+    poll();
+    const timer = setInterval(poll, 3000);
+    window.addEventListener('focus', poll);
+    return () => { revision.current++; clearInterval(timer); window.removeEventListener('focus', poll); };
+  }, [master]);
+  const decide = async (update: SetAppRuleRequest | { id: string; approve: boolean }) => {
+    if (!master || saving) return;
+    setSaving(true);
+    try {
+      if ('approve' in update) setApprovals((await api.approvals(master, update)).approvals);
+      else setRules((await api.rules(master, update)).rules);
+      revision.current++;
+    } catch { toast.show('Could not confirm. Check the request and try again.', 'error'); }
+    finally { setSaving(false); }
+  };
+  const waitingKeys = credRequests.length + newKeys.length + approvals.length;
   useEffect(() => {
     if (!waitingKeys) setReviewing(false);
   }, [waitingKeys]);
@@ -694,6 +722,7 @@ export function App() {
     else openAppPage(a.id);
   };
   const needs: MapNeed[] = [
+    ...approvals.map(q => ({ key: q.id, title: q.agentName, detail: q.appName + ': ' + q.what, onOpen: () => setReviewing(true) })),
     ...credRequests.map((q) => ({ key: `cred:${q.id}`, title: q.agentName, detail: `Wants to use ${q.credentialName}`, onOpen: () => setReviewing(true) })),
     ...newKeys.map((q) => ({ key: `new:${q.id}`, title: q.agentName, detail: `Needs ${q.name}`, onOpen: () => setReviewing(true) })),
     ...serverRequests.map((q) => ({ key: `srv:${q.id}`, title: q.agentName, detail: `Wants ${q.displayName} added`, onOpen: () => openView('apps') })),
@@ -889,8 +918,8 @@ export function App() {
             <button
               type="button"
               className="btn sm request-review"
-              title="Review pending credential requests"
-              aria-label={`Review pending credential requests: ${waitingKeys}`}
+              title="Review pending requests"
+              aria-label={`Review pending requests: ${waitingKeys}`}
               onClick={() => setReviewing(true)}
             >
               <span className="n-badge">{waitingKeys}</span>
@@ -909,18 +938,28 @@ export function App() {
       {reviewing && waitingKeys > 0 && (
         <dialog
           className="request-dialog"
-          aria-label="Credential requests"
+          aria-label="Requests"
           ref={(node) => { if (node && !node.open) node.showModal(); }}
           onClose={() => setReviewing(false)}
         >
           <form method="dialog" className="row between">
-            <strong>Credential requests</strong>
+            <strong>Requests</strong>
             <button className="btn sm" autoFocus>Close</button>
           </form>
-          <PendingRequests requests={credRequests} newKeys={newKeys} onAddKey={setOpenKey} token={gateway?.token} onChange={() => {
+          {approvals.map(q => <section className="panel rule-review" key={q.id}>
+            <b>{q.agentName} wants to {q.kind} in {q.appName}</b>
+            <p className="mono">{q.what}</p>
+            <pre>{q.detail}</pre>
+            <p className="small muted">Only this call. Expires after 50 seconds.</p>
+            <div className="row wrap-gap">
+              <button className="btn" disabled={saving || !master} onClick={() => void decide({ id: q.id, approve: false })}>Deny</button>
+              <button className="btn btn-primary" disabled={saving || !master} onClick={() => void decide({ id: q.id, approve: true })}>Allow once</button>
+            </div>
+          </section>)}
+          {(credRequests.length + newKeys.length > 0) && <PendingRequests requests={credRequests} newKeys={newKeys} onAddKey={setOpenKey} token={gateway?.token} onChange={() => {
             refreshCredRequests();
             refreshAgents();
-          }} />
+          }} />}
         </dialog>
       )}
       <div className="app-main">
@@ -992,6 +1031,7 @@ export function App() {
                 <>
                   <h1 className="sr-only">Map</h1>
                   <MapView
+                    rules={rules}
                     map={map}
                     needs={needs}
                     updates={updateCount}
@@ -1006,6 +1046,28 @@ export function App() {
                 </>
               ) : view === 'apps' && shownApp ? (
                 <AppPage key={shownApp.id} map={map} app={shownApp} onBack={() => openView('apps')} onFix={() => fixApp(shownApp)} onOpenTools={() => openView('tools')}>
+                  {shownApp.serverIds.length > 0 && <section className="app-section">
+                    <h2 className="section-title">Rules for every agent</h2>
+                    <p className="small muted">MCP connections only. Allow keeps each agent’s existing limits. Ask gives you 50 seconds to review one call in Requests.</p>
+                    <div className="panel rule-panel">
+                      {rules ? APP_RULE_KINDS.map(kind => <div key={kind} className="rule-row">
+                        <div><b>{{ read: 'Read', change: 'Change', delete: 'Delete' }[kind]}</b>
+                          <div className="small muted">{{ read: 'Declared read-only', change: 'Other actions, including unlabelled ones', delete: 'Declared destructive' }[kind]}</div>
+                        </div>
+                        <div className="seg" role="group" aria-label={kind}>
+                          {APP_RULES.map(rule => {
+                            const selected = ruleOf(rules[shownApp.id], kind) === rule;
+                            return <button key={rule} disabled={!master || saving} className={selected ? 'active' : ''} aria-pressed={selected}
+                              onClick={() => void decide({ appId: shownApp.id, kind, rule })}>{{ off: 'Off', ask: 'Ask', allow: 'Allow' }[rule]}</button>;
+                          })}
+                        </div>
+                      </div>) : 'Waiting for rules…'}
+                    </div>
+                  </section>}
+                  {shownApp.credentialIds.length > 0 && <section className="app-section">
+                    <h2 className="section-title">Commands and key access</h2>
+                    {creds.filter(c => shownApp.credentialIds.includes(c.id)).map(c => <CredentialAgents key={c.id} c={c} agents={machineAgents} token={master} onChange={() => { refreshAgents(); refreshInventory(); }} />)}
+                  </section>}
                   {shownApp.serverIds.length > 0 && (
                     <section className="app-section">
                       <div className="section-title">{shownApp.serverIds.length === 1 ? 'Connection' : 'Connections'}</div>
@@ -2651,12 +2713,12 @@ function CredentialAgents({ c, agents, token, onChange }: {
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const flip = async (agent: AgentClientInfo, allowed: boolean) => {
+  const flip = async (agent: AgentClientInfo, allowed: boolean, ask = false) => {
     if (!token) return;
     setBusy(agent.id);
     setErr(null);
     try {
-      await api.setAgentCredential(agent.id, c.id, allowed, token);
+      await api.setAgentCredential(agent.id, c.id, allowed, token, ask);
     } catch {
       setErr(`Could not change ${agent.name}'s access to ${c.name}.`);
     }
@@ -2666,8 +2728,7 @@ function CredentialAgents({ c, agents, token, onChange }: {
   return (
     <div className="perm-panel">
       <div className="small muted">
-        Which connected agents may fetch <b>{c.name}</b>. Keys are deny-by-default: a new agent gets none until you
-        flip it on here, and every fetch (and refusal) shows up in Analytics.
+        <b>{c.name}</b>. A command can do anything this key permits. Ask each time requires OS confirmation for every key handoff, not for later uses of a copy.
       </div>
       {agents.map((a) => {
         const on = a.credentials === '*' || (a.credentials ?? []).includes(c.id);
@@ -2678,16 +2739,13 @@ function CredentialAgents({ c, agents, token, onChange }: {
               <span className="setting-label">{a.name}</span>
               {a.credentials === '*' && <span className="chip chip-accent">all credentials</span>}
             </div>
-            <button
-              role="switch"
-              aria-checked={on}
-              aria-label={`${a.name} may fetch ${c.name}`}
-              className={`toggle ${on ? 'on' : ''}`}
-              disabled={busy === a.id || !token}
-              onClick={() => void flip(a, !on)}
-            >
-              <span className="knob" />
-            </button>
+            <div className="seg" role="group" aria-label={a.name + ' access to ' + c.name}>
+              {['Off', 'Ask each time', 'On'].map((label, i) => {
+                const selected = i === (!on ? 0 : a.askCredentials?.includes(c.id) ? 1 : 2);
+                return <button key={label} className={selected ? 'active' : ''} aria-pressed={selected} disabled={!!busy || !token}
+                  onClick={() => void flip(a, i !== 0, i === 1)}>{label}</button>;
+              })}
+            </div>
           </div>
         );
       })}

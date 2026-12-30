@@ -33,12 +33,14 @@ export interface MapActions {
 const fixLabel = (a: MapApp): string =>
   a.problem === 'missing-tool' ? `Get ${a.needs.find((n) => n.missing)?.name}` : a.problem === 'sign-in' ? 'Fix the sign-in' : 'See what went wrong';
 
-export function MapView({ map, needs, updates, loading, ...act }: {
+export function MapView({ map, needs, updates, loading, rules, ...act }: {
+  rules?: Record<string, import('@hypergate/shared').AppRules>;
   map: AppMap;
   needs: MapNeed[];
   updates: number;
   loading: boolean;
 } & MapActions) {
+  const asks = (id: string) => Object.values(rules?.[id] ?? {}).includes('ask');
   const [sel, setSel] = useState<string | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -149,7 +151,7 @@ export function MapView({ map, needs, updates, loading, ...act }: {
             <svg className="map-links" width={lay.width} height={lay.height} aria-hidden="true">
               {lay.links.map((l, i) => {
                 const on = !!lit && l.agents.some((x) => lit.agents.has(x)) && l.apps.some((x) => lit.apps.has(x));
-                return <path key={i} className={`map-link ${lit ? (on ? 'is-on' : 'is-dim') : l.live ? 'is-live' : ''}`} d={l.d} />;
+                return <path key={i} strokeDasharray={l.apps.some(asks) ? "5 5" : undefined} className={`map-link ${lit ? (on ? 'is-on' : 'is-dim') : l.live ? 'is-live' : ''}`} d={l.d} />;
               })}
               {!lit && lay.links.map((l, i) => l.live && (
                 <circle key={i} className="map-mote" r="2.6">
@@ -230,6 +232,7 @@ export function MapView({ map, needs, updates, loading, ...act }: {
               ) : (
                 <>
                   <h2>Your setup</h2>
+                  {map.apps.some(a => asks(a.id)) && <p className="rule-legend">Asks you first</p>}
                   <div className="map-nums">
                     <button type="button" onClick={() => act.onOpenApp('')}><b>{map.apps.length}</b>{map.apps.length === 1 ? 'App' : 'Apps'}</button>
                     <button type="button" onClick={act.onOpenAgents}><b>{map.agents.filter((a) => a.place !== 'team').length}</b>{map.agents.filter((a) => a.place !== 'team').length === 1 ? 'Agent' : 'Agents'}</button>
