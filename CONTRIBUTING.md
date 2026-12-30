@@ -71,7 +71,7 @@ npm run build:installers   # dist-installers/: this platform's installer
 
 ## Releases
 
-Releases go out nightly: [`nightly-release.yml`](.github/workflows/nightly-release.yml) tags whatever merged since the last release as the next patch and runs [`release.yml`](.github/workflows/release.yml), which builds every platform and publishes it. PRs never bump the version; a user-visible change adds a note under `docs/releases/unreleased/` ([docs/releases/README.md](docs/releases/README.md)).
+Releases go out nightly: [`nightly-release.yml`](.github/workflows/nightly-release.yml) tags whatever merged since the last release as the next patch and runs [`release.yml`](.github/workflows/release.yml), which waits for a maintainer's approval, then builds every platform and publishes it. PRs never bump the version; a user-visible change adds a note under `docs/releases/unreleased/` ([docs/releases/README.md](docs/releases/README.md)).
 
 ## Docs
 

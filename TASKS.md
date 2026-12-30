@@ -78,6 +78,7 @@ hypergate/                         GitHub: nekko-labs/hypergate (public, MIT)
 **PRs never bump the version** (unless Philip asks). Since 2026-11-28 the version comes from tags, the way nekko-agent does it (its decision 0055):
 
 - **Every night** `nightly-release.yml` releases whatever merged to `main` since the last release, as the next patch on the current line: v1.38.0, then v1.38.1, v1.38.2 (`scripts/nightly-version.mjs`). It skips a night when `main` has not moved, or when CI on `main`'s head is not green. `gh workflow run nightly-release.yml` releases now instead of waiting.
+- **A person approves every release.** `release.yml` waits at the `release` environment before it builds, signs or publishes, and stops with an error if that environment has no required reviewer. Approve it on the run's page (**Review deployments**). An unapproved release costs nothing: the next one carries the same changes and their notes, takes the next patch number, and cancels the older one still waiting. GitHub fails a run that waits 30 days.
 - **A release that fails after its tag exists** is not retried by the next night (the tag counts as released, and a night with new merges takes the next patch). Re-run it at its tag: `gh workflow run release.yml --ref vX.Y.Z`.
 - **A new MAJOR.MINOR line** starts only on Philip's say-so, by pushing the short tag: `git tag -a v1.39 -m v1.39 origin/main && git push origin v1.39`. `version-release.yml` adds `v1.39.0` on the same commit and releases it. A hand-pushed full `vX.Y.Z` tag also releases.
 - **The tag is the version.** `release.yml` and `build-artifacts.yml` stamp it into every file that carries it (`node scripts/bump-version.mjs <version>`) before building, so nothing has to be committed first. The committed version is only what local and PR builds report, and a floor: if it is above every tag, the nightly releases exactly that.
@@ -86,6 +87,8 @@ hypergate/                         GitHub: nekko-labs/hypergate (public, MIT)
 Why: with a minor bump per PR, every PR had to reserve the next number, so PRs queued behind each other ("keep this draft until #137 lands") and a single blocked PR held up every release.
 
 The version is written in the files `scripts/bump-version.mjs` lists (root and daemon `package.json`, the daemon's `VERSION` constant, `apps/shell/Cargo.toml` + `Cargo.lock`, the plugin manifest, the marketplace entry and `server.json`). `npm run version:check` asserts they agree, and CI's stamping moves them all at once.
+
+`.github/CODEOWNERS` lists the files whose change can reach every user or every key: releases, updates, key storage, sign-in and the lockfiles. GitHub asks the owner to review a PR that touches one.
 
 New features land in `SPEC.md` with the **Release** column left as `next` until the nightly that ships them; fill it in afterwards if it matters.
 
