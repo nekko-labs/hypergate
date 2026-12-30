@@ -140,9 +140,11 @@ describe('Supervisor + Gateway (end-to-end via process runtime)', () => {
         description: 'Fetch one credential as env.',
         inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
         call: (args) => {
+          if (args.id === 'gmail') return { run: 'hypergate run --with gmail' };
           if (args.id !== 'fly-token') throw new Error('Not permitted: this client may not fetch that credential.');
           return { env: { FLY_API_TOKEN: 'v' } };
         },
+        recordAs: (data) => ('env' in (data as object) ? 'credential_value' : 'credential_env_line'),
       },
     ];
     const gateway = createGateway(supervisor, { name: 'gw', version: '0' }, { caller: 'vault-agent', builtins });
@@ -172,12 +174,17 @@ describe('Supervisor + Gateway (end-to-end via process runtime)', () => {
     };
     expect(JSON.parse(env.content[0].text).env.FLY_API_TOKEN).toBe('v');
 
+    // An answer that carries no key is counted under its own name.
+    await client.callTool({ name: `${BUILTIN_NS}${NS}credential_env`, arguments: { id: 'gmail' } });
+
     // A refusal thrown by the builtin surfaces as a tool error and is recorded.
     await expect(client.callTool({ name: `${BUILTIN_NS}${NS}credential_env`, arguments: { id: 'nope' } })).rejects.toThrow(/not permitted/i);
     await client.close();
 
     const hg = supervisor.analytics().servers.find((s) => s.serverId === BUILTIN_NS);
-    expect(hg?.tools.some((t) => t.tool === 'credential_env')).toBe(true);
+    expect(hg?.tools.find((t) => t.tool === 'credential_value')).toMatchObject({ calls: 1, errors: 0 });
+    expect(hg?.tools.find((t) => t.tool === 'credential_env')).toMatchObject({ calls: 1, errors: 1 });
+    expect(hg?.tools.find((t) => t.tool === 'credential_env_line')).toMatchObject({ calls: 1, errors: 0 });
     expect(hg!.errors).toBeGreaterThan(0);
     expect(hg!.clients).toContain('vault-agent');
   });

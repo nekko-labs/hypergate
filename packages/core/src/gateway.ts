@@ -45,6 +45,8 @@ export interface GatewayBuiltinTool {
    * leaves it unset is treated as destructive.
    */
   annotations?: ToolAnnotations;
+  /** The name a successful call is counted under, when one tool does two things worth telling apart. */
+  recordAs?(data: unknown): string;
   /** Returns JSON-serializable data; the gateway wraps it as text content. */
   call(args: Record<string, unknown>): Promise<unknown> | unknown;
 }
@@ -245,11 +247,12 @@ export function createGateway(
     if (id === BUILTIN_NS) {
       const tool = builtins.find((t) => t.name === name);
       if (!tool) throw new Error(`Unknown tool "${full}".`);
-      const done = record(name, BUILTIN_NS, 'Hypergate', Date.now(), args);
+      const startedAt = Date.now();
+      const done = record(name, BUILTIN_NS, 'Hypergate', startedAt, args);
       try {
         const data = await tool.call(args as Record<string, unknown>);
         const res = { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
-        done(true, bytes(res));
+        record(tool.recordAs?.(data) ?? name, BUILTIN_NS, 'Hypergate', startedAt, args)(true, bytes(res));
         return res as never;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
