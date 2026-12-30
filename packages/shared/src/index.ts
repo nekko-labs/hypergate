@@ -209,6 +209,11 @@ export interface ServerStatus {
   /** Remote endpoint (remote runtime), surfaced for display. */
   url?: string;
   /**
+   * Bare name of the program that launches it (`npx`, `uvx`, `docker`), so the
+   * manager can say what has to be installed. Absent for remote servers.
+   */
+  program?: string;
+  /**
    * Browser authorization URL to open when `state === 'authorizing'`. Present
    * only transiently, right after an OAuth flow is (re)started for this server.
    */
@@ -2370,3 +2375,4 @@ export interface ResolveCredentialsResponse {
   profile?: ActiveProfile;
 }
 export * from './manager-updates.js';
+export * from './app-map.js';
