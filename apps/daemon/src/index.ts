@@ -1675,8 +1675,11 @@ let agentRoster: () => AgentClient[] = () => [];
 const oauthCatalogServers = (): Array<{ id: string; name: string }> =>
   REGISTRY.filter((e) => registryConnections(e).some((c) => c.auth === 'oauth')).map((e) => ({ id: e.id, name: e.name }));
 
-/** The sentence that leads from a missing id to the sign-in that covers it, when one does. */
-const setupHint = (id: string): string | undefined => signInFor({ id }, oauthCatalogServers())?.instruction;
+/** The sentence that leads from a missing id to the sign-in a command can use instead, when one does. */
+const setupHint = (id: string): string | undefined => {
+  const route = signInFor({ id }, oauthCatalogServers());
+  return route?.covers === 'commands' ? route.instruction : undefined;
+};
 
 // ── keys agents need that the vault does not have (new-key-desk.ts) ─────────
 const newKeys = new NewKeyDesk({
