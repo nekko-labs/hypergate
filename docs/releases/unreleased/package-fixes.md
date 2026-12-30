@@ -1,0 +1,1 @@
+- Updated the packages Hypergate is built on, including fixes to how remote MCP servers sign in and how commands start on Windows.
