@@ -102,7 +102,7 @@ describe('agents', () => {
 describe('sign-in state', () => {
   it('asks for a sign-in, a key, or neither', () => {
     const st = (o: Partial<ServerStatus>) => map({ servers: [remote('slack', { signedIn: false, ...o })] }).apps[0].status;
-    expect(st({ state: 'authorizing' })).toBe('Sign in again');
+    expect(st({ state: 'authorizing' })).toBe('Sign in');
     expect(st({ state: 'authorizing', auth: 'token' })).toBe('Add its key');
     expect(st({ state: 'stopped' })).toBe('Off');
   });

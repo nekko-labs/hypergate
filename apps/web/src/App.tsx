@@ -675,7 +675,6 @@ export function App() {
   }, []);
 
   const running = servers?.filter((s) => s.state === 'ready').length ?? 0;
-  const tools = servers?.reduce((n, s) => n + s.tools.length, 0) ?? 0;
   /** Teammates reached over the team listener live beside agents but are listed apart. */
   const people = agents.filter((a) => a.kind === 'person');
   const machineAgents = agents.filter((a) => a.kind !== 'person');
@@ -1050,8 +1049,7 @@ export function App() {
                       <h1>Agents</h1>
                       <div className="summary">
                         <b>{machineAgents.length}</b> agent{machineAgents.length === 1 ? '' : 's'}<span className="sep">·</span>
-                        <b>{running}</b> server{running === 1 ? '' : 's'} running<span className="sep">·</span>
-                        <b>{tools}</b> tools
+                        <b>{running}</b> server{running === 1 ? '' : 's'} running
                       </div>
                     </div>
                     <div className="pagehead-meta">{gateway && <GatewayBar gateway={gateway} />}</div>
@@ -3888,7 +3886,10 @@ function CatalogRow({
   );
 }
 
-/** The "+ Add server" area: search the official MCP registry, or pick from the curated list. */
+/**
+ * One search for everything that can be added. An app and a tool are asked for
+ * the same way, by name, so the person never has to know which list it is in.
+ */
 function AddDialog({ curated, installed, token, query = '', focusId, adding, onPick, onPrefer, onBack, onClose, onAdded, onCliDone }: {
   curated: RegistryEntry[];
   /** Ids already set up here, so their rows say so instead of offering a second. */

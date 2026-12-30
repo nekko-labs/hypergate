@@ -2,9 +2,8 @@ import type { ReactNode } from 'react';
 import type { AppMap, MapApp } from '@hypergate/shared';
 import { APP_GROUPS, waysText } from '@hypergate/shared';
 import { GROUP_AT } from '../../lib/map-layout';
-import { AgentMark } from '../agents/AgentMark';
 import { AppMark } from './AppMark';
-import { wayKey, waySub, wayTitle } from './MapView';
+import { AgentFace, wayKey, waySub, wayTitle } from './MapView';
 
 /** Every app in one list, for finding one by name rather than by where it sits. */
 export function AppsList({ map, onOpen }: { map: AppMap; onOpen: (id: string) => void }) {
@@ -57,7 +56,7 @@ export function AppPage({ map, app, onBack, onFix, onOpenTools, children }: {
       <div className="flow" role="group" aria-label={`How agents reach ${app.name}`}>
         <div className="flow-col">
           <h2>{agents.length === 1 ? 'Agent' : 'Agents'}</h2>
-          {agents.slice(0, 5).map((a) => <div key={a.id} className="flow-agent"><AgentMark id={a.target} name={a.name} small /><span>{a.name}</span></div>)}
+          {agents.slice(0, 5).map((a) => <div key={a.id} className="flow-agent"><AgentFace a={a} small /><span>{a.name}</span></div>)}
           {agents.length > 5 && <span className="small muted">and {agents.length - 5} more</span>}
           {!agents.length && <span className="small muted">None may use it yet</span>}
         </div>

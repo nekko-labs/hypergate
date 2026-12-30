@@ -94,6 +94,12 @@ const AGENT_ID_BY_NAME: Record<string, string> = {
   Warp: 'warp',
 };
 
+/** Whether a logo of its own exists; without one the mark is only a plus. */
+export const hasAgentMark = (id?: string, name?: string): boolean => {
+  const resolved = id ?? AGENT_ID_BY_NAME[name ?? ''];
+  return !!resolved && (resolved in AGENT_BRAND || resolved === 'mcp-json' || resolved === 'odysseus');
+};
+
 export function AgentMark({ id, name, small = false }: { id?: string; name?: string; small?: boolean }) {
   const resolved = id ?? AGENT_ID_BY_NAME[name ?? ''];
   const className = `ag-mark ag-mark-${resolved ?? 'custom'} ${small ? 'small' : ''}`;

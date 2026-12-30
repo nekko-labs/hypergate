@@ -42,7 +42,7 @@ export const KNOWN_APPS: KnownApp[] = [
   { id: 'npm', name: 'npm', group: 'build', clis: ['npm'] },
   { id: 'linear', name: 'Linear', group: 'build', hosts: ['linear.app'] },
   { id: 'figma', name: 'Figma', group: 'build', servers: ['figma', 'figma-devmode'], hosts: ['figma.com'] },
-  { id: 'atlassian', name: 'Jira and Confluence', group: 'build', hosts: ['atlassian.com'] },
+  { id: 'atlassian', name: 'Atlassian', group: 'build', hosts: ['atlassian.com'] },
   { id: 'dockerhub', name: 'Docker Hub', group: 'build', services: ['docker'] },
   { id: 'circleci', name: 'CircleCI', group: 'build' },
   { id: 'expo', name: 'Expo', group: 'build' },
@@ -289,13 +289,13 @@ export function buildAppMap(input: AppMapInput): AppMap {
     const off = !problem && d.servers.length > 0 && !keys.length && d.servers.every((s) => s.state === 'stopped');
     const status = missing ? `Needs ${missing.name}`
       : signIn?.auth === 'token' ? 'Add its key'
-        : signIn || expired ? 'Sign in again'
+        : signIn || expired ? 'Sign in'
           : errored ? 'Not working'
             : off ? 'Off'
               : d.servers.length && d.servers.every((s) => s.state === 'starting') ? 'Starting'
                 : signedIn ? 'Signed in'
                   : keys.length ? 'Key saved'
-                    : d.servers.some((s) => s.auth === 'token' || s.auth === 'oauth') ? 'Signed in' : 'Uses your own sign-in';
+                    : d.servers.some((s) => s.auth === 'token' || s.auth === 'oauth') ? 'Signed in' : 'Your own sign-in';
     const account = d.servers.find((s) => s.account)?.account;
     return {
       id: d.id, name: d.name, group: d.known?.group ?? 'other', ways, needs, status, problem, off,

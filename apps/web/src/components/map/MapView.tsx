@@ -4,7 +4,7 @@ import type { AppMap, MapAgent, MapApp, MapTool } from '@hypergate/shared';
 import { APP_GROUPS, waysText } from '@hypergate/shared';
 import { layoutMap, litBy, type Spot } from '../../lib/map-layout';
 import { fmtRel } from '../../lib/format';
-import { AgentMark } from '../agents/AgentMark';
+import { AgentMark, hasAgentMark } from '../agents/AgentMark';
 import { AppMark } from './AppMark';
 
 const GROUP_LABELS = Object.fromEntries(APP_GROUPS.map((g) => [g.id, g.label]));
@@ -171,7 +171,7 @@ export function MapView({ map, needs, updates, loading, ...act }: {
               const a = map.agents.find((x) => x.id === s.id)!;
               return (
                 <button key={a.id} type="button" className={`map-node ${dim(lit?.agents.has(a.id))} ${pick(`agent|${a.id}`)}`} style={at(s)} aria-pressed={chosen === `agent|${a.id}`} onClick={() => choose(`agent|${a.id}`)}>
-                  <AgentMark id={a.target} name={a.name} />
+                  <AgentFace a={a} />
                   <span className="map-tx"><b>{a.name}</b><small className={a.usingApp || a.usingTool ? 'is-live' : ''}>{agentSub(a)}</small></span>
                 </button>
               );
@@ -259,6 +259,12 @@ export function MapView({ map, needs, updates, loading, ...act }: {
   );
 }
 
+/** A person or an agent we have no logo for gets an initial: a plus would read as "add". */
+export function AgentFace({ a, small = false }: { a: MapAgent; small?: boolean }) {
+  if (a.place !== 'team' && hasAgentMark(a.target, a.name)) return <AgentMark id={a.target} name={a.name} small={small} />;
+  return <span className={`ag-mark map-face ${small ? 'small' : ''} ${a.place === 'team' ? 'is-person' : ''}`} aria-hidden="true">{([...a.name.trim()][0] ?? '?').toUpperCase()}</span>;
+}
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 type PanelProps = { map: AppMap; choose: (sel: string | null) => void; act: MapActions };
@@ -266,7 +272,7 @@ type PanelProps = { map: AppMap; choose: (sel: string | null) => void; act: MapA
 function Head({ mark, title, sub, warn, choose }: { mark?: ReactNode; title: string; sub: string; warn?: boolean; choose: (sel: string | null) => void }) {
   return (
     <>
-      <button type="button" className="map-back" onClick={() => choose(null)}>Everything</button>
+      <button type="button" className="map-back" onClick={() => choose(null)}>Back to everything</button>
       <div className="map-who">{mark}<div><h2>{title}</h2><p className={warn ? 'is-warn' : ''}>{sub}</p></div></div>
     </>
   );
@@ -275,7 +281,7 @@ function Rows({ title, children }: { title: string; children: ReactNode }) {
   return <section><h3>{title}</h3>{children}</section>;
 }
 function AgentRow({ a, sub, choose }: { a: MapAgent; sub: string; choose: (sel: string) => void }) {
-  return <button type="button" className="map-row" onClick={() => choose(`agent|${a.id}`)}><AgentMark id={a.target} name={a.name} /><span><b>{a.name}</b><small>{sub}</small></span></button>;
+  return <button type="button" className="map-row" onClick={() => choose(`agent|${a.id}`)}><AgentFace a={a} /><span><b>{a.name}</b><small>{sub}</small></span></button>;
 }
 function AppRow({ a, choose }: { a: MapApp; choose: (sel: string) => void }) {
   return <button type="button" className="map-row" onClick={() => choose(`app|${a.id}`)}><AppMark id={a.id} name={a.name} size={30} warn={!!a.problem} off={a.off} /><span><b>{a.name}</b><small className={a.problem ? 'is-warn' : ''}>{a.problem ? a.status : waysText(a)}</small></span></button>;
@@ -310,7 +316,7 @@ function AgentPanel({ a, map, choose, agentSub, act }: { a: MapAgent; agentSub: 
   const apps = map.apps.filter((x) => a.appIds.includes(x.id));
   return (
     <>
-      <Head mark={<AgentMark id={a.target} name={a.name} />} title={a.name} sub={agentSub(a)} choose={choose} />
+      <Head mark={<AgentFace a={a} />} title={a.name} sub={agentSub(a)} choose={choose} />
       <div className="map-acts"><button type="button" className="btn" onClick={a.place === 'team' ? act.onOpenTeam : act.onOpenAgents}>Change its apps</button></div>
       <Rows title={count(apps.length, 'app')}>{apps.length ? apps.map((x) => <AppRow key={x.id} a={x} choose={choose} />) : <p className="small muted">It has no apps yet.</p>}</Rows>
     </>
