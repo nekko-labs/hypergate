@@ -3604,7 +3604,7 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
   );
 }
 
-function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | null; token?: string; onClose: () => void; onAdded: (id: string) => void }) {
+function AddServer({ entry, token, onAdded }: { entry: RegistryEntry | null; token?: string; onAdded: (id: string) => void }) {
   const reveal = useRevealOnMount<HTMLElement>();
   const [runtime, setRuntime] = useState<RuntimeKind>(entry?.runtime ?? 'process');
   const [name, setName] = useState(entry?.name ?? '');
@@ -3697,7 +3697,6 @@ function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | 
     <section className="panel panel-scroll" style={{ marginTop: 14, padding: 18 }} ref={reveal}>
       <div className="row between">
         <b>{entry ? `Add ${entry.name}` : 'Add a custom server'}</b>
-        <CloseButton label="Close server setup" onClick={onClose} />
       </div>
       {entry && <p className="small muted" style={{ margin: '6px 0 0' }}>{entry.description}</p>}
 
@@ -3975,7 +3974,7 @@ function AddDialog({ curated, installed, token, query = '', focusId, adding, onP
       {adding ? (
         <>
           <button className="btn sm btn-ghost" onClick={onBack}>Back to search</button>
-          <AddServer entry={adding === 'custom' ? null : adding} token={token} onClose={onBack} onAdded={onAdded} />
+          <AddServer entry={adding === 'custom' ? null : adding} token={token} onAdded={onAdded} />
         </>
       ) : (
         <>

@@ -187,7 +187,7 @@ export function MapView({ map, needs, updates, loading, ...act }: {
             {lay.more && <button type="button" className="map-pill is-more" style={at(lay.more)} onClick={act.onOpenTools}>+{lay.more.count} more</button>}
             <div className={`map-hub ${lay.tall ? 'is-tall' : ''}`} style={{ left: lay.hub.x, top: lay.hub.y }}>
               <span className="gate-mark gate-ring" style={{ width: lay.hub.size, height: lay.hub.size }} aria-hidden="true" />
-              <span className="map-hub-name"><b>Hypergate</b>{!lay.tall && <small>Checks every request</small>}</span>
+              <span className="map-hub-name"><b>Hypergate</b>{!lay.tall && !lay.grouped && <small>Checks every request</small>}</span>
             </div>
             {lay.groups.map((g) => <div key={g.id} className="map-group" style={{ left: g.x + 14, top: g.y + 8 }}>{g.label}</div>)}
             {lay.apps.map((s) => {

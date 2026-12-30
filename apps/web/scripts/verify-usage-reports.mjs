@@ -23,7 +23,7 @@ const fixtures = {
   '/api/settings': { platform: 'darwin', startupSupported: true, startupVia: 'shell', runOnStartup: false, startMinimized: false, closeAction: 'ask' },
   '/api/gateway': { url: 'http://127.0.0.1:7777/mcp', stdioCommand: 'hypergate mcp', clientSnippet: {} },
   '/api/update': update, '/api/update/check': update, '/api/update/progress': { stage: 'idle', received: 0 },
-  '/api/registry': [], '/api/registry/popularity': {}, '/api/clients': [fixtureAgent],
+  '/api/registry': [], '/api/login-requests': { requests: [] }, '/api/tool-updates/check': { items: {} }, '/api/registry/popularity': {}, '/api/clients': [fixtureAgent],
   '/api/credential-requests': { requests: [] }, '/api/cli-requests': { requests: [] }, '/api/server-requests': { requests: [] },
   '/api/credentials': [], '/api/credentials/guides': [], '/api/clis/catalog': [], '/api/clis': [], '/api/instructions': { harnesses: [] },
   '/api/lockdown': { enabled: false, presence: { available: false } },
@@ -85,11 +85,11 @@ async function harness(browser, origin, opts = {}) {
       mutations.push(req);
       return route.fulfill({ json: { ok: !state.fail, target: target.id, command: 'fixture private command', output: 'fixture private output', ...(state.fail ? { error: 'fixture failure' } : {}) } });
     }
-    if ((method === 'GET' || (method === 'POST' && path === '/api/update/check')) && Object.hasOwn(fixtures, path)) {
+    if ((method === 'GET' || (method === 'POST' && ['/api/update/check', '/api/tool-updates/check'].includes(path))) && Object.hasOwn(fixtures, path)) {
       return route.fulfill({ json: fixtures[path] });
     }
     // These optional local views degrade gracefully; do not let them reach a daemon.
-    if (method === 'GET' && ['/api/insights', '/api/ambient', '/api/update/result'].includes(path)) {
+    if (method === 'GET' && ['/api/insights', '/api/ambient', '/api/update/result', '/api/cloud-bridge', '/api/github/login', '/api/npm/login'].includes(path)) {
       return route.fulfill({ status: 503, json: { error: 'not in fixture' } });
     }
     unexpected.push(`${method} ${path}`);
