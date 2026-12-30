@@ -1212,3 +1212,11 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 }
 .request-dialog::backdrop { background: color-mix(in srgb, var(--ink) 30%, transparent); }
 .request-dialog .cred-requests { margin: 12px 0 0; }
+
+/* A page's name and its one action, on one line. */
+.pagebar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
+.pagebar h1 { margin: 0; font-family: var(--font-d); font-size: 24px; letter-spacing: -0.02em; }
+.pagebar-sub { margin: -10px 0 14px; }
+.dashboard-section.is-short { min-height: 0; padding-bottom: 30px; }
+.app-section { flex: none; padding-bottom: 28px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

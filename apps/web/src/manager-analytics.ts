@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createAnalytics } from '../../../packages/browser-analytics/index';
 import { inShell } from './lib/shell';
 
-export const MANAGER_VIEWS = ['servers', 'people', 'analytics', 'settings'] as const;
+export const MANAGER_VIEWS = ['map', 'apps', 'agents', 'tools', 'people', 'analytics', 'settings'] as const;
 export type ManagerView = typeof MANAGER_VIEWS[number];
 
 type ManagerFeature = 'server_added' | 'server_started' | 'server_stopped' | 'server_restarted' | 'agent_connected';

@@ -38,3 +38,14 @@ export function resolveConnectTarget(id: string, servers: readonly ConnectServer
   }
   return { kind: 'credential', id };
 }
+
+/**
+ * Which page a link into the manager means. Agents are handed these URLs when
+ * something needs the person, so the old section names keep working.
+ */
+export function viewForHash(hash: string): 'apps' | 'agents' | 'tools' | undefined {
+  const head = /^#([a-z-]+)(?:\/|$)/.exec(hash)?.[1];
+  if (head === 'credentials' || head === 'servers' || head === 'apps') return 'apps';
+  if (head === 'cli' || head === 'mcp-servers' || head === 'tools') return 'tools';
+  return head === 'agents' ? 'agents' : undefined;
+}

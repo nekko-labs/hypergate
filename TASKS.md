@@ -1157,3 +1157,13 @@ Philip's rule: browser sign-in (OAuth) is the default way to connect anything; a
 - [x] **PR 3 (agent-facing): sign-in first** in `credential_request`, the missing-id refusal, agent instructions (block v4) and the skill. Tests: `sign-in-first.test.ts`, `smoke:features`. · Added: 2026-12-30 · Done: 2026-12-30
 - [ ] **PR 3 (manager UI): sign-in options first in the new-key form and Credentials > add, with a quiet "Use a key instead".** Design frames first (`nekko-designs/`, `../nekko-brain/nekko-designs/hypergate-new-key-request-design.html`). · Added: 2026-12-30
 - [x] **`#connect/<id>` deep link** for "Connect Gmail" buttons in other apps: `apps/web/src/lib/connect-link.ts`, tested in `apps/daemon/src/connect-link.test.ts`. · Added: 2026-12-30 · Done: 2026-12-30
+
+## The map: connect people to apps through Hypergate
+
+Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A with B's groups. · [spec](SPEC.md#34-ui-shipped)
+
+- [x] **Headline**: "Connect everything once. For Everyone." on hypergate.app. · Added: 2026-12-31 · Done: 2026-12-31
+- [x] **Map, Apps, Agents and Tools**: the account rule and app model (`app-map.ts`), the layout (`map-layout.ts`), the map, the Apps list and an app's page, one Add search, missing tools reported by the app that needs them. Tests: `app-map.test.ts`, `map-layout.test.ts`, `connect-link.test.ts`. · Added: 2026-12-31 · Done: 2026-12-31
+- [ ] **Rules per app**: Read, Change and Delete each Off, Ask or Allow, enforced in the gateway; a call that asks waits for an answer. · Added: 2026-12-31
+- [ ] **Commands ask each time**: per agent, Off, Ask each time or On, for keys handed to commands. · Added: 2026-12-31
+- [ ] **Several computers on one map**, and **the company map**: both need a sync service, and Philip's answers to the open questions in the company plan. · Added: 2026-12-31
