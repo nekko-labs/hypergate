@@ -127,10 +127,11 @@ export class NewKeyDesk {
       };
     }
 
-    // Sign-in first: a browser sign-in (Gmail, any catalog OAuth server) or a CLI
-    // login covers this, so no key form is filed. A pasted key is for what has neither.
+    // Sign-in first: a browser sign-in (Gmail) or a CLI login covers this, so no
+    // key form is filed. A sign-in that only brings a server's tools does not give
+    // a command its key, so the form still opens and the answer names both.
     const route = this.deps.signInFor?.({ service: ask.service, name: ask.name, envVar: ask.envVar });
-    if (route && !(route.kind === 'cli' && (ask.service === 'npm' || ask.service === 'github'))) {
+    if (route?.covers === 'commands' && !(route.kind === 'cli' && (ask.service === 'npm' || ask.service === 'github'))) {
       return { filed: false, allowed: false, signIn: { kind: route.kind, target: route.target }, message: route.instruction };
     }
 
@@ -166,7 +167,10 @@ export class NewKeyDesk {
       shown,
       message:
         `${shown === 'window' ? 'Hypergate opened a form' : 'Hypergate has a form waiting'} where the user can paste this key. ` +
-        `Tell them to finish it there${shown === 'window' ? '' : ` (${url})`}, then ask again. Do not ask them to paste the key into this conversation.`,
+        `Tell them to finish it there${shown === 'window' ? '' : ` (${url})`}, then ask again. Do not ask them to paste the key into this conversation.` +
+        (route?.covers === 'tools'
+          ? ` If you only need ${route.label}'s tools and not this key for a command, the user can sign in to ${route.label} in Hypergate instead.`
+          : ''),
     };
   }
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentClient } from '@hypergate/shared';
-import { parseNewKeyAsk } from '@hypergate/core';
+import { parseNewKeyAsk, signInFor } from '@hypergate/core';
 import { NewKeyDesk } from './new-key-desk.ts';
 import { CredentialRequestStore } from './requests.ts';
 import { CredentialVault } from './vault.ts';
@@ -42,6 +42,7 @@ const setup = (opts: { lockdown?: boolean; names?: boolean; verdict?: AuthorizeV
     authorize,
     recordRefusal,
     show,
+    signInFor: (named) => signInFor(named, [{ id: 'vercel', name: 'Vercel' }]),
     baseUrl: 'http://localhost:7777',
   });
   const ask = (args: Record<string, unknown>, who = agents[0]) => desk.ask(args, who, who.credentials);
@@ -59,6 +60,22 @@ describe('asking for a key', () => {
     expect(t.vault.list()).toEqual([]);
     expect(t.agents[0].credentials).toBeUndefined();
     expect(t.authorize).not.toHaveBeenCalled();
+  });
+
+  it('opens the form for a command’s key even when a sign-in brings the service’s tools, and names both', async () => {
+    const t = setup();
+    const out = await t.ask({ service: 'vercel' });
+    expect(out).toMatchObject({ filed: true, shown: 'window' });
+    expect(out.signIn).toBeUndefined();
+    expect(out.message).toContain('sign in to Vercel');
+    expect(t.pending()).toMatchObject({ envVar: 'VERCEL_TOKEN' });
+  });
+
+  it('opens the form for a Gemini key, and a sign-in instead of one for Gmail', async () => {
+    const t = setup();
+    expect(await t.ask({ service: 'gemini' })).toMatchObject({ filed: true });
+    const gmail = await t.ask({ envVar: 'GMAIL_APP_PASSWORD', name: 'Gmail app password' });
+    expect(gmail).toMatchObject({ filed: false, signIn: { kind: 'browser', target: 'gmail' } });
   });
 
   it('says so when the agent can already use a match, and files nothing', async () => {

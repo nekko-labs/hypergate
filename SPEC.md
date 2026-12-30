@@ -15,6 +15,8 @@ type: code
 
 **npm recovery (#207; implemented in manager source, live account unverified).** Credentials lets a person start or repeat npm sign-in, continue on npmjs.com and cancel while waiting. The master-only endpoint keeps lockdown checks. Successful sign-in renews a two-hour session, not a manually saved access token. Cancelling does not delete the previous credential.
 
+**What a sign-in covers (implemented, pending release).** A sign-in stands in for a key only where Hypergate can hand a command the credential: Gmail (`hypergate run --with gmail`), GitHub and npm. For other sign-in servers (Vercel, Linear, Cloudflare and so on) it brings the service's tools to agents, but a command that reads a key still needs it, so the key form opens and the agent is told about both. Another Google key (Gemini, Maps, Cloud) is never taken for Gmail.
+
 ### Agent-requested sign-in (implemented, pending release)
 
 A connected client can ask Hypergate to present an npm or GitHub sign-in. The person chooses whether to start or dismiss it. A request alone does not grant access. Native window activation and real npm passkey completion still need live verification.
