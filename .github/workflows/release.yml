@@ -55,7 +55,7 @@ jobs:
             [ "$tag" != "$GITHUB_REF_NAME" ] || continue
             [ "$(printf '%s\n%s\n' "$tag" "$GITHUB_REF_NAME" | sort -V | head -1)" = "$tag" ] || continue
             echo "Cancelling $tag: $GITHUB_REF_NAME replaces it."
-            gh run cancel "$id"
+            gh run cancel "$id" || echo "::warning::Could not cancel $tag."
           done
 
   approve:
