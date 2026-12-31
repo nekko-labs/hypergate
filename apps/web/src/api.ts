@@ -64,7 +64,17 @@ const cloudBridgeCall = (token: string, method: string, path: string, body?: unk
     if (!r.ok) throw new Error(out.error ?? String(r.status));
     return out;
   });
+export interface ConnectorResult {
+  name: string;
+  actions: string[];
+  hypergate?: string;
+  registry?: string;
+  native?: string;
+}
+export interface ConnectorPage { results: ConnectorResult[]; total: number; nextOffset: number | null }
+
 export const api = {
+  connectors: (q: string, offset: number) => j<ConnectorPage>(`/api/connectors?${new URLSearchParams({ q, offset: String(offset) })}`),
   health: () => j<{ ok: boolean; version: string; servers: number }>('/health'),
   servers: () => j<ServerStatus[]>('/api/servers'),
   registry: () => j<RegistryEntry[]>('/api/registry'),

@@ -73,6 +73,7 @@ import { Dialog } from './components/Dialog';
 import { MapView, type MapNeed } from './components/map/MapView';
 import { AppPage, AppsList } from './components/map/AppPage';
 import { AppMark } from './components/map/AppMark';
+import { Discovery } from './components/Discovery';
 import { CloseButton, DropdownChevron } from './components/DismissIcons';
 import { EmptyState } from './components/EmptyState';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -3959,7 +3960,8 @@ function AddDialog({ curated, installed, token, query = '', focusId, adding, onP
   onCliDone: () => void;
 }) {
   const [q, setQ] = useState(query);
-  useEffect(() => { setQ(query); }, [query]);
+  const [browse, setBrowse] = useState(!query && !focusId);
+  useEffect(() => { setQ(query); if (query || focusId) setBrowse(false); }, [query, focusId]);
   const [results, setResults] = useState<RegistryEntry[] | null>(null);
   const [cliResults, setCliResults] = useState<CliCatalogEntry[] | null>(null);
   const [cliCatalog, setCliCatalog] = useState<CliCatalogEntry[]>([]);
@@ -3971,17 +3973,17 @@ function AddDialog({ curated, installed, token, query = '', focusId, adding, onP
   // Opening Add is a request to search, so the cursor goes in the box. After the
   // dialog's own focus, which runs once this has mounted.
   useEffect(() => {
-    if (adding) return;
+    if (adding || browse) return;
     const t = setTimeout(() => searchInput.current?.focus({ preventScroll: true }), 0);
     return () => clearTimeout(t);
-  }, [adding]);
+  }, [adding, browse]);
 
   // Popularity is fetched here, only when the dialog is opened, so the daemon
   // never reaches out on boot. The recommended set shows first instantly
   // (authored order); the rest re-sort by popularity once it arrives.
   const [pop, setPop] = useState<PopularityMap>({});
-  useEffect(() => { void api.popularity().then(setPop).catch(() => {}); }, []);
-  useEffect(() => { void api.cliCatalog().then(setCliCatalog).catch(() => {}); }, [jobTick]);
+  useEffect(() => { if (!browse) void api.popularity().then(setPop).catch(() => {}); }, [browse]);
+  useEffect(() => { if (!browse) void api.cliCatalog().then(setCliCatalog).catch(() => {}); }, [jobTick, browse]);
   const sortedCurated = useMemo(() => sortCatalog(curated, pop), [curated, pop]);
 
   const lastQuery = useRef('');
@@ -3994,7 +3996,7 @@ function AddDialog({ curated, installed, token, query = '', focusId, adding, onP
     // under one of them) on screen while it does.
     if (lastQuery.current !== text) { setResults(null); setCliResults(null); }
     lastQuery.current = text;
-    if (!text) {
+    if (!text || browse) {
       setSearching(false);
       return;
     }
@@ -4007,7 +4009,7 @@ function AddDialog({ curated, installed, token, query = '', focusId, adding, onP
       ]).then(() => { if (mine === seq.current) setSearching(false); });
     }, 300);
     return () => clearTimeout(t);
-  }, [q, jobTick]);
+  }, [q, jobTick, browse]);
 
   const onJobDone = useCallback(() => { setJobTick((n) => n + 1); onCliDone(); }, [onCliDone]);
   const text = q.trim();
@@ -4028,8 +4030,11 @@ function AddDialog({ curated, installed, token, query = '', focusId, adding, onP
           <button className="btn sm btn-ghost" onClick={onBack}>Back to search</button>
           <AddServer entry={adding === 'custom' ? null : adding} token={token} onAdded={onAdded} />
         </>
+      ) : browse ? (
+        <Discovery curated={curated} renderRoute={row} onSearch={value => { setQ(value); setBrowse(false); }} />
       ) : (
         <>
+          <button className="btn sm btn-ghost" onClick={() => { setBrowse(true); setQ(''); }}>Discover apps</button>
           <div className="catalog-search">
             <span className="cs-ic" aria-hidden="true">🔎</span>
             <input

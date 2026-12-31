@@ -1,5 +1,4 @@
-/* Hypergate manager components. Every colour, radius, font and glow comes from
-   tokens.css (the Midnight Gate design system); keep raw values out of here. */
+/* Hyper manager components. Use the shared theme roles in tokens.css. */
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
@@ -1172,7 +1171,11 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
   .pagehead h1 { font-size: 19px; }
   .gw-field { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
   .gwbar .glabel { grid-column: 1 / -1; width: auto; }
-  .feed-row { grid-template-columns: 1fr; gap: 3px; }
+  .review-callout { flex-wrap: wrap; }
+  .review-callout > div:nth-child(2) { flex: 1 1 185px; min-width: 0; overflow-wrap: anywhere; }
+  .review-callout .btn { margin-left: auto; }
+  .feed-row { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .feed-row .f-call { white-space: normal; overflow-wrap: anywhere; }
   .feed-row .f-meta { justify-content: flex-start; }
   .ag-grid { grid-template-columns: 1fr; }
   .agent-last-used { display: none; }

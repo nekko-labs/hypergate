@@ -3445,6 +3445,16 @@ if (STDIO_MODE) {
     // The curated catalog: Vaizer's list merged over the bundled snapshot,
     // fetched the first time it's asked for (never on boot) and cached 6h. The
     // header says which copy answered, for debugging a stale catalog.
+    // The manager gets the same public snapshot as agents. Never include private tools here.
+    if (pathname === '/api/connectors' && req.method === 'GET') {
+      try {
+        const query = url.searchParams.get('q') ?? '';
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        return json(res, 200, searchConnectors({ query, offset }));
+      } catch {
+        return json(res, 400, { error: 'Use a service or action up to 120 characters and a valid page.' });
+      }
+    }
     if (pathname === '/api/registry') {
       const entries = await curatedCatalog.get();
       res.setHeader('X-Hypergate-Catalog', curatedCatalog.source);
