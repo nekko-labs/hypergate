@@ -141,6 +141,7 @@ export function createGateway(
   info: Implementation = gatewayIdentity('0.1.0'),
   opts: {
     caller?: string;
+    agentId?: string;
     allowServer?: (serverId: string) => boolean;
     builtins?: GatewayBuiltinTool[];
     /** Overrides the default instructions (see `gatewayInstructions`). */
@@ -173,7 +174,7 @@ export function createGateway(
     serverName: string,
     startedAt: number,
     args: unknown,
-    extra: { blocked?: 'policy' | 'secret'; destructive?: boolean } = {},
+    extra: { blocked?: 'policy' | 'secret'; destructive?: boolean; keyIds?: string[] } = {},
   ) =>
     (ok: boolean, bytesOut: number, error?: string): void =>
       supervisor.record({
@@ -182,6 +183,8 @@ export function createGateway(
         server: serverName,
         tool,
         client: caller,
+        ...(opts.agentId ? { agentId: opts.agentId } : {}),
+        ...(extra.keyIds ? { keyIds: extra.keyIds } : {}),
         ok,
         ms: Date.now() - startedAt,
         bytesIn: bytes(args),
@@ -255,10 +258,15 @@ export function createGateway(
     if (id === BUILTIN_NS) {
       const tool = builtins.find((t) => t.name === name);
       if (!tool) throw new Error(`Unknown tool "${full}".`);
-      const done = record(name, BUILTIN_NS, 'Hypergate', Date.now(), args);
+      const handoff: { keyIds?: string[] } = {};
+      const done = record(name, BUILTIN_NS, 'Hypergate', Date.now(), args, handoff);
       try {
         const data = await tool.call(args as Record<string, unknown>);
         const res = { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+        // Only a successful value handoff counts. Lockdown and sign-in responses are instructions.
+        if (name === 'credential_env' && data && typeof data === 'object' && 'value' in data && 'id' in data && typeof data.id === 'string') {
+          handoff.keyIds = [data.id];
+        }
         done(true, bytes(res));
         return res as never;
       } catch (e) {

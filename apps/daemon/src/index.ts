@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { projectSetup } from './cloud-setup.ts';
 import { catalogFromEnv } from './catalog.ts';
 import { Approvals, commandConsent } from './approvals.ts';
-import { APP_RULES, APP_RULE_KINDS, appIdForServer, ruleOf, toolRuleKind, type SetAppRuleRequest } from '@hypergate/shared';
+import { APP_RULES, changeRule, appIdForServer, ruleOf, toolRuleKind, type SetAppRuleRequest } from '@hypergate/shared';
 import type { GatewayRules } from '@hypergate/core';
 import { directoryTool, searchConnectors, toolAllowed, NS } from '@hypergate/core';
 import { isSetup, fields } from '@hypergate/shared';
@@ -1315,13 +1315,14 @@ const requestUrl = (credentialId: string): string =>
 // restart. Policy lives in core's lockdown.ts; the IO half in ./lockdown.ts.
 const approvals = new Approvals();
 const appFor = (id: string) => appIdForServer(supervisor.status(id) ?? { id });
-const appRule: GatewayRules['ruleFor'] = (id, hints) => ruleOf(loadSettings().appRules?.[appFor(id)], toolRuleKind(hints));
+const appRule = (agentId?: string): GatewayRules['ruleFor'] => (id, hints) =>
+  ruleOf(loadSettings().appRules?.[appFor(id)], toolRuleKind(hints), agentId);
 
 // Per-agent grants do not apply to the owner's master token. App rules do.
 function gatewayRules(agent?: AgentClient, connection?: AbortSignal): GatewayRules {
   const token = agent?.token;
   return {
-    ruleFor: appRule,
+    ruleFor: appRule(agent?.id),
     async ask({ serverId, tool, hints, args, signal }) {
       const denied = { ok: false as const, reason: 'No approval for this call. Retry and answer in Hypergate within 50 seconds.' };
       if (STDIO_MODE) return { ok: false, reason: 'Start the Hypergate daemon to approve calls.' };
@@ -1330,7 +1331,7 @@ function gatewayRules(agent?: AgentClient, connection?: AbortSignal): GatewayRul
       const appId = appFor(serverId);
       const appName = supervisor.status(serverId)?.name ?? serverId;
       const agentName = agent ? agent.name + ' (' + agent.id + ')' : 'Local master';
-      const waiting = approvals.wait({ agentName, appId, appName, kind: toolRuleKind(hints), what: serverId + NS + tool, detail },
+      const waiting = approvals.wait({ agentName, agentId: agent?.id, appId, appName, kind: toolRuleKind(hints), what: serverId + NS + tool, detail },
         connection ? AbortSignal.any([connection, signal]) : signal);
       void bringForward('tool-review', 15000, 'Hypergate', 'A call needs your approval. Open Requests.');
       if (!await waiting || appFor(serverId) !== appId || connection?.aborted) return denied;
@@ -2239,7 +2240,7 @@ const serverBuiltins = (
       const visible = args.live === true ? supervisor.ids().filter(allowed).flatMap((id) => {
         const status = supervisor.status(id);
         if (status?.state !== 'ready') return [];
-        return (status.toolDetails ?? []).filter(t => toolAllowed(policy, id, t.name, t.annotations).ok && appRule(id, t.annotations) !== 'off')
+        return (status.toolDetails ?? []).filter(t => toolAllowed(policy, id, t.name, t.annotations).ok && appRule(asker?.id)(id, t.annotations) !== 'off')
           .map(t => `${id}${NS}${t.name}`);
       }) : [];
       return searchConnectors(args, visible);
@@ -3362,6 +3363,7 @@ if (STDIO_MODE) {
           gatewayIdentity(VERSION),
           {
             caller,
+            agentId: asker?.id,
             allowServer,
             rules: gatewayRules(scope.kind === 'agent' ? scope.agent : undefined, connection.signal),
             builtins,
@@ -3670,6 +3672,7 @@ if (STDIO_MODE) {
           limit: Number(url.searchParams.get('limit')) || 100,
           serverId: url.searchParams.get('server') ?? undefined,
           client: url.searchParams.get('client') ?? undefined,
+          agentId: url.searchParams.get('agent') ?? undefined,
           since: url.searchParams.get('since') ?? undefined,
         }),
       );
@@ -3896,19 +3899,28 @@ if (STDIO_MODE) {
           if (!approvals.answer(item.id, b.approve)) return json(res, 409, { error: 'expired' });
           return json(res, 200, { approvals: approvals.list() });
         }
-        const { appId, kind, rule } = b;
-        if (!APP_RULE_KINDS.includes(kind) || !APP_RULES.includes(rule) || !servers.some(s => appIdForServer(s) === appId))
-          return json(res, 400, { error: 'invalid_rule' });
-        const previous = ruleOf(loadSettings().appRules?.[appId], kind);
-        if (APP_RULES.indexOf(rule) > APP_RULES.indexOf(previous) && lockdownOn() &&
-            !(await shell.authorize(rule + ' ' + kind + ' for ' + shell.consentSafeName(appId))).authorized)
+        const { appId, agentId, kind, rule } = b;
+        const agent = agentId === undefined ? undefined : clients.find(c => c.id === agentId && c.kind !== 'person');
+        if ((agentId !== undefined && !agent) || !servers.some(s => appIdForServer(s) === appId))
+          return json(res, 400, { error: 'invalid_scope' });
+        const previous = loadSettings().appRules?.[appId] ?? {};
+        const next = changeRule(previous, b);
+        if (!next) return json(res, 400, { error: 'invalid_rule' });
+        // Removing a limit can widen future access even if masked by today's parent.
+        const target = agent ? `${appId} for ${agent.name} (${agent.id})` : `${appId} for all agents`;
+        const prior = agent ? previous.agents?.[agent.id] : previous;
+        if (APP_RULES.indexOf(rule === 'inherit' ? 'allow' : rule) > APP_RULES.indexOf(ruleOf(prior, kind)) && lockdownOn() &&
+            !(await shell.authorize(`${rule} ${kind} for ${shell.consentSafeName(target)}`)).authorized)
           return json(res, 403, { error: 'Confirmation required' });
         const settings = loadSettings();
         const rules = settings.appRules ??= {};
-        if (ruleOf(rules[appId], kind) !== previous) return json(res, 409, { error: 'Rule changed' });
-        rules[appId] = { ...rules[appId], [kind]: rule };
+        if (JSON.stringify(rules[appId] ?? {}) !== JSON.stringify(previous) || (agent && !clients.includes(agent)))
+          return json(res, 409, { error: 'Rule changed' });
+        rules[appId] = next;
         saveSettings(settings);
-        for (const a of approvals.list()) if (a.appId === appId && a.kind === kind) approvals.answer(a.id, false);
+        for (const a of approvals.list()) {
+          if (a.appId === appId && a.kind === kind && (!agent || a.agentId === agent.id)) approvals.answer(a.id, false);
+        }
         return json(res, 200, { rules });
       } catch { return json(res, 400, { error: 'Could not apply decision' }); }
     }
@@ -4120,6 +4132,8 @@ if (STDIO_MODE) {
             server: 'Hypergate',
             tool: 'credential_env',
             client: caller,
+            agentId: runner?.id,
+            keyIds: used,
             ok: true,
             ms: 0,
             bytesIn: 0,

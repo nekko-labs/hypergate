@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { toolRuleKind, ruleOf, appIdForServer, type AgentClient } from '@hypergate/shared';
+import { changeRule, toolRuleKind, ruleOf, appIdForServer, type AgentClient } from '@hypergate/shared';
 import { Approvals, commandConsent } from './approvals.ts';
 
 it('uses declared effects and never treats missing annotations as a read', () => {
@@ -8,6 +8,24 @@ it('uses declared effects and never treats missing annotations as a read', () =>
   expect(toolRuleKind({ destructiveHint: true, readOnlyHint: true })).toBe('delete');
   expect(ruleOf(undefined, 'change')).toBe('allow');
   expect(appIdForServer({ id: 'custom', url: 'https://api.github.com/mcp' })).toBe('github');
+});
+
+it('keeps narrower rules through shared changes, isolates agents and rejects widening', () => {
+  const base = { appId: 'github', kind: 'change', agentId: 'first' } as const;
+  const restricted = changeRule({}, { ...base, rule: 'ask' })!;
+  expect(ruleOf(restricted, 'change', 'first')).toBe('ask');
+  expect(ruleOf(restricted, 'change', 'second')).toBe('allow');
+  expect(ruleOf(restricted, 'read', 'first')).toBe('allow');
+  expect(ruleOf(restricted, 'change')).toBe('allow');
+  const closed = changeRule(restricted, { ...base, agentId: undefined, rule: 'off' })!;
+  expect(ruleOf(closed, 'change', 'first')).toBe('off');
+  expect(changeRule(closed, { ...base, rule: 'allow' })).toBeUndefined();
+  expect(changeRule(closed, { ...base, agentId: undefined, rule: 'inherit' })).toBeUndefined();
+  const reopened = changeRule(closed, { ...base, agentId: undefined, rule: 'allow' })!;
+  expect(ruleOf(reopened, 'change', 'first')).toBe('ask');
+  const reset = changeRule(reopened, { ...base, rule: 'inherit' })!;
+  expect(ruleOf(reset, 'change', 'first')).toBe('allow');
+  expect(reset.agents?.first).toBeUndefined();
 });
 
 const request = { appId: 'github', appName: 'GitHub', agentName: 'agent', what: 'create_issue', kind: 'change' as const };

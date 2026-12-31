@@ -10,12 +10,32 @@ import { knownAppForServer } from './app-map.js';
 
 export type AppRule = 'off' | 'ask' | 'allow';
 export type AppRuleKind = 'read' | 'change' | 'delete';
-export type AppRules = Partial<Record<AppRuleKind, AppRule>>;
+type Limits = Partial<Record<AppRuleKind, AppRule>>;
+export type AppRules = Limits & { agents?: Record<string, Limits> };
 
 export const APP_RULES: AppRule[] = ['off', 'ask', 'allow'];
 export const APP_RULE_KINDS: AppRuleKind[] = ['read', 'change', 'delete'];
 
-export const ruleOf = (rules: AppRules | undefined, kind: AppRuleKind): AppRule => rules?.[kind] ?? 'allow';
+export function ruleOf(rules: AppRules | undefined, kind: AppRuleKind, agentId?: string): AppRule {
+  const shared = rules?.[kind] ?? 'allow';
+  const limit = agentId ? rules?.agents?.[agentId]?.[kind] : undefined;
+  return limit && APP_RULES.indexOf(limit) < APP_RULES.indexOf(shared) ? limit : shared;
+}
+
+/** Preserve narrower overrides even while a parent rule temporarily masks them. */
+export function changeRule(current: AppRules, update: SetAppRuleRequest): AppRules | undefined {
+  const { agentId, kind, rule } = update;
+  if (!APP_RULE_KINDS.includes(kind) || (rule !== 'inherit' && !APP_RULES.includes(rule))) return;
+  if (agentId === undefined) return rule === 'inherit' ? undefined : { ...current, [kind]: rule };
+  if (!agentId || (rule !== 'inherit' && APP_RULES.indexOf(rule) >= APP_RULES.indexOf(ruleOf(current, kind)))) return;
+  const agents = { ...current.agents };
+  const limits = { ...agents[agentId] };
+  if (rule === 'inherit') delete limits[kind];
+  else limits[kind] = rule;
+  if (Object.keys(limits).length) agents[agentId] = limits;
+  else delete agents[agentId];
+  return { ...current, agents };
+}
 
 /**
  * Which rule a tool falls under, by what its server declares. A tool that says
@@ -37,13 +57,15 @@ export interface AppRulesResponse {
 export interface SetAppRuleRequest {
   appId: string;
   kind: AppRuleKind;
-  rule: AppRule;
+  agentId?: string;
+  rule: AppRule | 'inherit';
 }
 
 /** One call an agent is waiting on. Held in memory only: `detail` can carry what the agent typed. */
 export interface Approval {
   id: string;
   agentName: string;
+  agentId?: string;
   appId: string;
   appName: string;
   kind: AppRuleKind;

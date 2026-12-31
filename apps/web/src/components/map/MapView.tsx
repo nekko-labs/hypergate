@@ -345,7 +345,7 @@ function ToolPanel({ t, map, choose, act }: { t: MapTool } & PanelProps) {
 
 type Way = MapApp['ways'][number];
 export const wayKey = (w: Way): string => (w.kind === 'mcp' ? `s:${w.serverId}` : w.kind === 'command' ? `c:${w.cliId}` : `k:${w.credentialId}`);
-export const wayTitle = (w: Way): string => (w.kind === 'mcp' ? 'Connection' : w.kind === 'command' ? w.command : 'Key');
+export const wayTitle = (w: Way): string => (w.kind === 'mcp' ? 'MCP server' : w.kind === 'command' ? `CLI · ${w.command}` : 'API key');
 export const waySub = (w: Way, app: string): string =>
   w.kind === 'mcp' ? (w.hosted ? `MCP, hosted by ${app}` : w.need ? `MCP, runs here with ${w.need.name}` : 'MCP, runs on this computer')
     : w.kind === 'command' ? `Command on this computer${w.version ? `, ${w.version}` : ''}`
