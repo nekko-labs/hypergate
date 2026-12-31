@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Hypergate design system: Midnight Gate.
+   Hyper design system · Hypergate manager. Midnight Gate is the dark theme.
 
    The manager is drawn from the same world as hypergate.app: a midnight canvas,
    the violet→cyan gate gradient, ice for anything you read as a value, Space
@@ -83,7 +83,7 @@
   --card-3: #1d2340;
   --ink: #eef1ff;
   --ink-2: #aab3d8;
-  --ink-3: #7c87b0;
+  --ink-3: #8995bf;
   --line: rgba(150, 165, 220, 0.12);
   --line-2: rgba(150, 165, 220, 0.22);
 
@@ -129,7 +129,7 @@
   --card-3: #e9ebf7;
   --ink: #10132a;
   --ink-2: #464e70;
-  --ink-3: #6a7294;
+  --ink-3: #586080;
   --line: rgba(40, 50, 110, 0.1);
   --line-2: rgba(40, 50, 110, 0.18);
 
@@ -138,7 +138,7 @@
   --signal: #0e7490;
   --ice: #0e7490;
 
-  --success: #059669;
+  --success: #006947;
   --info: #2563eb;
   --danger: #e11d48;
   --warning: #b45309;

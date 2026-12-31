@@ -1183,6 +1183,13 @@ Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A
 - [x] **Commands ask each time**: per agent and key, Off, Ask each time or On. Both scoped handoff paths refuse if the OS cannot confirm. Native prompts still need a device check. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
 - [ ] **Several computers on one map**, and **the company map**: both need a sync service, and Philip's answers to the open questions in the company plan. · Added: 2026-12-31
 
+## Discovery and Hyper design system
+
+- [x] Search the connector index locally in Add, with explicit public lookup, separate permission management and a reset after searching.
+- [x] Review the seven manager destinations in dark and light themes at desktop and narrow widths. Fix the Analytics review action and long call labels on narrow screens.
+- [ ] Test provider login against a sandbox account after release. Verify catalog parity when the external discovery snapshot is refreshed.
+- [ ] First-run agent discovery, migration and opt-in cleanup are design proposals, not an automatic import.
+
 ## CLI verification
 
 - [x] Refresh PATH and verify curated installs. Exercise native Windows process arguments and isolate autostart tests from installed launchers.
