@@ -23,7 +23,7 @@ A connected client can ask Hypergate to present an npm or GitHub sign-in. The pe
 
 ### Pending credential requests (implemented, pending release)
 
-A top-bar count opens the waiting requests from any view. The resident daemon retains up to 50 pending requests for 24 hours from first filing across restarts. Only IDs, time and attempts persist; names come from current records. Free-text reasons stay in memory. A request never grants access. Decisions clear it.
+The highlighted top-bar count opens waiting requests from any view (#236, implemented, pending release). It counts app installs, CLI installs, keys and one-call approvals, plus unfinished app sign-ins and key setup shown separately as connections. Review an app's launch details before approving it, or open Tools to review an install and follow its log. Reviewing grants nothing. An existing local sign-in grant returns no prompt and does not prove provider permissions. The resident daemon retains up to 50 pending requests for 24 hours from first filing across restarts. Only IDs, time and attempts persist; names come from current records. Free-text reasons stay in memory. A request never grants access. Decisions clear it.
 
 ### GitHub credential status (implemented, pending release)
 

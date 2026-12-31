@@ -524,9 +524,6 @@ export function App() {
     finally { setSaving(false); }
   };
   const waitingKeys = credRequests.length + newKeys.length + approvals.length;
-  useEffect(() => {
-    if (!waitingKeys) setReviewing(false);
-  }, [waitingKeys]);
   const refreshCredRequests = useCallback(() => {
     void api.credentialRequests().then((r) => { setCredRequests(r.requests); setNewKeys(r.newKeys ?? []); }).catch(() => {});
   }, []);
@@ -724,6 +721,18 @@ export function App() {
     if (missing) setAddOpen({ query: missing.name });
     else openAppPage(a.id);
   };
+  // A person can start connecting an app without an agent asking for it.
+  // Keep unfinished connections distinct from requests for permission.
+  const connections = map.apps.filter(a => a.problem === 'sign-in');
+  const requestTotal = waitingKeys + serverRequests.length + cliRequests.length;
+  const reviewTotal = requestTotal + connections.length;
+  const reviewLabel = [
+    requestTotal && `${requestTotal} ${requestTotal === 1 ? 'request' : 'requests'}`,
+    connections.length && `${connections.length} ${connections.length === 1 ? 'connection' : 'connections'}`,
+  ].filter(Boolean).join(', ');
+  useEffect(() => {
+    if (!reviewTotal) setReviewing(false);
+  }, [reviewTotal]);
   const needs: MapNeed[] = [
     ...approvals.map(q => ({ key: q.id, title: q.agentName, detail: q.appName + ': ' + q.what, onOpen: () => setReviewing(true) })),
     ...credRequests.map((q) => ({ key: `cred:${q.id}`, title: q.agentName, detail: `Wants to use ${q.credentialName}`, onOpen: () => setReviewing(true) })),
@@ -920,16 +929,17 @@ export function App() {
           <GateMark />
           <span className="wordmark">Hypergate</span>
           <div className="spacer" />
-          {waitingKeys > 0 && (
+          {reviewTotal > 0 && (
             <button
               type="button"
               className="btn sm request-review"
-              title="Review pending requests"
-              aria-label={`Review pending requests: ${waitingKeys}`}
+              title={`Review ${reviewLabel}`}
+              aria-label={`Review ${reviewLabel}`}
+              aria-haspopup="dialog"
               onClick={() => setReviewing(true)}
             >
-              <span className="n-badge">{waitingKeys}</span>
-              {waitingKeys === 1 ? 'Request' : 'Requests'}
+              <span className="n-badge" aria-live="polite" aria-atomic="true">{reviewTotal}</span>
+              {requestTotal ? 'Review requests' : 'Finish setup'}
             </button>
           )}
           <div className="topbar-tools">
@@ -941,15 +951,15 @@ export function App() {
         </div>
       </header>
 
-      {reviewing && waitingKeys > 0 && (
+      {reviewing && reviewTotal > 0 && (
         <dialog
           className="request-dialog"
-          aria-label="Requests"
+          aria-label="Requests and connections"
           ref={(node) => { if (node && !node.open) node.showModal(); }}
           onClose={() => setReviewing(false)}
         >
           <form method="dialog" className="row between">
-            <strong>Requests</strong>
+            <strong>Needs your attention</strong>
             <button className="btn sm" autoFocus>Close</button>
           </form>
           {approvals.map(q => <section className="panel rule-review" key={q.id}>
@@ -966,6 +976,27 @@ export function App() {
             refreshCredRequests();
             refreshAgents();
           }} />}
+          {serverRequests.length > 0 && <section className="panel review-group">
+            <strong>App requests</strong>
+            <div className="list">{serverRequests.map(r => (
+              <ServerRequestRow key={r.id} r={r} token={gateway?.token}
+                onAnswered={() => { refreshServerRequests(); void refresh(); }} />
+            ))}</div>
+          </section>}
+          {cliRequests.length > 0 && <section className="panel review-group">
+            <strong>Tool requests</strong>
+            {cliRequests.map(r => <div className="row between wrap-gap" key={r.id}>
+              <span>{r.agentName} wants to install <b>{r.cliName}</b></span>
+              <button className="btn sm" onClick={() => { setReviewing(false); openView('tools'); }}>Review in Tools</button>
+            </div>)}
+          </section>}
+          {connections.length > 0 && <section className="panel review-group">
+            <strong>Finish connecting</strong>
+            {connections.map(a => <div className="row between wrap-gap" key={a.id}>
+              <span>{a.name} <span className="muted">· {a.status}</span></span>
+              <button className="btn sm" onClick={() => { setReviewing(false); openAppPage(a.id); }}>Open {a.name}</button>
+            </div>)}
+          </section>}
         </dialog>
       )}
       <div className="app-main">
@@ -5381,15 +5412,15 @@ function CliSection({ token, requests, onRequestsChange }: {
           <button className="btn sm" onClick={() => setOpen((v) => !v)}>{open ? 'Hide' : 'Show'}</button>
         </span>
       </div>
+      {requests.length > 0 && (
+        <div className="panel"><div className="list">
+          {requests.map((r) => (
+            <CliRequestRow key={r.id} r={r} token={token} onAnswered={onRequestsChange} onJobDone={onJobDone} />
+          ))}
+        </div></div>
+      )}
       {open && (
         <>
-          {requests.length > 0 && (
-            <div className="panel"><div className="list">
-              {requests.map((r) => (
-                <CliRequestRow key={r.id} r={r} token={token} onAnswered={onRequestsChange} onJobDone={onJobDone} />
-              ))}
-            </div></div>
-          )}
           <div className="catalog-search cli-search">
             <span className="cs-ic" aria-hidden="true">🔎</span>
             <input

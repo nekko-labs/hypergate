@@ -113,9 +113,15 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
   background: transparent;
 }
 .topbar-in { max-width: 1360px; margin: 0 auto; padding: 14px 28px; display: flex; align-items: center; gap: 12px; }
-.request-review { flex-shrink: 0; gap: 6px; }
-.request-review .n-badge { background: var(--accent); color: var(--paper); border-radius: 999px; padding: 0 6px; font-weight: 700; }
-@media (max-width: 600px) {
+.topbar .request-review {
+  display: inline-flex; align-items: center; flex-shrink: 0; gap: 8px; color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 48%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, var(--paper));
+}
+.topbar .request-review:hover { border-color: var(--warning); }
+.request-review .n-badge { background: var(--warning); color: var(--paper); border-radius: 999px; padding: 1px 6px; font-weight: 700; }
+@media (max-width: 820px) {
+  .app-shell .topbar-in:has(.request-review) { height: auto; min-height: var(--titlebar-h); padding-bottom: 6px; }
   .topbar-in:has(.request-review) { flex-wrap: wrap; gap: 6px; }
   .topbar-in .request-review { order: 5; width: 100%; justify-content: center; }
   .topbar-in:has(.request-review) .topbar-tools { gap: 6px; }
@@ -1221,7 +1227,10 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
   border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper); color: var(--ink);
 }
 .request-dialog::backdrop { background: color-mix(in srgb, var(--ink) 30%, transparent); }
-.request-dialog .cred-requests { margin: 12px 0 0; }
+.request-dialog .cred-requests, .request-dialog .review-group { margin: 12px 0 0; }
+.request-dialog .review-group { padding: 14px; overflow-wrap: anywhere; }
+.review-group > .row { margin-top: 10px; }
+.review-group .list-row { padding: 10px 0 0; }
 
 /* A page's name and its one action, on one line. */
 .pagebar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }

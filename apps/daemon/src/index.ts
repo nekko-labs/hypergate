@@ -125,7 +125,7 @@ import { refreshInstallPath } from './installed-path.ts';
 import { CliJobRunner } from './cli-jobs.ts';
 import { probeCliManager, resolveCliUpgrade } from './cli-upgrade.ts';
 import { GithubLogin } from './github-login.ts';
-import { LoginConfirmations, LoginRequestStore, LOGIN_SERVICES, loginService } from './login-requests.ts';
+import { LoginConfirmations, LoginRequestStore, LOGIN_SERVICES, loginService, existingLogin } from './login-requests.ts';
 import {
   NpmLogin,
   isNpmProgram,
@@ -1854,13 +1854,7 @@ const fileLogin = async (
     return scope === '*' || isCredentialAllowed(scope, row.id);
   });
   if (ready) {
-    return {
-      filed: false,
-      allowed: true,
-      credentialId: ready.id,
-      shown: 'none',
-      message: `Already signed in to ${LOGIN_SERVICES[service].name}. Run the command through Hypergate: hypergate run --agent ${asker.id} --with ${ready.id} -- ${LOGIN_SERVICES[service].command} ...`,
-    };
+    return existingLogin(service, asker.id, ready.id);
   }
   const { request } = loginRequests.file({ service, agentId: asker.id, agentName: asker.name, reason });
   const url = loginUrl(request.id);
