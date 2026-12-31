@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { MemoryOAuthStore, HypergateOAuthProvider } from './oauth.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
+import {
+  MemoryOAuthStore,
+  HypergateOAuthProvider,
+  HYPERGATE_CLIENT_METADATA_URL,
+  HYPERGATE_CLIENT_METADATA_REDIRECTS,
+  hypergateClientMetadataDocument,
+} from './oauth.js';
 
 const REDIRECT = 'http://localhost:7777/oauth/callback';
 
@@ -110,5 +119,113 @@ describe('HypergateOAuthProvider', () => {
     expect(p.clientInformation()?.client_id).toBe('abc');
     expect(p.currentState()).toBeUndefined();
     expect(p.lastAuthorizationUrl()).toBeUndefined();
+  });
+});
+
+describe('client ID metadata document', () => {
+  const DOC_URL = HYPERGATE_CLIENT_METADATA_URL;
+  const withDoc = (extra: Partial<ConstructorParameters<typeof HypergateOAuthProvider>[1]> = {}) =>
+    new HypergateOAuthProvider(new MemoryOAuthStore(), { redirectUrl: REDIRECT, clientMetadataUrl: DOC_URL, ...extra });
+  const discovered = (registration_endpoint?: string) =>
+    ({
+      authorizationServerUrl: 'https://as.example',
+      authorizationServerMetadata: {
+        issuer: 'https://as.example',
+        authorization_endpoint: 'https://as.example/authorize',
+        token_endpoint: 'https://as.example/token',
+        response_types_supported: ['code'],
+        ...(registration_endpoint ? { registration_endpoint } : {}),
+      },
+    }) as Parameters<HypergateOAuthProvider['saveDiscoveryState']>[0];
+
+  it('is offered only to a server with no dynamic registration', () => {
+    const p = withDoc();
+    expect(p.clientMetadataUrl).toBeUndefined(); // nothing discovered yet
+    p.saveDiscoveryState(discovered('https://as.example/register'));
+    expect(p.clientMetadataUrl).toBeUndefined();
+    p.saveDiscoveryState(discovered());
+    expect(p.clientMetadataUrl).toBe(DOC_URL);
+  });
+
+  it('is never offered with a pre-registered client id', () => {
+    const p = withDoc({ clientId: 'static' });
+    p.saveDiscoveryState(discovered());
+    expect(p.clientMetadataUrl).toBeUndefined();
+  });
+
+  it('is never offered when the redirect is one the document does not list', () => {
+    const p = withDoc({ redirectUrl: 'http://localhost:9999/oauth/callback' });
+    p.saveDiscoveryState(discovered());
+    expect(p.clientMetadataUrl).toBeUndefined();
+    const ip = withDoc({ redirectUrl: 'http://127.0.0.1:7777/oauth/callback' });
+    ip.saveDiscoveryState(discovered());
+    expect(ip.clientMetadataUrl).toBe(DOC_URL);
+  });
+
+  it('is absent unless the daemon configures one', () => {
+    const p = new HypergateOAuthProvider(new MemoryOAuthStore(), { redirectUrl: REDIRECT });
+    p.saveDiscoveryState(discovered());
+    expect(p.clientMetadataUrl).toBeUndefined();
+  });
+
+  it('describes Hypergate as a public client whose id is its own URL', () => {
+    const doc = hypergateClientMetadataDocument();
+    expect(doc.client_id).toBe(DOC_URL);
+    expect(doc.token_endpoint_auth_method).toBe('none');
+    expect(doc.redirect_uris).toEqual([...HYPERGATE_CLIENT_METADATA_REDIRECTS]);
+    expect(doc.redirect_uris).toContain(REDIRECT);
+    expect(doc.client_name).toBe('Hypergate');
+  });
+
+  it('matches the file hypergate.app serves, byte for byte in meaning', () => {
+    const file = readFileSync(fileURLToPath(new URL('../../../apps/site/public/oauth/client-metadata.json', import.meta.url)), 'utf8');
+    expect(JSON.parse(file)).toEqual(hypergateClientMetadataDocument());
+    expect(new URL(DOC_URL).pathname).toBe('/oauth/client-metadata.json');
+  });
+
+  // The SDK's own flow, against a fake server, so the wiring is proven rather than assumed.
+  function fakeServer(opts: { registration: boolean; cimd: boolean }) {
+    const calls: string[] = [];
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url === 'https://mcp.example/.well-known/oauth-protected-resource/mcp' || url === 'https://mcp.example/.well-known/oauth-protected-resource')
+        return json({ resource: 'https://mcp.example/mcp', authorization_servers: ['https://mcp.example'] });
+      if (url === 'https://mcp.example/.well-known/oauth-authorization-server')
+        return json({
+          issuer: 'https://mcp.example',
+          authorization_endpoint: 'https://mcp.example/authorize',
+          token_endpoint: 'https://mcp.example/token',
+          response_types_supported: ['code'],
+          code_challenge_methods_supported: ['S256'],
+          token_endpoint_auth_methods_supported: ['none'],
+          ...(opts.registration ? { registration_endpoint: 'https://mcp.example/register' } : {}),
+          ...(opts.cimd ? { client_id_metadata_document_supported: true } : {}),
+        });
+      if (url === 'https://mcp.example/register') return json({ client_id: 'registered-123', redirect_uris: [REDIRECT] }, 201);
+      return new Response('not found', { status: 404 });
+    };
+    return { calls, fetchFn };
+  }
+
+  it('signs in to a Wise-style server with the document URL as client_id', async () => {
+    const { calls, fetchFn } = fakeServer({ registration: false, cimd: true });
+    let opened: URL | undefined;
+    const p = withDoc({ onRedirect: (u) => (opened = u) });
+    expect(await auth(p, { serverUrl: 'https://mcp.example/mcp', fetchFn })).toBe('REDIRECT');
+    expect(opened?.searchParams.get('client_id')).toBe(DOC_URL);
+    expect(opened?.searchParams.get('redirect_uri')).toBe(REDIRECT);
+    expect(p.clientInformation()?.client_id).toBe(DOC_URL);
+    expect(calls.some((c) => c.includes('/register'))).toBe(false);
+  });
+
+  it('keeps registering where a server offers both, so working servers do not move', async () => {
+    const { calls, fetchFn } = fakeServer({ registration: true, cimd: true });
+    let opened: URL | undefined;
+    const p = withDoc({ onRedirect: (u) => (opened = u) });
+    expect(await auth(p, { serverUrl: 'https://mcp.example/mcp', fetchFn })).toBe('REDIRECT');
+    expect(calls).toContain('POST https://mcp.example/register');
+    expect(opened?.searchParams.get('client_id')).toBe('registered-123');
   });
 });

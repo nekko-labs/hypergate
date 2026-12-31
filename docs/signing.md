@@ -73,8 +73,30 @@ copies: a repo secret silently overrides the org one.
 
 Certificates from Artifact Signing live three days and rotate on their own;
 the RFC 3161 timestamp keeps each signature valid after its certificate
-expires. SmartScreen reputation belongs to the publisher identity, so it is
-shared with Nekko Agent's installers rather than starting from zero.
+expires.
+
+### SmartScreen still warns on a signed build
+
+Signing does not by itself clear SmartScreen. Its "Windows protected your PC /
+unrecognized app" prompt depends on reputation, and since 2024 no certificate
+type, EV included, grants that reputation immediately. v1.38.7, the first signed
+installer, still triggered the prompt on 2026-12-06 even though
+`Get-AuthenticodeSignature` reported it `Valid`. Reputation builds on the
+publisher identity (shared with Nekko Agent's installers) as signed builds are
+downloaded and run without problems, so it improves with every signed release
+and usually clears within a few weeks.
+
+When a user hits the prompt:
+
+- **More info** should show `Publisher: Nekko Labs LLC`. If it shows
+  "Unknown publisher", they have an unsigned build from v1.38.6 or earlier.
+- They can click **Run anyway**, or install from the signed release.
+
+To speed it up, submit the signed installer at
+<https://www.microsoft.com/en-us/wdsi/filesubmission> as a **Software
+developer**, choosing product *Microsoft Defender SmartScreen* and *Incorrectly
+detected as malware/malicious*. Submit only signed builds. An unsigned file's
+reputation dies with its hash, while a signed one counts toward the publisher.
 
 Check a downloaded build with
 `Get-AuthenticodeSignature .\hypergate-windows-x64-setup.exe`, which should

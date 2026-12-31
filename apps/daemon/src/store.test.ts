@@ -94,6 +94,15 @@ describe('usage history', () => {
     expect(store.loadSnapshot(2000).events).toHaveLength(2000);
   });
 
+  it('separates namesakes and keeps handoff IDs, including after a rename', () => {
+    const events = [event({ client: 'Same', agentId: 'a', keyIds: ['work'] }),
+      event({ client: 'Same', agentId: 'b' }), event({ client: 'Same' }), event({ client: 'Renamed', agentId: 'a' })];
+    events.forEach(e => store.appendEvent(e));
+    store.flush(aggregate(events));
+    expect(store.events({ agentId: 'a' })).toEqual([events[3], events[0]]);
+    expect(store.loadSnapshot(4).events[0].keyIds).toEqual(['work']);
+  });
+
   it('filters by server, client and time', () => {
     const old = new Date(Date.now() - 5 * 86_400_000).toISOString();
     const events = [

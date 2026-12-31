@@ -10,18 +10,36 @@
 //
 //   node scripts/build-installers.mjs                 # build the payload, then the installer
 //   node scripts/build-installers.mjs --skip-payload  # reuse dist-standalone/
+//
+// Windows builds in two stages, so a release can sign the NSIS installer
+// before it is sealed inside the setup card (and sign the card after):
+//
+//   --stage nsis    the NSIS installer, into dist-installers-work/
+//   --stage setup   the installer card around it, into dist-installers/
+//
+// With no --stage, both run in turn.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PAYLOAD = join(ROOT, 'dist-standalone');
 const OUT = join(ROOT, 'dist-installers');
+// Intermediate files that must not become release assets: release.yml copies
+// everything under dist-installers/ into the release.
+const WORK_DIR = join(ROOT, 'dist-installers-work');
 const INSTALLERS = join(ROOT, 'packaging', 'installers');
 
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(`--${n}`);
+const option = (n) => {
+  const i = args.indexOf(`--${n}`);
+  return i === -1 ? undefined : args[i + 1];
+};
+const stage = option('stage') ?? 'all';
+if (!['all', 'nsis', 'setup'].includes(stage)) throw new Error(`--stage is nsis or setup, not ${stage}`);
 
 const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const run = (cmd, cmdArgs, opts = {}) => execFileSync(cmd, cmdArgs, { cwd: ROOT, stdio: 'inherit', ...opts });
@@ -30,7 +48,7 @@ const run = (cmd, cmdArgs, opts = {}) => execFileSync(cmd, cmdArgs, { cwd: ROOT,
 const buildTarget = process.env.HYPERGATE_BUILD_TARGET;
 const ARCH = buildTarget ? (buildTarget.includes('aarch64') ? 'arm64' : 'x64') : process.arch === 'arm64' ? 'arm64' : 'x64';
 
-if (!flag('skip-payload')) {
+if (!flag('skip-payload') && stage !== 'setup') {
   run(process.execPath, [join(ROOT, 'scripts', 'build-standalone.mjs'), ...(flag('skip-build') ? ['--skip-build'] : [])]);
 }
 
@@ -42,7 +60,31 @@ for (const required of [`hypergate${exe}`, `hypergated${exe}`, join('web', 'inde
 }
 mkdirSync(OUT, { recursive: true });
 
-function windows() {
+/** The files hypergate.nsi installs, for the card's progress (what NSIS will write). */
+function installedBytes() {
+  const size = (p) => {
+    const st = statSync(p);
+    return st.isDirectory() ? readdirSync(p).reduce((n, name) => n + size(join(p, name)), 0) : st.size;
+  };
+  return ['hypergate.exe', 'hypergated.exe', 'LICENSE', 'README.md', 'web'].reduce((n, f) => n + size(join(PAYLOAD, f)), 0);
+}
+
+function cargo() {
+  const candidates = ['cargo', join(homedir(), '.cargo', 'bin', 'cargo.exe')];
+  const found = candidates.find((c) => {
+    try {
+      execFileSync(c, ['--version'], { stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (!found) throw new Error('cargo is not on PATH: the installer card (apps/setup) needs Rust.');
+  return found;
+}
+
+/** The NSIS installer: the same wizard as ever, which the card runs silently. */
+function nsis(nsisOut) {
   const makensis = ['makensis', 'makensis.exe'].find((c) => {
     try {
       execFileSync(c, ['/VERSION'], { stdio: 'ignore' });
@@ -62,7 +104,7 @@ function windows() {
   const icon = join(PAYLOAD, 'hypergate.ico');
   run(join(PAYLOAD, 'hypergate.exe'), ['icon', icon]);
 
-  const output = join(OUT, `hypergate-${version}-windows-${ARCH}-setup.exe`);
+  mkdirSync(WORK_DIR, { recursive: true });
   run(makensis, [
     '/V2',
     `/DVERSION=${version}`,
@@ -71,9 +113,49 @@ function windows() {
     `/DICON=${icon}`,
     `/DPATHSCRIPT=${join(INSTALLERS, 'windows', 'path.ps1')}`,
     `/DSTOPSCRIPT=${join(INSTALLERS, 'windows', 'stop.ps1')}`,
-    `/DOUTFILE=${output}`,
+    `/DOUTFILE=${nsisOut}`,
     join(INSTALLERS, 'windows', 'hypergate.nsi'),
   ]);
+}
+
+/**
+ * The installer card (apps/setup, issue #164): a small Rust program with the
+ * NSIS installer appended to it. It shows the card and runs NSIS with /S, so
+ * the per-user install, upgrades and the uninstaller are NSIS's as before.
+ */
+function setupCard(nsisOut, output) {
+  if (!existsSync(nsisOut)) throw new Error(`${nsisOut} is missing, so run --stage nsis first`);
+  const manifest = join(ROOT, 'apps', 'setup', 'Cargo.toml');
+  const targetDir = join(ROOT, 'apps', 'setup', 'target');
+  const cargoArgs = ['build', '--release', '--locked', '--manifest-path', manifest, '--target-dir', targetDir];
+  if (buildTarget) cargoArgs.push('--target', buildTarget);
+  // The C runtime linked in, so the setup runs on a PC with no Visual C++
+  // redistributable: it is the first thing anyone runs.
+  const env = { ...process.env, RUSTFLAGS: `${process.env.RUSTFLAGS ?? ''} -C target-feature=+crt-static`.trim() };
+  run(cargo(), cargoArgs, { env });
+  const stub = join(targetDir, ...(buildTarget ? [buildTarget] : []), 'release', 'hypergate-setup.exe');
+  rmSync(output, { force: true });
+  run(stub, [
+    'pack',
+    '--stub', stub,
+    '--installer', nsisOut,
+    '--version', version,
+    '--installed-bytes', String(installedBytes()),
+    '--out', output,
+  ]);
+  // Prove the card finds what it carries, the way it will on a user's PC.
+  const carried = JSON.parse(execFileSync(stub, ['inspect', output], { cwd: ROOT, encoding: 'utf8' }));
+  if (carried.manifest.version !== version || carried.len !== statSync(nsisOut).size) {
+    throw new Error(`${output} does not carry ${nsisOut}: ${JSON.stringify(carried)}`);
+  }
+}
+
+function windows() {
+  const output = join(OUT, `hypergate-${version}-windows-${ARCH}-setup.exe`);
+  const nsisOut = join(WORK_DIR, `hypergate-${version}-windows-${ARCH}-nsis.exe`);
+  if (stage !== 'setup') nsis(nsisOut);
+  if (stage === 'nsis') return [nsisOut];
+  setupCard(nsisOut, output);
   return [output];
 }
 
@@ -99,7 +181,7 @@ const build = builders[process.platform];
 if (!build) throw new Error(`no installer defined for ${process.platform}`);
 
 const built = build();
-console.log(`\nHypergate ${version} installers in dist-installers/`);
+console.log(`\nHypergate ${version} installers:`);
 for (const file of built) {
-  console.log(`  ${file.slice(OUT.length + 1)}  ${(statSync(file).size / 1024 / 1024).toFixed(1)}MB`);
+  console.log(`  ${relative(ROOT, file)}  ${(statSync(file).size / 1024 / 1024).toFixed(1)}MB`);
 }

@@ -20,6 +20,9 @@ export function GithubLoginPanel({ token, creds, onStored }: { token?: string; c
   const toast = useToast();
   const announced = useRef<number | undefined>(undefined);
   const existing = creds.find((c) => c.service === 'github');
+  const signedInAt = existing && status?.state === 'done' && status.credentialId === existing.id &&
+    status.endedAt && Date.parse(existing.rotatedAt ?? existing.createdAt) <= status.endedAt
+    ? new Date(status.endedAt) : null;
   const active = status?.state === 'waiting' || status?.state === 'storing';
 
   const poll = useCallback(() => {
@@ -83,19 +86,26 @@ export function GithubLoginPanel({ token, creds, onStored }: { token?: string; c
     <div className="panel gh-login" style={{ marginBottom: 12 }}>
       <div className="row between wrap-gap" style={{ gap: 12 }}>
         <div style={{ flex: 1, minWidth: 240 }}>
-          <span className="server-name">Sign in with GitHub</span>
-          <p className="small muted" style={{ margin: '4px 0 0' }}>
-            One login for your own account reaches every org and repo you can already see, so there is no token to
-            create per org. Uses your installed <span className="mono">gh</span>; the token goes into the vault
-            {existing ? <> as the new value of <span className="mono">{existing.id}</span>, keeping its grants</> : <> as <span className="mono">GH_TOKEN</span></>}
-            , never into gh's own config.
+          <span className="server-name">
+            {active ? 'Signing in to GitHub' : existing ? 'GitHub token saved' : 'Sign in with GitHub'}
+          </span>
+          <p className="small muted" style={{ margin: '4px 0 0', overflowWrap: 'anywhere' }}>
+            {existing ? (
+              <>
+                <span className="mono">{existing.id}</span>
+                {signedInAt && <> · Signed in{status?.login ? ` as @${status.login}` : ''} on {signedInAt.toLocaleString()}</>}
+                {active && ' · Replacing this token keeps its grants.'}
+              </>
+            ) : (
+              <>Use your installed <span className="mono">gh</span> to save <span className="mono">GH_TOKEN</span> in the vault, not in gh’s config.</>
+            )}
           </p>
         </div>
         {active ? (
           <button className="btn sm" onClick={cancel}>Cancel</button>
         ) : (
-          <button className="btn sm btn-primary" disabled={!token || starting} onClick={start}>
-            {starting ? 'Starting…' : existing ? 'Sign in and replace' : 'Sign in with GitHub'}
+          <button className={existing ? 'btn sm' : 'btn sm btn-primary'} disabled={!token || starting} onClick={start}>
+            {starting ? 'Starting…' : existing ? 'Replace via GitHub' : 'Sign in with GitHub'}
           </button>
         )}
       </div>

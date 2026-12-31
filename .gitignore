@@ -10,3 +10,4 @@ dist-standalone/
 dist-installers/
 dist-mcpb/
 .secrets/
+dist-installers-work/

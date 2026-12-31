@@ -16,6 +16,7 @@
 //   node scripts/build-npm.mjs --no-shell       # main package only
 //   node scripts/build-npm.mjs --shell-only --target linux-x64 --binary <path>
 //   node scripts/build-npm.mjs --pack           # also `npm pack` each package
+import { buildOAuthDefine } from './build-oauth-define.mjs';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -99,6 +100,7 @@ async function buildMain() {
     format: 'esm',
     target: 'node20',
     legalComments: 'none',
+    define: buildOAuthDefine(),
     banner: {
       // Some transitive CommonJS deps (cross-spawn, under the MCP SDK's stdio
       // client) call `require` at runtime. In an ESM bundle esbuild replaces

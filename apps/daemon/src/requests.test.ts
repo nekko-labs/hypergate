@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { CredentialRequestStore } from './requests.ts';
 
@@ -15,6 +18,35 @@ const ask = (store: CredentialRequestStore, over: Partial<Parameters<CredentialR
     agentName: 'Claude Code',
     ...over,
   });
+
+it('restores only live requests without reasons, and persists decisions and expiry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pending-'));
+  try {
+    const path = join(dir, 'requests.json');
+    const c = clock();
+    const open = () => {
+      const store = new CredentialRequestStore(c.now, path);
+      store.restore((id) => id === 'deleted' ? undefined : { agentName: 'Current', credentialName: 'Token' });
+      return store;
+    };
+    const first = open();
+    const row = ask(first, { reason: 'private reason' });
+    ask(first);
+    ask(first, { agentId: 'deleted' });
+    expect(readFileSync(path, 'utf8')).not.toContain('private reason');
+    c.advance(12 * 60 * 60 * 1000);
+    const restored = open();
+    expect(restored.list()).toEqual([expect.objectContaining({ id: row.id, agentName: 'Current', attempts: 2 })]);
+    restored.resolve(row.id);
+    expect(open().count()).toBe(0);
+    const next = ask(restored);
+    expect(next.id).not.toBe(row.id);
+    c.advance(24 * 60 * 60 * 1000);
+    expect(open().count()).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe('filing a request', () => {
   it('records who asked for what', () => {
@@ -76,7 +108,7 @@ describe('expiry and the cap', () => {
     const c = clock();
     const store = new CredentialRequestStore(c.now);
     ask(store);
-    c.advance(59 * 60 * 1000);
+    c.advance((24 * 60 - 1) * 60 * 1000);
     expect(store.count()).toBe(1);
     c.advance(2 * 60 * 1000);
     expect(store.count()).toBe(0);

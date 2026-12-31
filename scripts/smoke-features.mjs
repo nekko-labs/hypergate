@@ -38,6 +38,9 @@ const boot = async () => {
       PORT: String(PORT),
       HYPERGATE_NO_KEYCHAIN: '1',
       HYPERGATE_NO_AUTHORIZE: '1',
+      // An agent asking for a missing key brings the app forward. Not from here.
+      HYPERGATE_NO_RAISE: '1',
+      HYPERGATE_NO_NOTIFY: '1',
       // The catalog answers from the bundled snapshot: no pull from vaizer.app.
       HYPERGATE_NO_REMOTE_CATALOG: '1',
     },
@@ -129,6 +132,12 @@ const logs = await (await fetch(`${BASE}/api/servers/echo/logs`)).json();
 if (!Array.isArray(logs.logs)) fail(`logs endpoint shape changed: ${JSON.stringify(logs).slice(0, 120)}`);
 ok(`logs endpoint returned ${logs.logs.length} line(s)${logs.entries ? ' (durable, timestamped)' : ' (in-memory fallback)'}`);
 
+// Google sign-in needs an OAuth client this build may not carry: say so plainly.
+const gmailApp = await (await fetch(`${BASE}/api/oauth/app/gmail`)).json();
+if (gmailApp.configured !== false || !String(gmailApp.notConfigured).includes("Google sign-in isn't set up in this build") || !gmailApp.requirement?.registerUrl)
+  fail(`Gmail without a client should say Google sign-in isn't set up in this build and offer the one-time setup: ${JSON.stringify(gmailApp)}`);
+ok("Gmail without an OAuth client says \"Google sign-in isn't set up in this build\" and keeps the one-time setup");
+
 // ── per-agent permissions ───────────────────────────────────────────────────
 const blocked = await (await fetch(`${BASE}/api/clients`, {
   method: 'POST', headers: { 'content-type': 'application/json' },
@@ -154,6 +163,26 @@ if (!(allowedList.body?.result?.tools ?? []).some((t) => t.name === 'echo__echo'
 const allowedCall = await mcp(allowed.token, 'tools/call', { name: 'echo__echo', arguments: { text: 'meow' } });
 if (allowedCall.body?.result?.content?.[0]?.text !== 'meow') fail(`echo-scoped agent call failed: ${JSON.stringify(allowedCall.body)}`);
 ok('agent scoped to echo can list + call echo__echo');
+
+const findActions = async (token, live) => {
+  const reply = await mcp(token, 'tools/call', { name: 'hypergate__connectors_search', arguments: { query: 'echo', live } });
+  const result = JSON.parse(reply.body?.result?.content?.[0]?.text ?? 'null');
+  if (!result || !Array.isArray(result.results)) fail('connector search did not return a page');
+  return result.visibleActions;
+};
+if ((await findActions(blocked.token, true)).length) fail('connector search disclosed a denied server');
+if ((await findActions(allowed.token, false)) !== undefined) fail('offline search included live tool names');
+if (!(await findActions(allowed.token, true)).includes('echo__echo')) fail('permitted custom tool not found');
+const changeEcho = async (enabled) => {
+  const r = await fetch(`${BASE}/api/clients/${allowed.id}/tools`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: 'echo__echo', allowed: enabled }),
+  });
+  if (!r.ok) fail(`could not update tool policy: ${r.status}`);
+};
+await changeEcho(false);
+if ((await findActions(allowed.token, true)).includes('echo__echo')) fail('connector search revealed a blocked tool');
+await changeEcho(true);
+ok('private connector discovery follows both server and tool permissions');
 
 analytics = await (await fetch(`${BASE}/api/analytics`)).json();
 if (!analytics.clients.some((c) => c.client === 'echo-agent')) fail(`analytics did not attribute the call to echo-agent: ${JSON.stringify(analytics.clients.map((c) => c.client))}`);
@@ -318,7 +347,8 @@ ok('OAuth app setup reports this port’s callback, 404s an unknown provider, de
 
 // ── agent instruction files (read + the guards; never writes the real home) ──
 const instr = await (await fetch(`${BASE}/api/instructions`)).json();
-if (instr.blockVersion !== 1 || !Array.isArray(instr.harnesses) || !instr.harnesses.length)
+const { INSTRUCTIONS_BLOCK_VERSION } = await import('@hypergate/core');
+if (instr.blockVersion !== INSTRUCTIONS_BLOCK_VERSION || !Array.isArray(instr.harnesses) || !instr.harnesses.length)
   fail(`instructions status malformed: ${JSON.stringify(instr).slice(0, 200)}`);
 if (!instr.harnesses.every((h) => typeof h.path === 'string' && h.source.startsWith('https://')))
   fail('every instructions harness must name its file and cite a vendor source');
@@ -439,6 +469,48 @@ if (deduped.length !== 1) fail(`asking twice must dedupe to one request, got ${d
 if (deduped[0].attempts < 2) fail(`the deduped request should count attempts, got ${deduped[0].attempts}`);
 if (deduped[0].reason !== 'smoke test needs the token') fail(`the later reason should stick: ${JSON.stringify(deduped[0])}`);
 ok('credential_request files once, counts attempts, and keeps the supplied reason');
+
+// A key the vault does not have: the agent names it, the person supplies it.
+const NEW_VALUE = 'smoke-new-key-value-1234567890';
+const askNewKey = async (args) => {
+  const r = await mcp(allowed.token, 'tools/call', { name: 'hypergate__credential_request', arguments: args });
+  return { error: !!(r.body?.error || r.body?.result?.isError), text: JSON.stringify(r.body), data: (() => { try { return JSON.parse(r.body?.result?.content?.[0]?.text ?? '{}'); } catch { return {}; } })() };
+};
+const unknownId = await askNewKey({ id: 'no-such-key' });
+if (!unknownId.error || !unknownId.text.includes('envVar')) fail(`an unknown id should name the other forms: ${unknownId.text}`);
+if (!(await askNewKey({ name: 'x', envVar: 'LD_PRELOAD' })).error) fail('LD_PRELOAD must be refused as a key name');
+// Sign-in first: a Google ask is steered to the browser sign-in, and files no key form.
+const gmailAsk = await askNewKey({ name: 'Gmail app password', envVar: 'GMAIL_APP_PASSWORD', reason: 'smoke: send a report' });
+if (gmailAsk.error || gmailAsk.data.filed !== false || gmailAsk.data.signIn?.target !== 'gmail' || !gmailAsk.data.message.includes('--with gmail'))
+  fail(`a Gmail key ask should steer to the sign-in: ${gmailAsk.text}`);
+if ((await (await fetch(`${BASE}/api/credential-requests`)).json()).newKeys.length !== 0) fail('a sign-in-covered ask must not file a key form');
+const gmailMissing = await fetch(`${BASE}/api/credentials/resolve`, { method: 'POST', headers: credHeaders, body: JSON.stringify({ ids: ['gmail-app-password'] }) });
+const gmailMissingBody = await gmailMissing.json();
+if (gmailMissing.status !== 404 || gmailMissingBody.code !== 'not_set_up' || !gmailMissingBody.error.includes('browser sign-in'))
+  fail(`the motivating refusal should lead to connecting Google: ${gmailMissing.status} ${JSON.stringify(gmailMissingBody)}`);
+ok('Google asks lead to the browser sign-in, not a key form, and the missing-key refusal says how to connect Google');
+const newAsk = await askNewKey({ service: 'stripe', reason: 'smoke: read test invoices' });
+if (!newAsk.data.filed || newAsk.data.allowed || !newAsk.data.url?.includes('#new-key/')) fail(`a missing key should file a request: ${newAsk.text}`);
+const waiting = (await (await fetch(`${BASE}/api/credential-requests`)).json()).newKeys;
+if (waiting?.length !== 1 || waiting[0].envVar !== 'STRIPE_SECRET_KEY') fail(`the new-key request should be listed: ${JSON.stringify(waiting)}`);
+const saveUrl = `${BASE}/api/credential-requests/new/${waiting[0].id}/save`;
+const saveBody = JSON.stringify({ value: NEW_VALUE, allow: true });
+const jsonHeaders = { 'content-type': 'application/json' };
+if ((await fetch(saveUrl, { method: 'POST', headers: jsonHeaders, body: saveBody })).status !== 401) fail('saving a key needs the master token');
+if ((await fetch(saveUrl, { method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${allowed.token}` }, body: saveBody })).status !== 401) fail('an agent token must not save a key');
+if ((await fetch(saveUrl, { method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${master}`, origin: 'https://evil.example' }, body: saveBody })).status !== 403) fail('a cross-origin page must not save a key');
+const saved = await (await fetch(saveUrl, { method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${master}` }, body: saveBody })).json();
+if (!saved.ok || !saved.granted || JSON.stringify(saved).includes(NEW_VALUE)) fail(`save should store and grant, without echoing the value: ${JSON.stringify(saved)}`);
+const askedAfterSave = await askNewKey({ service: 'stripe' });
+if (!askedAfterSave.data.allowed || askedAfterSave.data.id !== saved.credentialId) fail(`the agent should be told it can use the key: ${askedAfterSave.text}`);
+const injected = await (await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: { ...jsonHeaders, authorization: `Bearer ${allowed.token}` }, body: JSON.stringify({ ids: [saved.credentialId] }),
+})).json();
+if (injected.env?.STRIPE_SECRET_KEY !== NEW_VALUE) fail('hypergate run should get the new key with no other step');
+for (const path of ['/api/credential-requests', '/api/usage/events?limit=200', '/api/analytics', '/api/credentials'])
+  if ((await (await fetch(`${BASE}${path}`)).text()).includes(NEW_VALUE)) fail(`${path} carries the pasted value`);
+await fetch(`${BASE}/api/credentials/${saved.credentialId}`, { method: 'DELETE', headers: { authorization: `Bearer ${master}` } });
+ok('a missing key is requested by an agent, pasted by a person, and usable at once');
 
 // ── the CLI tools, from an agent's side ──────────────────────────────────────
 // clis_list answers with what is installed; cli_install_request files a request
@@ -583,6 +655,18 @@ const grantedPayload = JSON.parse(grantedEnv.body?.result?.content?.[0]?.text ??
 if (grantedPayload.env?.SMOKE_TOKEN !== SECRET_VALUE) fail(`a granted agent should receive the env: ${JSON.stringify(grantedEnv.body)}`);
 ok('a one-flip grant lets the agent fetch the credential as env (and the fetch is recorded)');
 
+// No real OS prompts in this sandbox. Ask must refuse both handoff paths.
+const changeMode = (askEachTime) => fetch(`${BASE}/api/clients/${allowed.id}/credentials/${cred.id}`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ allowed: true, askEachTime }),
+});
+if (!(await changeMode(true)).ok) fail('could not set Ask');
+const askRun = await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ agent: 'echo-agent', ids: [cred.id] }),
+});
+const askEnv = await mcp(allowed.token, 'tools/call', { name: 'hypergate__credential_env', arguments: { id: cred.id } });
+if (askRun.status !== 403 || !askEnv.body?.error || !(await changeMode(false)).ok) fail('Ask must refuse without OS confirmation');
+ok('Ask each time refuses both command and direct handoffs without OS confirmation');
+
 // The hypergate run door: master resolves everything; an agent's scope holds.
 const resolveMaster = await (await fetch(`${BASE}/api/credentials/resolve`, {
   method: 'POST', headers: credHeaders, body: JSON.stringify({}),
@@ -598,6 +682,54 @@ const resolveAs = await (await fetch(`${BASE}/api/credentials/resolve`, {
 })).json();
 if (resolveAs.env?.SMOKE_TOKEN !== SECRET_VALUE) fail(`master resolving as the granted agent should get the env: ${JSON.stringify(resolveAs)}`);
 ok('resolve honours scope: master all, an ungranted agent 403, master-as-agent its allow-list');
+
+const decision = (path, body, headers = credHeaders) => fetch(`${BASE}/api/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+const setChange = rule => decision('app-rules', { appId: 'server:echo', kind: 'change', rule });
+const tryChange = () => mcp(allowed.token, 'tools/call', { name: 'echo__echo', arguments: { text: 'review' } });
+if (!(await setChange('off')).ok || !(await tryChange()).body?.error || (await findActions(allowed.token, true)).includes('echo__echo')) fail('Off failed');
+if (!(await setChange('ask')).ok) fail('could not set Ask');
+for (const mode of ['allow', 'deny', 'revoke']) {
+  const call = tryChange();
+  let item;
+  for (let i = 0; !item && i < 50; i++) {
+    await new Promise(r => setTimeout(r, 50));
+    [item] = (await (await fetch(`${BASE}/api/approvals`, { headers: credHeaders })).json()).approvals;
+  }
+  if (item?.what !== 'echo__echo') fail('missing approval');
+  const answer = { id: item.id, approve: mode !== 'deny' };
+  if ((await decision('approvals', answer, { ...credHeaders, authorization: `Bearer ${allowed.token}` })).ok) fail('agent approved itself');
+  if (mode === 'revoke') await setPerm(allowed.id, 'echo', false);
+  if (!(await decision('approvals', answer)).ok || (await decision('approvals', answer)).ok) fail('decision not single-use');
+  const result = await call;
+  if (mode === 'allow' ? result.body?.result?.content?.[0]?.text !== 'review' : !result.body?.error) fail(`unexpected approval result: ${mode}`);
+  if (mode === 'revoke') await setPerm(allowed.id, 'echo', true);
+}
+if (!(await setChange('allow')).ok) fail('reset app rules');
+ok('Off, Ask, denial, one-time approval and mid-call revocation');
+
+// Not set up and not allowed are different refusals with different next steps.
+const refusedBody = await resolveDenied.json();
+if (refusedBody.code !== 'not_allowed' || refusedBody.id !== cred.id || !refusedBody.error.includes(cred.id))
+  fail(`an ungranted existing key should say not_allowed with its id: ${JSON.stringify(refusedBody)}`);
+const resolveMissing = await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ agent: 'echo-agent', ids: ['gmail-app-password'] }),
+});
+const missingBody = await resolveMissing.json();
+if (resolveMissing.status !== 404 || missingBody.code !== 'not_set_up' || missingBody.id !== 'gmail-app-password' || /not (permitted|allowed)/.test(missingBody.error))
+  fail(`a key that does not exist should be 404 not_set_up, got ${resolveMissing.status} ${JSON.stringify(missingBody)}`);
+const missingAgent = await (await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${blocked.token}` }, body: JSON.stringify({ ids: ['gmail-app-password'] }),
+})).json();
+if (missingAgent.code !== 'not_set_up') fail(`an agent that can list every id may be told a key is missing: ${JSON.stringify(missingAgent)}`);
+const checkOk = await (await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ agent: 'echo-agent', ids: [cred.id], check: true }),
+})).text();
+if (checkOk.includes(SECRET_VALUE) || checkOk.includes('SMOKE_TOKEN') || !JSON.parse(checkOk).ok) fail(`--check must answer yes with no value: ${checkOk}`);
+const checkNo = await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${blocked.token}` }, body: JSON.stringify({ ids: [cred.id], check: true }),
+});
+if (checkNo.status !== 403) fail(`--check on an ungranted key should be 403, got ${checkNo.status}`);
+ok('resolve tells not_set_up (404) from not_allowed (403), and check answers without a value');
 
 // ── credential profiles ─────────────────────────────────────────────────────
 // Two accounts for one service share an env var. Without a profile the

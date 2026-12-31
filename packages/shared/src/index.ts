@@ -99,6 +99,12 @@ export interface ManagedServerConfig {
   clientSecret?: string;
   /** Optional OAuth scope to request (space-delimited), when the provider needs it. */
   scope?: string;
+  /**
+   * Which of the provider's optional permissions are on (ids from its profile in
+   * `@hypergate/core`'s `oauth-providers`, such as Gmail's `compose`). Off unless
+   * the person turned one on. The scope asked for is derived from this.
+   */
+  permissions?: string[];
   /** Resource ceilings enforced by the OS (process runtime). */
   limits?: ResourceLimits;
   /** Whether the supervisor should run it. */
@@ -202,6 +208,11 @@ export interface ServerStatus {
   restarts: number;
   /** Remote endpoint (remote runtime), surfaced for display. */
   url?: string;
+  /**
+   * Bare name of the program that launches it (`npx`, `uvx`, `docker`), so the
+   * manager can say what has to be installed. Absent for remote servers.
+   */
+  program?: string;
   /**
    * Browser authorization URL to open when `state === 'authorizing'`. Present
    * only transiently, right after an OAuth flow is (re)started for this server.
@@ -333,8 +344,8 @@ export interface OAuthAppRequirement {
 export interface OAuthAppInfo {
   serverId: string;
   configured: boolean;
-  /** `config` = in servers.json, `env` = HYPERGATE_CLIENTID_*, `keychain` = set up in the app. */
-  source?: 'config' | 'env' | 'keychain';
+  /** `config` = in servers.json, `env` = HYPERGATE_CLIENTID_*, `build` = put in this build by the release, `keychain` = set up in the app. */
+  source?: 'config' | 'env' | 'build' | 'keychain';
   /** First and last few characters only — enough to recognise, never the whole id. */
   clientIdHint?: string;
   /** Whether a client secret is stored alongside it. */
@@ -344,6 +355,27 @@ export interface OAuthAppInfo {
   /** Where credentials would be stored if saved now. */
   storage: 'keychain' | 'file';
   requirement?: OAuthAppRequirement;
+  /** Set for a provider whose own client this build would normally carry: said plainly when it does not. */
+  notConfigured?: string;
+}
+
+/** One optional permission of a connected sign-in, and whether Google has been told yes. */
+export interface ServerPermission {
+  id: string;
+  label: string;
+  description: string;
+  /** Granted now: what the provider says the sign-in covers. */
+  enabled: boolean;
+  /** Asked for and waiting on the browser. */
+  pending?: boolean;
+}
+
+export interface ServerPermissionsInfo {
+  serverId: string;
+  provider: string;
+  /** What a plain sign-in covers, in words. */
+  base: string;
+  permissions: ServerPermission[];
 }
 
 /**
@@ -662,6 +694,72 @@ export interface StartGithubLoginRequest {
   asNew?: boolean;
 }
 
+/**
+ * A CLI sign-in Hypergate runs itself, so the session lands in the vault and
+ * never in the tool's own config (`~/.npmrc`, gh's hosts.yml).
+ */
+export type LoginService = 'github' | 'npm';
+
+/** Progress of an npm sign-in (`npm login --auth-type=web`) the daemon is driving. */
+export interface NpmLoginStatus {
+  state: GithubLoginState;
+  /** Where the person approves the sign-in (npmjs.com). Not a secret: it needs their own passkey. */
+  verificationUrl?: string;
+  /** The npm account that signed in. */
+  login?: string;
+  credentialId?: string;
+  /** When npm ends the session (npm login sessions last two hours). */
+  expiresAt?: string;
+  error?: string;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+/**
+ * An agent asking the person to sign a CLI in through Hypergate. Filing one
+ * opens the manager, which shows it as a prompt; it grants nothing by itself.
+ */
+export interface LoginRequest {
+  id: string;
+  service: LoginService;
+  /** "npm", "GitHub". */
+  serviceName: string;
+  agentId: string;
+  agentName: string;
+  /** One short line from the agent on what the sign-in is for. */
+  reason?: string;
+  askedAt: string;
+  /** Times the same agent asked for the same sign-in while this was pending. */
+  attempts: number;
+}
+
+/** `GET /api/login-requests`. */
+export interface LoginRequestsResponse {
+  requests: LoginRequest[];
+}
+
+/** Body of `POST /api/login-requests`: an agent (or `hypergate login`) asking for a sign-in. */
+export interface FileLoginRequest {
+  service: string;
+  reason?: string;
+  /** With the master token: which agent is asking. An agent token always asks as itself. */
+  agent?: string;
+}
+
+/** What filing a sign-in request did. */
+export interface FileLoginResponse {
+  /** A request is waiting in Hypergate. */
+  filed: boolean;
+  /** The agent can already use a signed-in credential for this service; run the command. */
+  allowed: boolean;
+  credentialId?: string;
+  /** Where the person answers it. */
+  url?: string;
+  /** How the prompt reached the person: the app window, a notification, or nothing (open the URL). */
+  shown: 'window' | 'notification' | 'none';
+  message: string;
+}
+
 /** Body of `POST /api/clis/jobs`: what to do, never how (the command is derived server-side). */
 export interface StartCliJobRequest {
   action: CliJobAction;
@@ -771,6 +869,17 @@ export interface CredentialMeta {
   /** Masked recognition hint (`fly_v1…9k2c`) — enough to recognise, never to use. */
   hint?: string;
   note?: string;
+  /**
+   * When a sign-in session stored by Hypergate ends (npm sessions last two
+   * hours). Past it, the credential is no longer handed out and is removed.
+   */
+  expiresAt?: string;
+  /**
+   * Set when this row is not a stored key but a browser sign-in held by a
+   * managed OAuth server (Gmail). It has no value in the vault: `hypergate run`
+   * mints a short-lived access token from the sign-in when the row is used.
+   */
+  signin?: { serverId: string; provider: string };
 }
 
 /** A credential plus where it is stored and what currently depends on it. */
@@ -974,6 +1083,7 @@ export interface DeleteCredentialResponse {
 
 /** Flip one credential for one agent (`POST /api/clients/:id/credentials/:credId`). */
 export interface SetAgentCredentialRequest {
+  askEachTime?: boolean;
   allowed: boolean;
 }
 
@@ -1005,9 +1115,53 @@ export interface CredentialRequest {
   attempts: number;
 }
 
-/** Pending requests, newest first (`GET /api/credential-requests`). */
+/**
+ * An agent asking for a key the vault does not have yet.
+ *
+ * Filing one stores and grants nothing: the person pastes the value into the
+ * manager's form, or dismisses it. `name` is the guide's name when `service`
+ * is set and the agent's own words when it is not; `reason` is always the
+ * agent's. Neither is ever a link.
+ */
+export interface NewKeyRequest {
+  id: string;
+  /** The guide that covers this key. Absent for a key the agent named itself. */
+  service?: string;
+  envVar: string;
+  name: string;
+  /** The account the agent asked for. */
+  profile?: string;
+  agentId: string;
+  agentName: string;
+  reason?: string;
+  askedAt: string;
+  attempts: number;
+  /** When Hypergate last put the form in front of the person. Absent: it waits in the list. */
+  shownAt?: string;
+}
+
+/** `POST /api/credential-requests/new/:id/save`. The variable and guide come from the request, never from this body. */
+export interface SaveNewKeyRequest {
+  value: string;
+  /** Also grant the key to the agent that asked. */
+  allow: boolean;
+  /** For a key with no guide: what to call it, and which programs may use it. */
+  name?: string;
+  programs?: string[];
+}
+
+export interface SaveNewKeyResponse {
+  ok: true;
+  credentialId: string;
+  granted: boolean;
+  consent?: 'approved' | 'unavailable';
+}
+
+/** Pending requests, oldest first (`GET /api/credential-requests`). */
 export interface CredentialRequestsResponse {
   requests: CredentialRequest[];
+  /** Keys agents need that are not stored yet. */
+  newKeys: NewKeyRequest[];
 }
 
 /** What approving or denying a request did. */
@@ -1072,6 +1226,12 @@ export interface ResolveCredentialsRequest {
   ids?: string[];
   /** Master only: resolve under this agent's scope and attribute usage to it. */
   agent?: string;
+  /**
+   * Decide only: with `ids`, answer `{ ok: true, ids }` or the same refusal a
+   * real resolve would give, and never read, return or audit a value. This is
+   * what `hypergate run --check` sends.
+   */
+  check?: boolean;
 }
 
 export interface ResolveCredentialsResponse {
@@ -1090,6 +1250,10 @@ export interface ResolveCredentialsResponse {
 
 /** One tool call routed through the gateway. Recorded, never leaves localhost. */
 export interface UsageEvent {
+  /** Authenticated identity, never inferred from a display name. */
+  agentId?: string;
+  /** IDs only, for successful vault handoffs. Never record values or arguments. */
+  keyIds?: string[];
   /** ISO timestamp of the call. */
   at: string;
   /** Owning server id and display name (name captured at call time). */
@@ -1201,6 +1365,8 @@ export interface AnalyticsSnapshot {
  * client a token that only reaches the servers it needs.
  */
 export interface AgentClient {
+  /** Granted credentials requiring OS consent on every handoff. */
+  askCredentials?: string[];
   id: string;
   name: string;
   /** Bearer token this agent presents on the gateway. Localhost-only, like the master token. */
@@ -2125,6 +2291,8 @@ export interface ProfileRule {
 
 export interface DaemonSettings {
   profileRules?: ProfileRule[];
+  /** What agents may do in each app, by app id. See `app-rules.ts`. */
+  appRules?: Record<string, import('./app-rules.js').AppRules>;
 }
 
 // ── Tool update awareness ─────────────────────────────────────────────────────
@@ -2189,8 +2357,32 @@ export interface ResolveCredentialsRequest {
   remote?: string;
 }
 
+/**
+ * Why `POST /api/credentials/resolve` (and the gateway's `credential_env`) refused
+ * a credential that was asked for by id.
+ *
+ * - `not_set_up`: nothing with that id exists on this machine. Somebody has to
+ *   connect or add it.
+ * - `not_allowed`: it exists, but this agent has no grant for it.
+ *
+ * The HTTP status stays 404 / 403 and `error` stays a plain sentence, so a caller
+ * that only reads `error` keeps working.
+ */
+export type CredentialRefusalCode = 'not_set_up' | 'not_allowed';
+
+export interface CredentialRefusal {
+  error: string;
+  code: CredentialRefusalCode;
+  /** The id that was asked for, as written. */
+  id: string;
+  /** What to call it to a person: the stored name, a known service name, else the id. */
+  name: string;
+}
+
 export interface ResolveCredentialsResponse {
   /** The profile that narrowed the credentials, when one applied. */
   profile?: ActiveProfile;
 }
 export * from './manager-updates.js';
+export * from './app-map.js';
+export * from './app-rules.js';
