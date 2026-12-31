@@ -174,7 +174,9 @@
   .docs-search { min-width: 0; margin-left: auto; }
   .docs-search kbd, .docs-search span { display: none; }
   .docs-side {
-    position: fixed; z-index: 45; inset: var(--nav-h) auto 0 0; width: min(300px, 86vw); max-height: none;
+    position: fixed; z-index: 45; inset: var(--nav-h) auto 0 0; width: min(300px, 86vw);
+    max-height: calc(100vh - var(--nav-h)); max-height: calc(100dvh - var(--nav-h));
+    overscroll-behavior-y: contain;
     padding: 20px 16px; background: var(--bg); border-right: 1px solid var(--line);
     transform: translateX(-100%); transition: transform 0.25s ease; visibility: hidden;
   }

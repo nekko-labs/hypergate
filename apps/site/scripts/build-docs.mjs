@@ -147,7 +147,8 @@ function layout({ page, pages, sections, body, toc }) {
   const i = pages.indexOf(page);
   const prev = pages[i - 1];
   const next = pages[i + 1];
-  const title = page.slug ? `${page.title} · Hypergate docs` : 'Hypergate docs';
+  const titleLabel = page.searchTitle || (page.slug ? page.title : '');
+  const title = titleLabel ? `${titleLabel} · Hypergate docs` : 'Hypergate docs';
   const url = ORIGIN + pageUrl(page.slug);
   const pager = (prev || next) ? `<nav class="docs-pager" aria-label="Previous and next">${
     prev ? `<a class="prev" href="${pageUrl(prev.slug)}"><span>Previous</span>${escapeHtml(prev.title)}</a>` : '<span></span>'}${

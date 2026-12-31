@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hypergate: connect everything once, for everyone</title>
-  <meta name="description" content="Connect every MCP server, connector, agent, and skill to Hypergate once, and everyone who connects gets all of it. One-click setup, permissions per human or per agent, and an audit log of everything your agents touch. Open source, MIT." />
+  <title>Hypergate | Local, open-source MCP gateway</title>
+  <meta name="description" content="Hypergate is a local, open-source MCP gateway. Share MCP servers across AI clients, set per-client tool permissions, and review tool calls in a local audit log." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="canonical" href="https://hypergate.app/" />
-  <meta property="og:title" content="Hypergate: connect everything once, for everyone" />
-  <meta property="og:description" content="Connect every MCP server, connector, agent, and skill once. Everyone who connects to Hypergate gets it: one-click setup, different permissions for each person, model, or agent, and full visibility into what your agents access." />
+  <meta property="og:title" content="Hypergate | Local, open-source MCP gateway" />
+  <meta property="og:description" content="Hypergate is a local, open-source MCP gateway. Share MCP servers across AI clients, set per-client tool permissions, and review tool calls in a local audit log." />
   <meta property="og:image" content="https://hypergate.app/og.png" />
   <meta property="og:image:width" content="2560" />
   <meta property="og:image:height" content="1200" />
@@ -19,8 +19,8 @@
   <meta property="og:site_name" content="Hypergate" />
   <meta property="og:locale" content="en_US" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Hypergate: connect everything once, for everyone" />
-  <meta name="twitter:description" content="Connect every MCP server, connector, agent, and skill once. Everyone who connects to Hypergate gets it: one-click setup, different permissions for each person, model, or agent, and full visibility into what your agents access." />
+  <meta name="twitter:title" content="Hypergate | Local, open-source MCP gateway" />
+  <meta name="twitter:description" content="Hypergate is a local, open-source MCP gateway. Share MCP servers across AI clients, set per-client tool permissions, and review tool calls in a local audit log." />
   <meta name="twitter:image" content="https://hypergate.app/og.png" />
   <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
   <link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -49,7 +49,7 @@
         "@id": "https://hypergate.app/#website",
         "url": "https://hypergate.app/",
         "name": "Hypergate",
-        "description": "Connect every MCP server, connector, agent, and skill to Hypergate once, and everyone who connects gets it: one-click setup, permissions per human or per agent, and visibility into everything your agents access, with keys held by Hypergate rather than by the agent.",
+        "description": "Hypergate is a local, open-source MCP gateway. Share MCP servers across AI clients, set per-client tool permissions, and review tool calls in a local audit log.",
         "inLanguage": "en",
         "publisher": { "@id": "https://nekkolabs.com/#organization" }
       },
@@ -62,7 +62,7 @@
         "applicationSubCategory": "MCP server runtime and gateway",
         "operatingSystem": "Windows, macOS, Linux",
         "image": "https://hypergate.app/og.png",
-        "description": "Hypergate connects your agents (Claude Code, Codex, Cursor, Nekko Agent, Devin) to services like GitHub, Vercel, Slack, and Google Drive by running those MCP servers on your own machine: sandboxed, supervised, and aggregated behind one gateway endpoint. Authentication, keys, and permissions live in Hypergate rather than in an agent's config, and each agent gets its own revocable token scoped to the servers you allow. Add servers from a curated catalog, pick how each is isolated (process sandbox, Docker, or remote), and paste one URL into your agent.",
+        "description": "Hypergate is a local, MIT-licensed MCP gateway and server runtime. It runs local MCP servers and connects to hosted servers, exposing their tools through one endpoint for clients like Claude Code, Cursor, and Codex. Each client gets its own revocable token with server and tool permissions. Server credentials stay in Hypergate and gateway tool calls are logged locally.",
         "license": "https://opensource.org/licenses/MIT",
         "isAccessibleForFree": true,
         "softwareRequirements": "No dependencies for the installers; Node 20+ (22.5+ recommended) for the npm install",
@@ -78,7 +78,7 @@
           "Curated catalog of first-party MCP servers with verified launch configs and trust chips",
           "One-click OAuth for remote first-party servers, no tokens to paste",
           "Search over the official MCP registry",
-          "Durable usage history, logs, and an audit trail of every tool call",
+          "Local usage history, server logs, and an audit trail of gateway tool calls",
           "Tool inspector showing descriptions and typed parameters from the live schema",
           "Command-line tools radar that detects the CLIs your servers depend on"
         ],
@@ -127,16 +127,16 @@
     <section class="hero">
       <canvas id="gate" aria-hidden="true"></canvas>
       <div class="hero-in">
-        <p class="hero-kicker fly">MCP servers · connectors · agents · skills · open source · MIT</p>
+        <p class="hero-kicker fly">Open source · MIT</p>
         <h1 class="hero-h1">
-          <span class="line fly" data-delay="60">Connect everything once.</span>
-          <span class="line grad fly" data-delay="130">For Everyone.</span>
+          <span class="line fly" data-delay="60">Your local</span>
+          <span class="line grad fly" data-delay="130">MCP gateway</span>
         </h1>
         <p class="hero-sub fly" data-delay="210">
-          Connect every MCP server, connector, agent, and skill to Hypergate once.
-          You, your team, and every agent you run (Claude Code, Codex, Nekko Agent,
-          Cursor, Devin) get all of it the moment they connect. You decide who can
-          reach what, and you see everything they touch.
+          Hypergate is a local, open-source MCP gateway. Set up local and hosted MCP
+          servers once, then connect Claude Code, Cursor, Codex, and other clients through
+          one endpoint. Choose which tools each client can use and see what it calls in
+          a local audit log.
         </p>
         <div class="hero-ctas fly" data-delay="270">
           <div class="download-control" data-download-group>
@@ -161,7 +161,7 @@
 
     <!-- ═══════════ ORBIT STRIP ═══════════ -->
     <section class="strip">
-      <p>Set up your connections one time, then every agent can automatically connect</p>
+      <p>One gateway for the MCP clients you use</p>
       <div class="strip-row">
         <span>Claude Code</span><i>✦</i><span>Cursor</span><i>✦</i><span>Nekko Agent</span><i>✦</i><span>Codex</span><i>✦</i><span>VS Code</span>
       </div>
@@ -171,14 +171,14 @@
     <section id="once" class="once">
       <div class="iso-head reveal">
         <p class="feat-k">Connect once</p>
-        <h2>Set it up once. Everyone gets it.</h2>
-        <p>Stop pasting the same config into five tools and walking a teammate through it
-           again. Connect your MCP servers, connectors, agents, and skills to Hypergate one
-           time. Anyone who connects to Hypergate, human or agent, gets all of it.</p>
+        <h2>Set up servers once</h2>
+        <p><a class="doc-link" href="/docs/share-servers/">Share MCP servers across clients</a>
+           without repeating server setup. Each client uses the same gateway endpoint
+           with its own token and can only use the tools you allow.</p>
       </div>
-      <div class="hub reveal" aria-label="Everything you connect flows through Hypergate to everyone who connects to it">
+      <div class="hub reveal" role="group" aria-label="Hypergate connects local and hosted MCP servers to clients with separate permissions">
         <ul class="hub-col">
-          <li>MCP servers</li><li>Connectors</li><li>Agents</li><li>Skills</li>
+          <li>Local MCP servers</li><li>Hosted MCP servers</li><li>Catalog servers</li><li>Custom servers</li>
         </ul>
         <div class="hub-gate" aria-hidden="true">
           <span class="hub-wire"></span>
@@ -187,29 +187,27 @@
           <span class="hub-wire"></span>
         </div>
         <ul class="hub-col hub-out">
-          <li>You</li><li>Your team</li><li>Claude Code</li><li>Codex &amp; more</li>
+          <li>Claude Code</li><li>Cursor</li><li>Codex</li><li>VS Code &amp; more</li>
         </ul>
       </div>
       <div class="pillars">
         <div class="pillar reveal">
           <h3>Connect once</h3>
-          <p>Add a server, connector, agent, or skill one time. Every person and every agent
-             connected to Hypergate can use it the moment you do.</p>
+          <p>Add an MCP server once and reuse it from any connected client you grant access to.</p>
         </div>
         <div class="pillar reveal" data-delay="80">
-          <h3>Easy</h3>
-          <p>One-click setup for yourself and for anyone else. Connecting Claude Code,
-             Codex, or Cursor is a button, not a config file.</p>
+          <h3>Client setup</h3>
+          <p><a class="doc-link" href="/docs/connect/">Connect your MCP client</a> in one click where
+             supported, or configure it with the gateway endpoint and a scoped token.</p>
         </div>
         <div class="pillar reveal" data-delay="160">
           <h3>Permissions</h3>
-          <p>Set access per human or per agent, down to single tools or read-only. Don't
-             trust a certain model or company? Give it different permissions than another.</p>
+          <p>Set access per agent or person. Allow specific servers and tools, or limit an
+             agent to tools marked read-only.</p>
         </div>
         <div class="pillar reveal" data-delay="240">
           <h3>Visibility</h3>
-          <p>See what your agents use, with an audit log of every call. Keys can't leave
-             through a tool call, and your own agent can read the log and tell you what matters.</p>
+          <p>See which tools agents call through Hypergate, who called them, and what was blocked.</p>
         </div>
       </div>
     </section>
@@ -220,14 +218,12 @@
       <article class="feat" id="setup">
         <div class="feat-copy reveal">
           <p class="feat-k">Easy</p>
-          <h2>One click, for you and anyone else</h2>
-          <p>Pick a server from the catalog and OAuth servers sign in with one click: the
-             browser opens, you approve, Hypergate connects. Connecting an agent is one
-             button, and bringing a teammate in is one invite: they get their own token
-             and the address of your gate. No shared keys, no configs to hand around.</p>
+          <h2>Connect your tools</h2>
+          <p>Pick an MCP server from the catalog or add your own. For supported hosted
+             servers, open the browser from Hypergate and approve the OAuth connection.</p>
           <ul>
-            <li>One-click connect for Claude Code, Codex, Cursor, Nekko Agent, and more</li>
-            <li>One-click OAuth: Context7, Supabase, Linear, Figma, GitHub</li>
+            <li>One-click client setup for Claude Code, Cursor, VS Code, and Nekko Agent</li>
+            <li>Browser sign-in for OAuth servers like Context7, Supabase, Linear, Figma, and GitHub</li>
             <li>✓ Official and Community trust chips on every catalog entry</li>
             <li>The whole official MCP registry, a search box away</li>
           </ul>
@@ -243,16 +239,14 @@
       <article class="feat flip" id="control">
         <div class="feat-copy reveal">
           <p class="feat-k">Permissions</p>
-          <h2>Per human. Per agent. Your call.</h2>
-          <p>Not every model deserves the same keys. Don't trust a certain model or company?
-             Give it different permissions than another. Every person and every agent that
-             connects gets its own token, scoped to exactly what you allow, and access is a
-             switch you flip rather than a config file you go hunting for.</p>
+          <h2>Control who can call what</h2>
+          <p><a class="doc-link" href="/docs/permissions/">Set permissions by server and tool</a>
+             for each agent or person. Give each caller its own token so you can change or
+             revoke access without affecting anyone else.</p>
           <ul>
-            <li>Permissions per human or per agent, by server and by tool, in one click</li>
-            <li>Read-only mode: only tools their server declares read-only</li>
-            <li>Teammates reach your gate over your network or Tailscale (opt-in); the vault and the manager never leave your machine</li>
-            <li>Credentials and OAuth tokens stay in Hypergate, never in agent configs</li>
+            <li>Read-only mode relies on tools marked read-only by the server</li>
+            <li>Opt-in <a class="doc-link" href="/docs/permissions/#team-access">team access</a> over a private network or Tailscale; the manager and vault stay on your machine</li>
+            <li>Keep <a class="doc-link" href="/docs/credentials/">server credentials and OAuth tokens</a> in Hypergate, not in agent configs</li>
           </ul>
         </div>
         <figure class="shot reveal" data-parallax="0.05" data-title="Access control">
@@ -266,15 +260,12 @@
       <article class="feat" id="analytics">
         <div class="feat-copy reveal">
           <p class="feat-k">Visibility</p>
-          <h2>See everything your agents touch</h2>
-          <p>Every call runs through the gate, so you get an audit log of what each agent
-             accessed without wiring anything: which tool, called by whom, how long it took,
-             and how much data moved. A call that tries to carry a key out of your vault is
-             refused before it reaches a server, fixed rules flag what deserves a look, and
-             the agent you already run can read the trail and tell you what's worth knowing.</p>
+          <h2>See what agents call</h2>
+          <p>The <a class="doc-link" href="/docs/audit/">local audit log</a> records tool calls made
+             through Hypergate: the caller, tool, outcome, duration, and data volume.</p>
           <ul>
-            <li>Audit log of every call, per human and per agent</li>
-            <li>Vault keys are blocked from leaving through a tool call, and redacted from results</li>
+            <li>Filter calls by person or agent</li>
+            <li>Hypergate blocks literal vault secrets of 8+ characters in tool arguments and redacts matching values in results</li>
             <li>Insights for blocked calls, repeated refusals, bursts and first-time writes</li>
             <li>Ask your own agent: <code>hypergate__audit_review</code> hands it the log to explain</li>
           </ul>
@@ -290,11 +281,10 @@
       <article class="feat flip">
         <div class="feat-copy reveal">
           <p class="feat-k">The runtime</p>
-          <h2>Sandboxed, supervised, yours</h2>
-          <p>Hypergate is a real server runtime, not a connector list. It launches each
-             server in its own sandbox, injects secrets at spawn, watches health,
-             captures logs, and restarts what falls over. Toggle, inspect, and stop
-             everything from one calm list.</p>
+          <h2>Run MCP servers locally</h2>
+          <p>Hypergate starts and supervises local MCP servers and can connect to hosted
+             ones. See <a class="doc-link" href="/docs/mcp-gateway/">how an MCP gateway works</a>
+             and how it routes tool calls through one endpoint.</p>
           <ul>
             <li>Scrubbed env, injected secrets, restricted CWD, resource limits</li>
             <li>Status, structured logs, and restart per server</li>
@@ -390,7 +380,7 @@
     <section id="start" class="start">
       <div class="start-in reveal">
         <p class="feat-k">Quick start</p>
-        <h2>Open the gate</h2>
+        <h2>Set up Hypergate</h2>
         <div class="term" data-title="terminal">
 <pre><code><span class="c-dim">$</span> git clone https://github.com/nekko-labs/hypergate && cd hypergate
 <span class="c-dim">$</span> npm install && npm run build
@@ -398,9 +388,9 @@
 <span class="c-out">hypergated listening on http://localhost:7777</span>
 <span class="c-out">gateway → http://localhost:7777/mcp</span></code></pre>
         </div>
-        <p class="start-note">Then open <code>localhost:7777</code>, connect your servers
-           once, and hand the gateway to every agent and person who needs it. That's the
-           whole setup.</p>
+        <p class="start-note">Prefer an installer or npm? See how to
+           <a class="doc-link" href="/docs/install/">install Hypergate on macOS, Windows, or Linux</a>.
+           Then open <code>localhost:7777</code>, add your servers, and connect your MCP client.</p>
         <div class="hero-ctas">
           <div class="download-control" data-download-group>
             <a class="btn btn-primary download-primary" href="https://github.com/nekko-labs/hypergate/releases/latest" data-download-primary>

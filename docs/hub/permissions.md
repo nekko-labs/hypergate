@@ -1,6 +1,6 @@
 # Agents and permissions
 
-Each connected client is an **agent**: a name, a token and a scope. An agent sees and calls only what its scope allows.
+Give each client its own named **agent**, token, and scope to control which servers it can see and which MCP tools it can call. New agents have access to all servers by default. For a setup walkthrough, see [Restrict MCP tools per agent](restrict-tools.md).
 
 ## Scope
 
@@ -13,7 +13,7 @@ Each connected client is an **agent**: a name, a token and a scope. An agent see
 
 Denying one server for an all-servers agent pins it to the servers that exist now. Servers added later are not granted.
 
-Every refusal is recorded in the [audit log](audit.md).
+Check the [audit log](audit.md) for recorded tool-policy and app-rule refusals.
 
 ## Rules for an app
 

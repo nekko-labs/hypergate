@@ -1,13 +1,13 @@
 # Connect an agent
 
-All agents use the same endpoint. Each gets its own token and [scope](permissions.md).
+Connect your local AI client to `http://localhost:7777/mcp` with a scoped Hypergate agent token. Each client uses the same endpoint but has its own [permissions](permissions.md). For setup and verification, choose [Claude Code](claude-code.md), [Codex](codex.md), [Cursor](cursor.md), or [VS Code](vs-code.md).
 
 | Transport | Address |
 | --- | --- |
 | HTTP | `http://localhost:7777/mcp` with `Authorization: Bearer <token>` |
 | stdio | `hypergated --stdio` |
 
-`hypergated --stdio` attaches to the running daemon. It does not start a second copy of your servers.
+`hypergated --stdio` attaches to the daemon when it is running. If no daemon is running, stdio mode can start its own servers.
 
 ## From the manager
 
@@ -17,7 +17,8 @@ Open **Connected agents** and pick a client. Hypergate runs the client's own `mc
 | --- | --- |
 | Claude Code, Gemini CLI, OpenClaw | Hypergate runs the client's CLI for you. |
 | Cursor, VS Code, Antigravity, Warp, Hermes | Config snippet and file path. |
-| `.mcp.json` (Codex, Windsurf, Zed, ...) | Generic `mcpServers` snippet. |
+| Codex | Use the [Codex TOML configuration](codex.md#connect). |
+| Other clients that accept `.mcp.json` | Generic `mcpServers` snippet. |
 | Nekko Agent | One-click link. Also auto-detects a running daemon: **Settings → MCP servers → Connect gateway**. |
 | DeepSeek Harness, Orca, Odysseus | Manual steps shown in the manager. |
 | Devin (cloud) | Needs a public URL. A local gateway can't serve it directly. |
@@ -27,25 +28,15 @@ Open **Connected agents** and pick a client. Hypergate runs the client's own `mc
 ```bash
 hypergate targets                      # clients detected on this machine
 hypergate connect claude-code          # create or reuse its agent, then wire it up
-hypergate gateway                      # endpoint and master token
 ```
 
 ## Claude Code
 
-Plugin (no token, port or JSON to manage):
-
-```bash
-claude plugin marketplace add nekko-labs/hypergate
-claude plugin install hypergate@nekko-labs
-```
-
-Or by hand:
+See [Connect Claude Code](claude-code.md) for setup through the manager, CLI, or plugin. To register it manually, use an existing scoped **Claude Code** agent token in place of `<token>` (never the gateway master token):
 
 ```bash
 claude mcp add -t http hypergate http://localhost:7777/mcp -H "Authorization: Bearer <token>" -s user
 ```
-
-The plugin and the manager's connect button use `hypergate mcp-headers claude-code --create` as a headers helper. Claude Code runs it on each connection and after any `401`. A rotated token or new port then needs only a reconnect.
 
 ## Claude Desktop
 
@@ -61,7 +52,7 @@ Without further setup, stdio uses the master token. To run as a scoped agent, se
 
 ## claude.ai custom connectors
 
-Not supported. Anthropic's cloud opens those connections, so the server must be public and `https://`. A local gateway is neither. Use the plugin, the Desktop extension or `mcp add`.
+Not supported. Anthropic's cloud opens those connections, so the server must be public and `https://`. A local gateway is neither. Use the [Claude Code plugin](claude-code.md#connect) or the local [Claude Desktop extension](#claude-desktop) instead.
 
 ## Instruction files
 

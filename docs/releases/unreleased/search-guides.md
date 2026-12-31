@@ -1,0 +1,1 @@
+- Find setup guides for Claude Code, Codex, Cursor and VS Code in the docs, along with examples of sharing servers and limiting tool access. The mobile docs menu now scrolls independently.

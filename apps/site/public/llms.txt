@@ -1,6 +1,6 @@
 # Hypergate
 
-> Connect everything once, for everyone. Hypergate is a local-first gateway where you connect your MCP servers, connectors, agents, and skills one time, and you, your team, and every agent you run (Claude Code, Cursor, Codex, Nekko Agent) get all of it the moment you connect. Setup is one click, permissions are set per human or per agent (a model or company you trust less can get a narrower set), and every access lands in a local audit log. Under the hood it runs your MCP servers on your own machine, sandboxed and supervised, behind **one gateway endpoint**, so the authentication, keys, and permissions for services like GitHub, Vercel, Slack, or Google Drive are **not** in the agent's hands. Open source, MIT, by Nekko Labs.
+> Hypergate is a local, open-source MCP gateway and server runtime from Nekko Labs (MIT). It runs local MCP servers and connects to hosted ones, exposing their tools through one endpoint for clients like Claude Code, Cursor, and Codex. Each client has its own revocable token with server and tool permissions. Server credentials stay in Hypergate, and gateway tool calls are recorded in a local audit log. Team access is opt-in over a private network or Tailscale.
 
 Hypergate is not a connector directory: it is a proper server runtime. Add servers from a curated catalog or a custom command, choose how each one is isolated, start them, and paste a single URL (or stdio command) into your agent. Every tool call is recorded locally, so you get an audit trail and usage analytics for free, and secrets are injected rather than logged.
 
@@ -32,6 +32,19 @@ The docs hub at https://hypergate.app/docs. Each page is also served as Markdown
 - [Overview](https://hypergate.app/docs/index.md): What Hypergate is, how it sits between your agents and your tools, and where to start.
 - [Install and update](https://hypergate.app/docs/install.md): Install Hypergate on Windows, macOS or Linux, from an installer or npm, then start it and keep it updated.
 - [Connect an agent](https://hypergate.app/docs/connect.md): Point Claude Code, Codex, Cursor, VS Code, Gemini CLI, Claude Desktop or Nekko Agent at the one Hypergate endpoint.
+
+### Client setup
+
+- [Connect Claude Code](https://hypergate.app/docs/claude-code.md): Connect local Claude Code through the Hypergate manager, CLI or plugin, and verify that Claude Code can see its MCP tools.
+- [Connect Codex](https://hypergate.app/docs/codex.md): Connect the Codex CLI or local IDE extension to Hypergate over Streamable HTTP and verify its scoped MCP connection.
+- [Connect Cursor](https://hypergate.app/docs/cursor.md): Set up Hypergate as a Streamable HTTP MCP server in Cursor using the user MCP configuration and a scoped agent token.
+- [Connect VS Code](https://hypergate.app/docs/vs-code.md): Add Hypergate to the VS Code user MCP configuration and check that Copilot Chat can discover the tools you allow.
+
+### Guides
+
+- [What is an MCP gateway?](https://hypergate.app/docs/mcp-gateway.md): Learn what an MCP gateway does, how clients discover tools through it, and when a direct MCP connection is enough.
+- [Share MCP servers across AI clients](https://hypergate.app/docs/share-servers.md): Configure a server once in Hypergate and use it from Claude Code, Cursor, Codex or VS Code with separate permissions.
+- [Restrict MCP tools per agent](https://hypergate.app/docs/restrict-tools.md): Limit an agent to specific MCP servers, block tools, enable read-only access, or require approval for changes through Hypergate.
 
 ### Use
 
