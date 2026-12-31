@@ -42,15 +42,30 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
 } & MapActions) {
   const asks = (id: string) => Object.values(rules?.[id] ?? {}).includes('ask');
   const [sel, setSel] = useState<string | null>(null);
+  const [open, setOpen] = useState(true);
+  const toggle = useRef<HTMLButtonElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
+  function dismiss() {
+    setOpen(false);
+    setSel(null);
+  }
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !panel.current?.contains(e.target) && !board.current?.contains(e.target)) dismiss();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [open]);
   const [box, setBox] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = board.current;
     if (!el) return;
-    const read = (): void => setBox({ w: el.clientWidth, h: el.clientHeight });
-    read();
-    const ro = new ResizeObserver(read);
+    // Stable content bounds exclude navigation and the open drawer, even while sliding.
+    const ro = new ResizeObserver(([{ contentRect }]) => {
+      setBox({ w: contentRect.width, h: contentRect.height });
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -86,8 +101,10 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
     const onWheel = (e: WheelEvent): void => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
+      dismiss();
       const r = el.getBoundingClientRect();
-      zoomRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left, e.clientY - r.top);
+      const shift = parseFloat(getComputedStyle(el.querySelector('.map-world') ?? el).translate) || 0;
+      zoomRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left - parseFloat(getComputedStyle(el).paddingLeft) - shift, e.clientY - r.top);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -95,10 +112,18 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
   const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null);
   const swallow = useRef(false);
 
-  const choose = (next: string): void => {
-    if (swallow.current) return;
+  const choose = (next: string | null): void => {
+    setOpen(true);
     setSel((was) => (was === next ? null : next));
-    if (lay?.tall) requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest' }));
+    // Scroll vertically only: the drawer starts offscreen during its entrance.
+    requestAnimationFrame(() => {
+      const details = panel.current;
+      const page = details?.closest('.map-view');
+      if (!details || !page || !window.matchMedia('(max-width: 1040px)').matches) return;
+      const rect = details.getBoundingClientRect();
+      const viewport = page.getBoundingClientRect();
+      page.scrollTop += Math.max(0, Math.min(rect.top - viewport.top, rect.bottom - viewport.bottom));
+    });
   };
   const at = (s: Spot): React.CSSProperties => ({ left: s.x, top: s.y, width: s.w, height: s.h });
   const dim = (on: boolean | undefined): string => (lit && !on ? 'is-dim' : '');
@@ -111,7 +136,12 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
   const empty = !loading && map.apps.length === 0;
   const shared = { map, choose: setSel, agentSub };
   return (
-    <div className="map" onKeyDown={(e) => { if (e.key === 'Escape' && sel) { e.stopPropagation(); setSel(null); } }}>
+    <div className={`map${open ? '' : ' details-closed'}`} onKeyDown={(e) => {
+      if (e.key !== 'Escape' || !open) return;
+      e.stopPropagation();
+      if (panel.current?.contains(e.target as Node)) toggle.current?.focus();
+      dismiss();
+    }}>
       <div
         ref={board}
         className={`map-board ${lay?.tall ? 'is-tall' : ''}`}
@@ -128,15 +158,22 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
           if (!d) return;
           if (!e.buttons) { drag.current = null; return; }
           if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
-          d.moved = true;
+          if (!d.moved) {
+            dismiss();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            d.moved = true;
+          }
           swallow.current = true;
           setMove({ z: view.z, x: d.px + e.clientX - d.x, y: d.py + e.clientY - d.y });
         }}
         onPointerUp={() => { drag.current = null; }}
+        onPointerCancel={() => { drag.current = null; }}
         onPointerLeave={() => { drag.current = null; }}
-        onClick={(e) => {
-          if (swallow.current) { swallow.current = false; return; }
-          if (!(e.target as HTMLElement).closest('button')) setSel(null);
+        onClickCapture={(e) => {
+          if (swallow.current && e.detail) {
+            swallow.current = false;
+            e.stopPropagation();
+          } else if (!(e.target as Element).closest('button[aria-pressed], .map-toggle')) dismiss();
         }}
       >
         {lay && (
@@ -209,16 +246,18 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
             )}
           </div>
         )}
-        {lay && !lay.tall && (
-          <div className="map-zoom" role="group" aria-label="Zoom">
+        <div className="map-zoom" role="group" aria-label="Map controls">
+          {lay && !lay.tall && <>
             <button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 1.2)}>−</button>
             <button type="button" onClick={() => setMove(null)}>Fit</button>
             <button type="button" aria-label="Zoom in" onClick={() => zoom(1.2)}>+</button>
-          </div>
-        )}
+          </>}
+          <button type="button" className="map-toggle" ref={toggle} aria-controls="map-details" aria-expanded={open}
+            onClick={() => open ? dismiss() : choose(null)}>Details</button>
+        </div>
       </div>
 
-      <aside className="map-panel" ref={panel} aria-label="Details">
+      <aside id="map-details" inert={!open} className="map-panel" ref={panel} aria-label="Details">
         {app ? <AppPanel a={app} {...shared} act={act} />
           : agent ? <AgentPanel a={agent} {...shared} act={act} />
             : tool ? <ToolPanel t={tool} {...shared} act={act} />

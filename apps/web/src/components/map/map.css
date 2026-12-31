@@ -3,9 +3,26 @@
    the far side. Surfaces are told apart by tone; only lines are drawn. */
 
 .view.map-view { overflow: auto; padding-top: 12px; }
-.app-main:has(.map-view) { max-width: 1640px; }
-.wrap:has(> .map-view) { max-width: none; }
-.map { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 20px; min-height: 460px; padding-bottom: 10px; }
+/* Only Map shares a grid cell with navigation. The board can pan behind the
+   rail; its content box leaves room for the rail when fitting the diagram. */
+.app-main:has(.map-view) {
+  --rail-space: 72px;
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); max-width: 1640px;
+}
+.app-main:has(.map-view) .side-rail {
+  grid-area: 1 / 1; place-self: start; z-index: 1; margin: 24px 0 0 12px;
+  max-height: calc(100% - 36px); overflow: auto; scrollbar-width: none;
+  padding: 6px; background: var(--paper-2); border-radius: var(--r-xl); box-shadow: var(--shadow);
+}
+.map-view .map-board { padding-left: var(--rail-space); }
+.map-view .map-world { left: var(--rail-space); }
+.map-view .map-zoom { left: var(--rail-space); }
+.app-main:has(.map-view) .nav-label { display: none; }
+.app-main:has(.map-view) .nav-group > button { position: relative; justify-content: center; padding: 10px; }
+.app-main:has(.map-view) .n-badge { position: absolute; right: 0; top: -4px; background: var(--paper-2); }
+.wrap:has(> .map-view) { grid-area: 1 / 1; max-width: none; padding-left: 0; }
+.wrap:has(> .map-view) .banner { margin-left: var(--rail-space); }
+.map { --drawer: 296px; overflow: clip; flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 20px; min-height: 460px; padding-bottom: 10px; }
 .map-board {
   position: relative; overflow: hidden; min-width: 0; border-radius: var(--r-xl); cursor: grab; touch-action: pan-y;
   background: radial-gradient(circle at center, var(--card-2) 1px, transparent 1.3px) 0 0 / 26px 26px;
@@ -90,6 +107,19 @@
 .map-board.is-tall .map-tx b { font-size: 11.5px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
 .map-board.is-tall .map-tx small { display: none; }
 
+/* Keep the fit geometry stable: shift the world independently of pan/zoom. */
+.map-zoom .map-toggle[aria-expanded=true] { color: var(--signal); background: var(--card-3); }
+.map-board.is-tall { margin-bottom: 44px; overflow: clip; overflow-clip-margin: 44px; }
+.map-board.is-tall .map-zoom { bottom: -42px; }
+.map-panel, .map-world { transition: translate .24s ease; }
+.details-closed .map-panel { translate: 105% 0; }
+@media (width > 1040px) {
+  .map-board { grid-area: 1 / 1 / 2 / -1; padding-right: var(--drawer); clip-path: inset(0 var(--drawer) 0 0); transition: clip-path .24s ease; }
+  .map-panel { grid-area: 1 / 2; position: relative; min-height: 0; }
+  .details-closed .map-board { clip-path: inset(0); }
+  .details-closed .map-world { translate: calc(var(--drawer) / 2) 0; }
+}
+
 /* the side panel */
 .map-panel { min-width: 0; overflow-y: auto; scrollbar-width: none; padding: 16px 18px 20px; border-radius: var(--r-xl); background: var(--paper-2); }
 .map-panel::-webkit-scrollbar { display: none; }
@@ -138,7 +168,9 @@
 @media (max-width: 1040px) {
   .map { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .map-board:not(.is-tall) { height: max(420px, calc(100dvh - 320px)); }
-  .map-panel { overflow: visible; }
+  .map-panel { overflow: visible; margin-left: var(--rail-space); transition: translate .24s ease, display .24s allow-discrete; }
+  .details-closed .map-panel { display: none; }
+  @starting-style { .map:not(.details-closed) .map-panel { translate: 105% 0; } }
 }
 @media (max-width: 760px) {
   .app-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
@@ -147,7 +179,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .map-mote { display: none; }
-  .map-link, .map-node, .map-box, .map-pill { transition: none; }
+  .map-panel, .map-world, .map-board, .map-link, .map-node, .map-box, .map-pill { transition: none; }
 }
 
 .upd-section.dashboard-section { min-height: 0; padding: 0 0 26px; }

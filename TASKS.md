@@ -1178,6 +1178,9 @@ Philip's rule: browser sign-in (OAuth) is the default way to connect anything; a
 
 ## The map: connect people to apps through Hypergate
 
+- [x] [Float navigation on Map](SPEC.md#34-ui-shipped) (#242, 2027-01-01): keep Fit and zoom clear of the rail.
+- [x] [Slide Details away while exploring](SPEC.md#34-ui-shipped) (#242): preserve zoom, reopen from nodes, respect reduced motion.
+
 Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A with B's groups. · [spec](SPEC.md#34-ui-shipped)
 
 - [x] **Headline**: "Connect everything once. For Everyone." on hypergate.app. · Added: 2026-12-31 · Done: 2026-12-31
