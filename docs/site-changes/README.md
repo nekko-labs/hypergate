@@ -20,6 +20,8 @@ visual history stays intact.
 | 2026-11-24 | Starry Midnight tile and a softer violet-to-cyan gate for the site favicon and consent/extension icons | [`2026-11-24-midnight-icons`](2026-11-24-midnight-icons) |
 | 2026-12-31 | Headline `For All.` → `For Everyone.`, with the title, social cards and `llms.txt` to match | [`2026-12-31-for-everyone`](2026-12-31-for-everyone) |
 
+| 2027-01-01 | Docker MCP comparison and security guides for Claude Code and other clients | [`2027-01-01-mcp-security`](2027-01-01-mcp-security) |
+
 Two notes on reading the table. Each pair is captured against the base the change
 landed on, so consecutive folders can differ by more than the change they document:
 the two 2026-08-04 folders sit either side of the theme work, which is why the hero

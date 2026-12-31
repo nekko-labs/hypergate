@@ -6,7 +6,17 @@ const link = (href, label) => `<a href="${href}">${label}</a>`;
 const products = [
   {
     slug: 'docker-mcp-toolkit', name: 'Docker MCP Toolkit',
-    lead: 'Choose Hypergate for local commands and per-agent permissions. Choose Docker MCP Toolkit when your team wants to share a repeatable set of containerized tools.',
+    title: 'Docker MCP Gateway alternative for local tools | Hypergate',
+    heading: 'Do you need Docker to share MCP servers?',
+    lead: 'No. Hypergate can run a local MCP command without Docker. Choose Docker MCP Toolkit for a repeatable containerized setup, or connect a hosted MCP endpoint when the provider runs the server.',
+    walkthrough: `<section><h2>Try one read-only tool</h2>
+<p>Use a trusted, already-installed stdio server with a harmless read operation and synthetic data. You need a running Hypergate gateway and two MCP clients on the same machine. To evaluate Docker instead, use the same tool from a reviewed container version if available, and connect the two clients to separate Docker profiles.</p>
+<ol><li>Add the command in Hypergate with the Process runtime. Connect two named clients with separate tokens and allow only that server. Confirm both list and call the same read-only tool.</li>
+<li>Remove the server grant from the first client, then refresh discovery and repeat the read in both. Only the second client should still have access. Stop and start the server, and confirm the permitted client can read again.</li>
+<li>Remove the test server from Hypergate and refresh both clients. Confirm neither can see it and remove any connection created just for the test. If comparing Docker, remove the server from both test profiles, reconnect and check again.</li></ol>
+<p>${link('https://github.com/nekko-labs/hypergate/blob/main/docs/site-changes/2027-01-01-mcp-security/RESULTS.md', 'Local test results and versions')}: two test clients shared one tool, the restricted client lost access, and a stop/start restored the tool only for the permitted client. This core test did not cover Docker, saved configuration removal, or a daemon restart.</p>
+<p>Process mode runs on the host under the gateway account. It does not provide a container boundary. Review filesystem and network access for either runtime; connecting a hosted server leaves execution and data handling with that provider.</p></section>`,
+    cta: ['/docs/servers/#add-a-server', 'Connect your first local server'],
     rows: [
       ['Run your first server', `Add a local command that speaks MCP over stdio, choose Docker for a container, or connect to a hosted MCP URL. Direct processes do not need Docker, but they share the host kernel. ${link('/docs/servers/', 'Hypergate runtimes')}`, `Enable MCP Toolkit in the classic Docker Desktop UI, create a profile, add catalog servers, then connect your client. Profiles can mix containerized and remote servers. ${link('https://docs.docker.com/ai/mcp-catalog-and-toolkit/get-started/', 'Docker quickstart')}`],
       ['Decide what clients can use', `Give each client its own token. In Connected agents, select the servers it can reach and block individual tools without changing the other agents. ${link('/docs/permissions/', 'Agent permissions')}`, `Connect VS Code to a web-dev profile and another client to a separate profile. Use each profile’s Tools tab to turn individual tools on or off for that profile. ${link('https://docs.docker.com/ai/mcp-catalog-and-toolkit/profiles/#profile-capabilities', 'Docker profile controls')}`],
@@ -47,10 +57,9 @@ export function addCompare(html) {
 }
 
 export function buildComparisons() {
-  return products.map(({ slug, name, lead, rows }) => {
+  return products.map(({ slug, name, lead, rows, title = 'Hypergate vs ' + name, heading = title, walkthrough = '', cta = ['/#start', 'Download Hypergate'] }) => {
     const dir = 'compare/' + slug;
     mkdirSync(dir, { recursive: true });
-    const title = 'Hypergate vs ' + name;
     const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><meta name="description" content="${lead}">
@@ -58,12 +67,13 @@ export function buildComparisons() {
 <link rel="stylesheet" href="/src/styles.css"></head><body>
 <header class="nav scrolled"><a class="nav-brand" href="/"><img class="nav-mark" src="/favicon.svg" alt="">Hypergate</a>
 <nav class="nav-links"><a href="/docs/">Docs</a><a href="/release-notes.html">Release notes</a></nav><a class="nav-cta" href="/#start">Download</a></header>
-<main class="comparison"><span>Compare MCP gateways</span><h1>${title}</h1><p>${lead}</p>
+<main class="comparison"><span>Compare MCP gateways</span><h1>${heading}</h1><p>${lead}</p>
 <p class="comparison-date">Official sources checked <time datetime="${checkedOn[0]}">${checkedOn[1]}</time>. Links appear next to the claims they support.</p>
 ${rows.map(([label, ours, theirs]) => `<section><h2>${label}</h2><div class="comparison-pair"><div><h3>Hypergate</h3><p>${ours}</p></div><div><h3>${name}</h3><p>${theirs}</p></div></div></section>`).join('')}
+${walkthrough}
 <section><h2>What stays on your machine?</h2><p>Hypergate keeps credentials in your OS keychain when available, with a local file fallback. Optional product usage reports are off by default. See the <a href="/docs/credentials/">credential vault</a> and <a href="/privacy/">privacy policy</a>.</p>
 <p>Local does not mean zero retention: Hypergate keeps usage events for 90 days and server logs for 14 days by default. The usage log excludes tool inputs and results, but connected services may keep their own records. See the <a href="/docs/audit/">audit log documentation</a>.</p></section>
-<a class="btn btn-primary" href="/#start">Download Hypergate</a></main>
+<a class="btn btn-primary" href="${cta[0]}">${cta[1]}</a></main>
 <footer class="foot"><div class="foot-in"><a href="/">Hypergate · MIT</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/docs/">Docs</a></div></footer></body></html>`;
     writeFileSync(dir + '/index.html', html);
     return dir + '/index.html';

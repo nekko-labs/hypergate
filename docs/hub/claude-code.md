@@ -19,6 +19,14 @@ Start a new local Claude Code session. The plugin runs `hypergate mcp-headers cl
 
 New agents can see all servers by default. In **Connected agents**, open **Claude Code** and limit its server and tool access before using it for work. Vault credentials are granted separately.
 
+## Secure Claude Code MCP access
+
+- Keep the service credential in the server's approved sign-in or [Hypergate vault](credentials.md), not in `.mcp.json`, chat, or shell startup files. The gateway entry needs only its own scoped authorization. Treat the helper and any static client token as sensitive configuration.
+- Review project `.mcp.json` entries before approving them. In Claude Code, review `/mcp` and remove unused or duplicate direct entries. Start with [read-only scope](restrict-tools.md#limit-one-agent); allow only the writes you actually need, with confirmation where supported.
+- Manage Claude Code's native shell and file access separately with its [permissions and Bash sandbox](https://code.claude.com/docs/en/sandboxing). Terminal commands, existing CLI logins, and direct MCP connections do not go through Hypergate. A local gateway also does not make Claude model requests local or prevent tool results from reaching the model provider.
+
+Follow the [MCP security checklist](credentials.md#mcp-security-checklist), then [test a restricted client](credentials.md#test-a-restricted-client) before connecting real data.
+
 ## Verify without changing data
 
 1. Open `/mcp` inside Claude Code and find the Hypergate server. Connect or reconnect it if needed; it should show as connected and list tools. For the direct user-scope entry, `claude mcp list` also shows connection status.

@@ -12,7 +12,7 @@
     {
       "title": "Client setup",
       "pages": [
-        { "slug": "claude-code", "title": "Connect Claude Code", "searchTitle": "Claude Code MCP setup", "source": "docs/hub/claude-code.md", "description": "Connect local Claude Code through the Hypergate manager, CLI or plugin, and verify that Claude Code can see its MCP tools." },
+        { "slug": "claude-code", "title": "Connect Claude Code", "searchTitle": "Claude Code MCP setup and security", "source": "docs/hub/claude-code.md", "description": "Connect Claude Code to Hypergate, keep service keys out of client configuration, and verify which MCP tools Claude Code can use." },
         { "slug": "codex", "title": "Connect Codex", "searchTitle": "Codex MCP setup", "source": "docs/hub/codex.md", "description": "Connect the Codex CLI or local IDE extension to Hypergate over Streamable HTTP and verify its scoped MCP connection." },
         { "slug": "cursor", "title": "Connect Cursor", "searchTitle": "Cursor MCP setup", "source": "docs/hub/cursor.md", "description": "Set up Hypergate as a Streamable HTTP MCP server in Cursor using the user MCP configuration and a scoped agent token." },
         { "slug": "vs-code", "title": "Connect VS Code", "searchTitle": "VS Code MCP setup", "source": "docs/hub/vs-code.md", "description": "Add Hypergate to the VS Code user MCP configuration and check that Copilot Chat can discover the tools you allow." }
@@ -31,7 +31,7 @@
       "pages": [
         { "slug": "servers", "title": "Servers and isolation", "searchTitle": "Add and isolate MCP servers", "source": "docs/hub/servers.md", "description": "Add MCP servers from the catalog, the official registry or a custom command, and choose process, Docker or remote isolation." },
         { "slug": "permissions", "title": "Agents and permissions", "searchTitle": "Manage agent tokens and MCP permissions", "source": "docs/hub/permissions.md", "description": "Scoped tokens per agent, server and tool allow-lists, read-only mode, token rotation and team access." },
-        { "slug": "credentials", "title": "Credential vault", "searchTitle": "Manage API keys in the credential vault", "source": "docs/hub/credentials.md", "description": "Store credentials in the OS keychain, grant them per agent, and run CLIs with injected credentials via hypergate run." },
+        { "slug": "credentials", "title": "Credential vault", "searchTitle": "MCP secrets management for Claude Code and other clients", "source": "docs/hub/credentials.md", "description": "Separate client tokens from service credentials, test scoped access, and follow an OWASP-aligned MCP security checklist." },
         { "slug": "lockdown", "title": "Lockdown and ambient logins", "source": "docs/hub/lockdown.md", "description": "Keep credential values away from agents, bind credentials to programs, and move logins that tools store themselves into the vault." },
         { "slug": "audit", "title": "Audit log and analytics", "source": "docs/hub/audit.md", "description": "What Hypergate records for every tool call, how long it keeps it, and the security insights built on it." }
       ]

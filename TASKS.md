@@ -1201,3 +1201,7 @@ Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A
 
 - [x] Refresh PATH and verify curated installs. Exercise native Windows process arguments and isolate autostart tests from installed launchers.
 - [ ] Verify an actual Fly installation on a clean Windows VM.
+
+## MCP security and Docker comparison guides
+
+- [x] Expand the existing Docker comparison and Claude Code and credential guides; add a defensive checklist and local two-client proof. · [spec](SPEC.md#317-mcp-security-and-docker-comparison-guides) · Added and done: 2027-01-01

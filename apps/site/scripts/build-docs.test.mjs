@@ -26,3 +26,17 @@ test('heading ids match GitHub', () => {
   assert.equal(slugify('Run a command with keys'), 'run-a-command-with-keys');
   assert.equal(slugify('`hypergate run`'), 'hypergate-run');
 });
+
+test('MCP security guidance stays on the existing credentials and Claude Code routes', () => {
+  buildDocs();
+  const docs = (slug) => readFileSync(new URL(`../docs/${slug}/index.html`, import.meta.url), 'utf8');
+  const vault = docs('credentials');
+  assert.match(vault, /<link rel="canonical" href="https:\/\/hypergate\.app\/docs\/credentials\/"\s*\/?>/);
+  assert.match(vault, /id="mcp-security-checklist"/);
+  assert.match(vault, /id="test-a-restricted-client"/);
+  assert.match(vault, /https:\/\/owasp\.org\/projects\/mcp-top-10/);
+  const claude = docs('claude-code');
+  assert.match(claude, /href="\/docs\/credentials\/#mcp-security-checklist"/);
+  assert.match(claude, /id="secure-claude-code-mcp-access"/);
+  for (const slug of ['servers', 'share-servers']) assert.match(docs(slug), /href="\/compare\/docker-mcp-toolkit\/"/);
+});

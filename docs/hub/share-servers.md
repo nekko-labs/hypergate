@@ -11,6 +11,8 @@ Add an MCP server to Hypergate once, then connect each local AI client to the sa
 
 Add or update servers in Hypergate rather than in every client. A new server is available only to clients whose scope includes it, which includes any agent configured for all servers. Upstream sign-in belongs to the server connection you added; separate client tokens do not create separate GitHub identities.
 
+For a local command that does not need Docker, see the [Docker MCP Gateway comparison](/compare/docker-mcp-toolkit/) and its two-client walkthrough.
+
 ## Connect another client
 
 Use the [Codex](codex.md), [VS Code](vs-code.md), or [other MCP client](connect.md) instructions. Use [Team access](permissions.md#team-access) for teammates on a private network. That is a separate setup from sharing servers across apps on your own computer.
