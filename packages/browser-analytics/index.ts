@@ -1,7 +1,7 @@
 // Browser-only transport. No SDK, background queue, cookie, DOM inspection or daemon dependency.
 const events: Record<'manager' | 'site', Record<string, readonly string[]>> = {
   site: {download_clicked: ['macos','windows','linux','other'], install_command_copied: ['shell']},
-  manager: {manager_opened:['manager'], view_opened:['servers','people','analytics','settings'], feature_used:['server_added','server_started','server_stopped','server_restarted','agent_connected']},
+  manager: {manager_opened:['manager'], view_opened:['map','apps','agents','tools','people','analytics','settings'], feature_used:['server_added','server_started','server_stopped','server_restarted','agent_connected']},
 };
 type Choice = 'granted' | 'denied';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

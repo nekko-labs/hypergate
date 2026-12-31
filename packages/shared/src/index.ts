@@ -209,6 +209,11 @@ export interface ServerStatus {
   /** Remote endpoint (remote runtime), surfaced for display. */
   url?: string;
   /**
+   * Bare name of the program that launches it (`npx`, `uvx`, `docker`), so the
+   * manager can say what has to be installed. Absent for remote servers.
+   */
+  program?: string;
+  /**
    * Browser authorization URL to open when `state === 'authorizing'`. Present
    * only transiently, right after an OAuth flow is (re)started for this server.
    */
@@ -1078,6 +1083,7 @@ export interface DeleteCredentialResponse {
 
 /** Flip one credential for one agent (`POST /api/clients/:id/credentials/:credId`). */
 export interface SetAgentCredentialRequest {
+  askEachTime?: boolean;
   allowed: boolean;
 }
 
@@ -1244,6 +1250,10 @@ export interface ResolveCredentialsResponse {
 
 /** One tool call routed through the gateway. Recorded, never leaves localhost. */
 export interface UsageEvent {
+  /** Authenticated identity, never inferred from a display name. */
+  agentId?: string;
+  /** IDs only, for successful vault handoffs. Never record values or arguments. */
+  keyIds?: string[];
   /** ISO timestamp of the call. */
   at: string;
   /** Owning server id and display name (name captured at call time). */
@@ -1355,6 +1365,8 @@ export interface AnalyticsSnapshot {
  * client a token that only reaches the servers it needs.
  */
 export interface AgentClient {
+  /** Granted credentials requiring OS consent on every handoff. */
+  askCredentials?: string[];
   id: string;
   name: string;
   /** Bearer token this agent presents on the gateway. Localhost-only, like the master token. */
@@ -2279,6 +2291,8 @@ export interface ProfileRule {
 
 export interface DaemonSettings {
   profileRules?: ProfileRule[];
+  /** What agents may do in each app, by app id. See `app-rules.ts`. */
+  appRules?: Record<string, import('./app-rules.js').AppRules>;
 }
 
 // ── Tool update awareness ─────────────────────────────────────────────────────
@@ -2370,3 +2384,5 @@ export interface ResolveCredentialsResponse {
   profile?: ActiveProfile;
 }
 export * from './manager-updates.js';
+export * from './app-map.js';
+export * from './app-rules.js';

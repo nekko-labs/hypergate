@@ -2,7 +2,19 @@
 
 Hypergate runs your MCP servers and exposes all their tools at one endpoint. You choose each server's isolation.
 
+## Apps and tools
+
+The manager opens on a **Map**: your agents on one side, Hypergate in the middle, your apps on the other. One rule sorts everything on it.
+
+- **It has an account: it's an app.** GitHub, Fly.io, Gmail. An app can have several ways in: its MCP server, its command (`gh`, `flyctl`) or a stored key. They are listed together on the app's page.
+- **It has no account: it's a tool on this computer.** `uv`, `node`, `git`, and MCP servers such as Playwright that sign in to nothing.
+
+When a tool is missing, the app that needs it says so. AWS shows "Needs uv", with a button that finds it.
+
 ## Add a server
+
+In the manager, **Add** searches apps and tools together.
+
 
 **Catalog.** A curated list of servers with tested launch settings: GitHub, Linear, Figma, Supabase, Context7, Atlassian, AWS, Azure, Google Cloud, Cloudflare, Fly.io, Nekko Agent and more. Each entry is marked **Official** (published by the vendor) or **Community**.
 
@@ -51,7 +63,7 @@ The manager shows each server's state, logs and tools. Its tool inspector shows 
 
 ## Command-line tools
 
-Many servers need a CLI (`npx`, `uvx`, `docker`, `flyctl`, cloud CLIs). The **CLIs** view and `hypergate cli ls` show installed CLIs with version and path, and how to install a missing one.
+Many servers need a CLI (`npx`, `uvx`, `docker`, `flyctl`, cloud CLIs). The **Tools** page and `hypergate cli ls` show installed CLIs with version and path, and how to install a missing one.
 
 ```bash
 hypergate cli check flyctl

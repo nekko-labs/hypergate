@@ -23,9 +23,10 @@ const fixtures = {
   '/api/settings': { platform: 'darwin', startupSupported: true, startupVia: 'shell', runOnStartup: false, startMinimized: false, closeAction: 'ask' },
   '/api/gateway': { url: 'http://127.0.0.1:7777/mcp', stdioCommand: 'hypergate mcp', clientSnippet: {} },
   '/api/update': update, '/api/update/check': update, '/api/update/progress': { stage: 'idle', received: 0 },
-  '/api/registry': [], '/api/registry/popularity': {}, '/api/clients': [fixtureAgent],
+  '/api/registry': [], '/api/login-requests': { requests: [] }, '/api/tool-updates/check': { items: {} }, '/api/registry/popularity': {}, '/api/clients': [fixtureAgent],
+  '/api/app-rules': { rules: {} }, '/api/approvals': { approvals: [] },
   '/api/credential-requests': { requests: [] }, '/api/cli-requests': { requests: [] }, '/api/server-requests': { requests: [] },
-  '/api/credentials': [], '/api/credentials/guides': [], '/api/clis': [], '/api/instructions': { harnesses: [] },
+  '/api/credentials': [], '/api/credentials/guides': [], '/api/clis/catalog': [], '/api/clis': [], '/api/instructions': { harnesses: [] },
   '/api/lockdown': { enabled: false, presence: { available: false } },
   '/api/connect/targets': { targets: [target] },
   '/api/clients/fixture-agent/connect': { target: target.id, targets: [target], defaultShell: 'bash', shells: ['bash'], entryName: 'fixture-entry' },
@@ -85,11 +86,11 @@ async function harness(browser, origin, opts = {}) {
       mutations.push(req);
       return route.fulfill({ json: { ok: !state.fail, target: target.id, command: 'fixture private command', output: 'fixture private output', ...(state.fail ? { error: 'fixture failure' } : {}) } });
     }
-    if ((method === 'GET' || (method === 'POST' && path === '/api/update/check')) && Object.hasOwn(fixtures, path)) {
+    if ((method === 'GET' || (method === 'POST' && ['/api/update/check', '/api/tool-updates/check'].includes(path))) && Object.hasOwn(fixtures, path)) {
       return route.fulfill({ json: fixtures[path] });
     }
     // These optional local views degrade gracefully; do not let them reach a daemon.
-    if (method === 'GET' && ['/api/insights', '/api/ambient', '/api/update/result'].includes(path)) {
+    if (method === 'GET' && ['/api/insights', '/api/ambient', '/api/update/result', '/api/cloud-bridge', '/api/github/login', '/api/npm/login'].includes(path)) {
       return route.fulfill({ status: 503, json: { error: 'not in fixture' } });
     }
     unexpected.push(`${method} ${path}`);
@@ -140,6 +141,7 @@ async function assertEvents(reports, expected, distinctId) {
 async function verify(browser) {
   const h = await harness(browser, configured);
   const { page, ctx, reports, mutations, state } = h;
+  await go(page, 'Tools');
   await page.getByRole('switch', { name: `Start ${serverName}` }).click();
   await page.getByRole('switch', { name: `Stop ${serverName}` }).waitFor();
   await go(page, 'Settings');
@@ -156,7 +158,7 @@ async function verify(browser) {
   await count(reports, first.length);
   await nav(page, 'Settings').click();
   await count(reports, first.length);
-  for (const [name, value] of [['People', 'people'], ['Analytics', 'analytics'], ['Servers', 'servers']]) {
+  for (const [name, value] of [['Team', 'people'], ['Analytics', 'analytics'], ['Tools', 'tools']]) {
     await go(page, name);
     first.push(['view_opened', value]);
     await count(reports, first.length);
@@ -177,7 +179,7 @@ async function verify(browser) {
     await count(reports, first.length);
   }
 
-  await page.getByRole('button', { name: 'Add a server', exact: true }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('button', { name: 'Configure' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Fixture private added server');
   await page.getByLabel('Command', { exact: true }).fill('fixture-private-binary');
@@ -193,6 +195,8 @@ async function verify(browser) {
   first.push(['feature_used', 'server_added']);
   await count(reports, first.length);
 
+  await go(page, 'Agents');
+  first.push(['view_opened', 'agents']);
   await page.getByRole('button', { name: `Show details for ${fixtureAgent.name}`, exact: true }).click();
   await page.getByRole('button', { name: `Connect ${fixtureAgent.name} Client setup and connection instructions`, exact: true }).click();
   const connect = page.getByRole('button', { name: 'Connect Fixture CLI', exact: true });
@@ -209,7 +213,7 @@ async function verify(browser) {
   assert.equal(mutations.length, 9);
 
   await page.reload();
-  const reload = [['manager_opened', 'manager'], ['view_opened', 'servers']];
+  const reload = [['manager_opened', 'manager'], ['view_opened', 'map']];
   await count(reports, first.length + reload.length);
   assert.deepEqual(await local(page), ['granted', id]);
   await go(page, 'Settings');
@@ -220,6 +224,7 @@ async function verify(browser) {
   await toggle(page).click();
   assert.deepEqual(await local(page), ['denied', null]);
   await page.reload();
+  await go(page, 'Tools');
   await page.getByRole('button', { name: `Restart ${serverName}` }).click();
   await page.getByText(`Restarted ${serverName}`, { exact: true }).waitFor();
   await go(page, 'Settings');
@@ -236,7 +241,7 @@ async function verify(browser) {
   await count(reports, first.length + reload.length + retryGrant.length);
   await assertEvents(reports.slice(first.length + reload.length), retryGrant, newId);
   await h.close();
-  console.log('Manager: default-off, keyboard opt-in, all four views, success-only lifecycle/add/connect, exact payloads, persistence, withdrawal, ID rotation and collector failure pass.');
+  console.log('Manager: default-off, keyboard opt-in, its views, success-only lifecycle/add/connect, exact payloads, persistence, withdrawal, ID rotation and collector failure pass.');
 
   const seeded = { [choiceKey]: 'granted', [idKey]: fixtureId };
   for (const scenario of [
@@ -253,7 +258,7 @@ async function verify(browser) {
       assert(await toggle(view).isDisabled());
       await view.getByText(scenario.signal ? /Nothing is sent while Do Not Track/ : /Usage reporting is not available in this build/).waitFor();
     }
-    await go(view, 'Servers');
+    await go(view, 'Tools');
     await view.getByRole('switch', { name: `Start ${serverName}` }).click();
     await view.getByRole('switch', { name: `Stop ${serverName}` }).waitFor();
     await count(check.reports, 0);

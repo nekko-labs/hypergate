@@ -655,6 +655,18 @@ const grantedPayload = JSON.parse(grantedEnv.body?.result?.content?.[0]?.text ??
 if (grantedPayload.env?.SMOKE_TOKEN !== SECRET_VALUE) fail(`a granted agent should receive the env: ${JSON.stringify(grantedEnv.body)}`);
 ok('a one-flip grant lets the agent fetch the credential as env (and the fetch is recorded)');
 
+// No real OS prompts in this sandbox. Ask must refuse both handoff paths.
+const changeMode = (askEachTime) => fetch(`${BASE}/api/clients/${allowed.id}/credentials/${cred.id}`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ allowed: true, askEachTime }),
+});
+if (!(await changeMode(true)).ok) fail('could not set Ask');
+const askRun = await fetch(`${BASE}/api/credentials/resolve`, {
+  method: 'POST', headers: credHeaders, body: JSON.stringify({ agent: 'echo-agent', ids: [cred.id] }),
+});
+const askEnv = await mcp(allowed.token, 'tools/call', { name: 'hypergate__credential_env', arguments: { id: cred.id } });
+if (askRun.status !== 403 || !askEnv.body?.error || !(await changeMode(false)).ok) fail('Ask must refuse without OS confirmation');
+ok('Ask each time refuses both command and direct handoffs without OS confirmation');
+
 // The hypergate run door: master resolves everything; an agent's scope holds.
 const resolveMaster = await (await fetch(`${BASE}/api/credentials/resolve`, {
   method: 'POST', headers: credHeaders, body: JSON.stringify({}),
@@ -670,6 +682,30 @@ const resolveAs = await (await fetch(`${BASE}/api/credentials/resolve`, {
 })).json();
 if (resolveAs.env?.SMOKE_TOKEN !== SECRET_VALUE) fail(`master resolving as the granted agent should get the env: ${JSON.stringify(resolveAs)}`);
 ok('resolve honours scope: master all, an ungranted agent 403, master-as-agent its allow-list');
+
+const decision = (path, body, headers = credHeaders) => fetch(`${BASE}/api/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+const setChange = rule => decision('app-rules', { appId: 'server:echo', kind: 'change', rule });
+const tryChange = () => mcp(allowed.token, 'tools/call', { name: 'echo__echo', arguments: { text: 'review' } });
+if (!(await setChange('off')).ok || !(await tryChange()).body?.error || (await findActions(allowed.token, true)).includes('echo__echo')) fail('Off failed');
+if (!(await setChange('ask')).ok) fail('could not set Ask');
+for (const mode of ['allow', 'deny', 'revoke']) {
+  const call = tryChange();
+  let item;
+  for (let i = 0; !item && i < 50; i++) {
+    await new Promise(r => setTimeout(r, 50));
+    [item] = (await (await fetch(`${BASE}/api/approvals`, { headers: credHeaders })).json()).approvals;
+  }
+  if (item?.what !== 'echo__echo') fail('missing approval');
+  const answer = { id: item.id, approve: mode !== 'deny' };
+  if ((await decision('approvals', answer, { ...credHeaders, authorization: `Bearer ${allowed.token}` })).ok) fail('agent approved itself');
+  if (mode === 'revoke') await setPerm(allowed.id, 'echo', false);
+  if (!(await decision('approvals', answer)).ok || (await decision('approvals', answer)).ok) fail('decision not single-use');
+  const result = await call;
+  if (mode === 'allow' ? result.body?.result?.content?.[0]?.text !== 'review' : !result.body?.error) fail(`unexpected approval result: ${mode}`);
+  if (mode === 'revoke') await setPerm(allowed.id, 'echo', true);
+}
+if (!(await setChange('allow')).ok) fail('reset app rules');
+ok('Off, Ask, denial, one-time approval and mid-call revocation');
 
 // Not set up and not allowed are different refusals with different next steps.
 const refusedBody = await resolveDenied.json();

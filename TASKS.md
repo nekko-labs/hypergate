@@ -78,6 +78,7 @@ hypergate/                         GitHub: nekko-labs/hypergate (public, MIT)
 **PRs never bump the version** (unless Philip asks). Since 2026-11-28 the version comes from tags, the way nekko-agent does it (its decision 0055):
 
 - **Every night** `nightly-release.yml` releases whatever merged to `main` since the last release, as the next patch on the current line: v1.38.0, then v1.38.1, v1.38.2 (`scripts/nightly-version.mjs`). It skips a night when `main` has not moved, or when CI on `main`'s head is not green. `gh workflow run nightly-release.yml` releases now instead of waiting.
+- **A person approves every release.** `release.yml` waits at the `release` environment before it builds, signs or publishes, and stops with an error if that environment has no required reviewer. Approve it on the run's page (**Review deployments**). An unapproved release costs nothing: the next one carries the same changes and their notes, takes the next patch number, and cancels the older one still waiting. GitHub fails a run that waits 30 days.
 - **A release that fails after its tag exists** is not retried by the next night (the tag counts as released, and a night with new merges takes the next patch). Re-run it at its tag: `gh workflow run release.yml --ref vX.Y.Z`.
 - **A new MAJOR.MINOR line** starts only on Philip's say-so, by pushing the short tag: `git tag -a v1.39 -m v1.39 origin/main && git push origin v1.39`. `version-release.yml` adds `v1.39.0` on the same commit and releases it. A hand-pushed full `vX.Y.Z` tag also releases.
 - **The tag is the version.** `release.yml` and `build-artifacts.yml` stamp it into every file that carries it (`node scripts/bump-version.mjs <version>`) before building, so nothing has to be committed first. The committed version is only what local and PR builds report, and a floor: if it is above every tag, the nightly releases exactly that.
@@ -86,6 +87,8 @@ hypergate/                         GitHub: nekko-labs/hypergate (public, MIT)
 Why: with a minor bump per PR, every PR had to reserve the next number, so PRs queued behind each other ("keep this draft until #137 lands") and a single blocked PR held up every release.
 
 The version is written in the files `scripts/bump-version.mjs` lists (root and daemon `package.json`, the daemon's `VERSION` constant, `apps/shell/Cargo.toml` + `Cargo.lock`, the plugin manifest, the marketplace entry and `server.json`). `npm run version:check` asserts they agree, and CI's stamping moves them all at once.
+
+`.github/CODEOWNERS` lists the files whose change can reach every user or every key: releases, updates, key storage, sign-in and the lockfiles. GitHub asks the owner to review a PR that touches one.
 
 New features land in `SPEC.md` with the **Release** column left as `next` until the nightly that ships them; fill it in afterwards if it matters.
 
@@ -1161,3 +1164,14 @@ Philip's rule: browser sign-in (OAuth) is the default way to connect anything; a
 - [x] **PR 3 (agent-facing): sign-in first** in `credential_request`, the missing-id refusal, agent instructions (block v4) and the skill. Tests: `sign-in-first.test.ts`, `smoke:features`. · Added: 2026-12-30 · Done: 2026-12-30
 - [ ] **PR 3 (manager UI): sign-in options first in the new-key form and Credentials > add, with a quiet "Use a key instead".** Design frames first (`nekko-designs/`, `../nekko-brain/nekko-designs/hypergate-new-key-request-design.html`). · Added: 2026-12-30
 - [x] **`#connect/<id>` deep link** for "Connect Gmail" buttons in other apps: `apps/web/src/lib/connect-link.ts`, tested in `apps/daemon/src/connect-link.test.ts`. · Added: 2026-12-30 · Done: 2026-12-30
+
+## The map: connect people to apps through Hypergate
+
+Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A with B's groups. · [spec](SPEC.md#34-ui-shipped)
+
+- [x] **Headline**: "Connect everything once. For Everyone." on hypergate.app. · Added: 2026-12-31 · Done: 2026-12-31
+- [x] **App access by agent**: typed method setup, shared and more restrictive MCP rules, independent key grants and scoped seven-day activity. Gateway discovery, execution and approvals use the same limits. Test coverage: `approvals.test.ts`, `store.test.ts` and isolated manager fixtures. Added and done: 2026-12-31.
+- [x] **Map, Apps, Agents and Tools**: the account rule and app model (`app-map.ts`), the layout (`map-layout.ts`), the map, the Apps list and an app's page, one Add search, missing tools reported by the app that needs them. Tests: `app-map.test.ts`, `map-layout.test.ts`, `connect-link.test.ts`. · Added: 2026-12-31 · Done: 2026-12-31
+- [x] **Rules per app**: Read, Change and Delete each Off, Ask or Allow. The gateway waits up to 50 seconds for a single-use decision. Tested in `smoke-features.mjs`. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
+- [x] **Commands ask each time**: per agent and key, Off, Ask each time or On. Both scoped handoff paths refuse if the OS cannot confirm. Native prompts still need a device check. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
+- [ ] **Several computers on one map**, and **the company map**: both need a sync service, and Philip's answers to the open questions in the company plan. · Added: 2026-12-31

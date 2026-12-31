@@ -1,0 +1,48 @@
+# Files whose change can reach every user or every stored key.
+# GitHub asks the owner to review a PR that touches one of these.
+# When a new file belongs to one of these groups, add it here.
+
+# Releases, and what builds them
+/.github/                               @ermish
+/scripts/build-*.mjs                    @ermish
+/scripts/bump-version.mjs               @ermish
+/scripts/nightly-version.mjs            @ermish
+/scripts/release-*.mjs                  @ermish
+/scripts/registry-server-json.mjs       @ermish
+/scripts/strip-authenticode.mjs         @ermish
+/packaging/                             @ermish
+/docs/release-signing-key.asc           @ermish
+
+# Updates
+/apps/daemon/src/updater.ts             @ermish
+/packages/core/src/update.ts            @ermish
+/packages/core/src/tool-updates.ts      @ermish
+/apps/shell/src/update.rs               @ermish
+/apps/shell/src/update/                 @ermish
+
+# Key storage, sign-in, and who may use a key
+/apps/daemon/src/vault.ts               @ermish
+/apps/daemon/src/lockdown.ts            @ermish
+/apps/daemon/src/security.ts            @ermish
+/apps/daemon/src/requests.ts            @ermish
+/apps/daemon/src/*-login.ts             @ermish
+/apps/daemon/src/login-requests.ts      @ermish
+/apps/daemon/src/signin-token.ts        @ermish
+/apps/daemon/src/new-key-desk.ts        @ermish
+/apps/daemon/src/ambient-*.ts           @ermish
+/apps/daemon/src/cloud-bridge.ts        @ermish
+/packages/core/src/lockdown.ts          @ermish
+/packages/core/src/credential*.ts       @ermish
+/packages/core/src/oauth*.ts            @ermish
+/packages/core/src/sign-in-first.ts     @ermish
+/packages/core/src/guard.ts             @ermish
+/packages/core/src/policy.ts            @ermish
+/apps/shell/src/secrets.rs              @ermish
+/apps/shell/src/authorize.rs            @ermish
+/apps/shell/src/sandbox.rs              @ermish
+/apps/shell/src/npm_approval.rs         @ermish
+/apps/shell/src/api.rs                  @ermish
+
+# Packages we depend on
+package-lock.json                       @ermish
+Cargo.lock                              @ermish

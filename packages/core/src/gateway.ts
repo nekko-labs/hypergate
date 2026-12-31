@@ -2,9 +2,9 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Implementation } from '@modelcontextprotocol/sdk/types.js';
 import { gatewayIdentity } from './identity.js';
 import type { Tool, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
-import type { ToolPolicy } from '@hypergate/shared';
+import type { ToolPolicy, AppRule } from '@hypergate/shared';
 import type { Supervisor } from './supervisor.js';
-import { isDestructive, toolAllowed, type ToolHints } from './policy.js';
+import { isDestructive, toolAllowed, type ToolHints, type ToolDecision } from './policy.js';
 import type { SecretGuard } from './guard.js';
 
 /** Separator between a server id and its tool name in the aggregated namespace. */
@@ -125,6 +125,13 @@ export const gatewayInstructions = (opts: { lockdown?: boolean } = {}): string =
   return `${GATEWAY_INSTRUCTIONS.slice(0, start)}${LOCKDOWN_CREDENTIALS}\n\n${tail}`;
 };
 
+/** What the host says about one app's rules (see shared/app-rules). */
+export interface GatewayRules {
+  ruleFor: (serverId: string, hints: ToolHints | undefined) => AppRule;
+  /** Hold a call until the person answers; `signal` aborts when the caller goes away. */
+  ask: (call: { serverId: string; tool: string; hints: ToolHints | undefined; args: unknown; signal: AbortSignal }) => Promise<ToolDecision>;
+}
+
 /**
  * Build the aggregating MCP gateway: one MCP server that fans out to every
  * ready managed server. Tools are namespaced `${serverId}__${tool}` and calls
@@ -136,6 +143,7 @@ export function createGateway(
   info: Implementation = gatewayIdentity('0.1.0'),
   opts: {
     caller?: string;
+    agentId?: string;
     allowServer?: (serverId: string) => boolean;
     builtins?: GatewayBuiltinTool[];
     /** Overrides the default instructions (see `gatewayInstructions`). */
@@ -144,6 +152,8 @@ export function createGateway(
     toolPolicy?: ToolPolicy;
     /** Refuses calls carrying a vault value and redacts them from results. */
     guard?: SecretGuard;
+    /** Per-app rules, applied after everything about the caller has passed. */
+    rules?: GatewayRules;
   } = {},
 ): Server {
   const server = new Server(info, { capabilities: { tools: {} }, instructions: opts.instructions ?? GATEWAY_INSTRUCTIONS });
@@ -166,7 +176,7 @@ export function createGateway(
     serverName: string,
     startedAt: number,
     args: unknown,
-    extra: { blocked?: 'policy' | 'secret'; destructive?: boolean } = {},
+    extra: { blocked?: 'policy' | 'secret'; destructive?: boolean; keyIds?: string[] } = {},
   ) =>
     (ok: boolean, bytesOut: number, error?: string): void =>
       supervisor.record({
@@ -175,6 +185,8 @@ export function createGateway(
         server: serverName,
         tool,
         client: caller,
+        ...(opts.agentId ? { agentId: opts.agentId } : {}),
+        ...(extra.keyIds ? { keyIds: extra.keyIds } : {}),
         ok,
         ms: Date.now() - startedAt,
         bytesIn: bytes(args),
@@ -205,6 +217,7 @@ export function createGateway(
           // A tool the caller may not call is not listed either: hiding it keeps
           // the agent from planning around something it will be refused.
           if (!toolAllowed(opts.toolPolicy, id, t.name, t.annotations).ok) continue;
+          if (opts.rules?.ruleFor(id, t.annotations) === 'off') continue;
           // Spread first, then override only what the namespace rewrites.
           // Everything a tool carries beyond name/description/inputSchema —
           // `annotations`, `outputSchema`, `icons`, `_meta` — belongs to the
@@ -233,7 +246,7 @@ export function createGateway(
     return { tools } as never;
   });
 
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const full = req.params.name;
     const idx = full.indexOf(NS);
     if (idx < 0) throw new Error(`Unknown tool "${full}" — expected "<server>${NS}<tool>".`);
@@ -247,12 +260,17 @@ export function createGateway(
     if (id === BUILTIN_NS) {
       const tool = builtins.find((t) => t.name === name);
       if (!tool) throw new Error(`Unknown tool "${full}".`);
+      const handoff: { keyIds?: string[] } = {};
       const startedAt = Date.now();
       const done = record(name, BUILTIN_NS, 'Hypergate', startedAt, args);
       try {
         const data = await tool.call(args as Record<string, unknown>);
         const res = { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
-        record(tool.recordAs?.(data) ?? name, BUILTIN_NS, 'Hypergate', startedAt, args)(true, bytes(res));
+        // Only a successful value handoff counts. Lockdown and sign-in responses are instructions.
+        if (name === 'credential_env' && data && typeof data === 'object' && 'value' in data && 'id' in data && typeof data.id === 'string') {
+          handoff.keyIds = [data.id];
+        }
+        record(tool.recordAs?.(data) ?? name, BUILTIN_NS, 'Hypergate', startedAt, args, handoff)(true, bytes(res));
         return res as never;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -281,6 +299,28 @@ export function createGateway(
       const why = `the arguments contain the value of vault credential "${leaked}"`;
       record(name, id, serverName, Date.now(), {}, { blocked: 'secret', destructive })(false, 0, why);
       throw new Error(`Blocked by Hypergate: ${why}. Keys in the vault are never sent to a server through a tool call.`);
+    }
+
+    // The app's own rules. Last, so the person is only asked about calls that
+    // would otherwise go through.
+    if (opts.rules) {
+      const refuse = (reason: string): never => {
+        record(name, id, serverName, Date.now(), args, { blocked: 'policy', destructive })(false, 0, reason);
+        throw new Error(reason);
+      };
+      const off = `Not permitted: "${full}" is turned off in Hypergate for every agent.`;
+      const rule = opts.rules.ruleFor(id, hints);
+      if (rule === 'off') refuse(off);
+      if (rule === 'ask') {
+        const answer = await opts.rules.ask({ serverId: id, tool: name, hints, args, signal: extra.signal });
+        if (!answer.ok) refuse(answer.reason);
+        // The wait can outlast the server, or the rule.
+        if (opts.rules.ruleFor(id, hints) === 'off') refuse(off);
+        if (extra.signal.aborted || supervisor.client(id) !== client || !allowed(id) ||
+            opts.rules.ruleFor(id, hintsFor(id, name)) !== 'ask' || opts.guard?.findInArgs(args)) {
+          refuse('The request changed or expired. Try again.');
+        }
+      }
     }
 
     const done = record(name, id, serverName, Date.now(), args, { destructive });
