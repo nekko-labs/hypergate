@@ -26,6 +26,18 @@ export const loginService = (input: unknown): LoginService | undefined => {
   return s === 'npm' || s === 'github' ? s : undefined;
 };
 
+/** A local grant is not a live check of the provider's permissions. */
+export function existingLogin(service: LoginService, agentId: string, credentialId: string) {
+  const { name, command } = LOGIN_SERVICES[service];
+  const guidance = service === 'github'
+    ? 'GitHub repository access is not verified. For a 403 or 404, check the repository path, account and token permissions on GitHub.'
+    : 'npm package permissions are not verified.';
+  return {
+    filed: false, allowed: true, credentialId, shown: 'none',
+    message: `No sign-in request filed. Hypergate already allows this agent to use the saved ${name} credential. ${guidance} Run through Hypergate: hypergate run --agent ${agentId} --with ${credentialId} -- ${command} ...`,
+  } as const;
+}
+
 const TTL_MS = 60 * 60 * 1000;
 const MAX_PENDING = 50;
 

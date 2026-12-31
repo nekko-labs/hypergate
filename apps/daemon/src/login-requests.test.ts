@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { LoginConfirmations, LoginRequestStore, loginService } from './login-requests.ts';
+import { LoginConfirmations, LoginRequestStore, existingLogin, loginService } from './login-requests.ts';
+
+describe('existingLogin', () => {
+  it('distinguishes a local grant from verified GitHub access', () => {
+    const result = existingLogin('github', 'editor', 'work');
+    expect(result).toMatchObject({ filed: false, allowed: true, credentialId: 'work', shown: 'none' });
+    expect(result.message).toContain('No sign-in request filed');
+    expect(result.message).toContain('repository access is not verified');
+    expect(result.message).toContain('hypergate run --agent editor --with work -- gh');
+  });
+
+  it('keeps npm advice specific to package access', () => {
+    const { message } = existingLogin('npm', 'editor', 'publish');
+    expect(message).toContain('npm package permissions are not verified');
+    expect(message).toContain('--with publish -- npm');
+    expect(message).not.toContain('GitHub');
+  });
+});
 
 describe('LoginRequestStore', () => {
   it('files one request per agent and service, counting retries and keeping the first ask', () => {
