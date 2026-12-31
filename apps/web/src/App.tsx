@@ -65,6 +65,7 @@ import {
   type MapApp,
 } from '@hypergate/shared';
 import { newKeyApi, api } from './api';
+import { keyUse, toolLabel } from './lib/key-use';
 import { AdviceNote } from './components/AdviceNote';
 import { NekkoLabsChip } from './components/NekkoLabsChip';
 import { Dialog } from './components/Dialog';
@@ -3456,7 +3457,8 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
   const maxSeries = stats ? Math.max(1, ...stats.series.map((b) => b.calls)) : 1;
   const maxServer = stats ? Math.max(1, ...stats.servers.map((s) => s.calls)) : 1;
   const maxClient = stats ? Math.max(1, ...stats.clients.map((c) => c.calls)) : 1;
-  const toolRanking = stats ? stats.servers.flatMap((server) => server.tools.map((tool) => ({ ...tool, server: server.name }))).sort((a, b) => b.calls - a.calls) : [];
+  const toolRanking = stats ? stats.servers.flatMap((server) => server.tools.map((tool) => ({ ...tool, label: toolLabel(server.serverId, tool.tool), server: server.name }))).sort((a, b) => b.calls - a.calls) : [];
+  const keys = keyUse(stats);
   const maxTool = Math.max(1, ...toolRanking.map((tool) => tool.calls));
   const risks = [
     ...(stats ? [
@@ -3504,6 +3506,11 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
         <div className="metric"><div className="m-val">{fmtBytes(stats?.bytesIn ?? 0)}</div><div className="m-label">data in</div></div>
         <div className="metric"><div className="m-val">{fmtBytes(stats?.bytesOut ?? 0)}</div><div className="m-label">data out</div></div>
       </div>
+      {keys.shown + keys.used > 0 && (
+        <p className="small muted key-use">
+          Keys: <b>{fmtNum(keys.used)}</b> used by a command, not shown to the agent. <b>{fmtNum(keys.shown)}</b> shown to an agent.
+        </p>
+      )}
 
       {hasData ? (
         <>
@@ -3539,7 +3546,7 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
                   </div>
                   <div className="bar-track" style={{ marginTop: 9 }}><div className="bar-fill" style={{ width: `${(s.calls / maxServer) * 100}%` }} /></div>
                   <div className="u-sub">
-                    {s.tools.slice(0, 6).map((t) => <span key={t.tool} className="chip mono">{t.tool} ·{t.calls}</span>)}
+                    {s.tools.slice(0, 6).map((t) => <span key={t.tool} className="chip mono" title={t.tool}>{toolLabel(s.serverId, t.tool)} ·{t.calls}</span>)}
                     <span style={{ marginLeft: 'auto' }}>{s.clients.length} client{s.clients.length === 1 ? '' : 's'} · last {fmtRel(s.lastUsed)}</span>
                   </div>
                 </div>
@@ -3564,7 +3571,7 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
           <div className="panel"><div className="list">
             {toolRanking.map((tool) => (
               <div key={`${tool.server}-${tool.tool}`} className="list-row">
-                <div className="row between wrap-gap"><div><span className="server-name mono">{tool.tool}</span><span className="small muted"> · {tool.server}</span></div><div className="u-metrics"><b>{fmtNum(tool.calls)}</b> calls · <span className={tool.errors ? 'danger' : 'muted'}>{tool.errors} errors</span></div></div>
+                <div className="row between wrap-gap"><div><span className={tool.label === tool.tool ? 'server-name mono' : 'server-name'} title={tool.tool}>{tool.label}</span><span className="small muted"> · {tool.server}</span></div><div className="u-metrics"><b>{fmtNum(tool.calls)}</b> calls · <span className={tool.errors ? 'danger' : 'muted'}>{tool.errors} errors</span></div></div>
                 <div className="bar-track" style={{ marginTop: 9 }}><div className="bar-fill" style={{ width: `${(tool.calls / maxTool) * 100}%` }} /></div>
               </div>
             ))}

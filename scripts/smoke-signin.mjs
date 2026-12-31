@@ -171,8 +171,9 @@ await fetch(`${BASE}/api/lockdown`, { method: 'POST', headers: master, body: JSO
 
 // Audited like any fetch.
 const usage = await (await fetch(`${BASE}/api/usage/events?limit=50`)).json();
-if (!usage.some((e) => e.tool === 'credential_env' && e.client === 'signin-agent' && e.ok)) fail(`the Google token fetch is not in the audit trail: ${JSON.stringify(usage.slice(0, 3))}`);
-ok('the fetch is recorded in usage like any credential fetch');
+if (!usage.some((e) => e.tool === 'credential_run' && e.client === 'signin-agent' && e.ok)) fail(`the Google token fetch is not in the audit trail: ${JSON.stringify(usage.slice(0, 3))}`);
+if (usage.some((e) => e.tool === 'credential_value')) fail('a sign-in is never shown to an agent, so it must not be counted as shown');
+ok('the fetch is recorded as a key used by a command');
 
 // Signed out: Google says the grant is dead. Exit 78 territory: not set up.
 const deadCheck = await resolveAs({ ids: ['gmail-work'], check: true });

@@ -6,7 +6,15 @@ Hypergate records every call that goes through the gateway. Nothing leaves your 
 
 Per call: time, server, tool, caller (agent name), success or error, latency, bytes in and out, and whether it was blocked (`policy` or `secret`) or could change something (`destructive`). Argument and result contents are not stored.
 
-Vault events are recorded too: credential fetches, `hypergate run` injections, grants, reveals and refusals.
+Vault events are recorded too: credential fetches, `hypergate run` injections, grants, reveals and refusals. A key is counted by how it was handed over:
+
+| Tool name in the log | What happened |
+| --- | --- |
+| `credential_value` | The value was returned to an agent. |
+| `credential_run` | `hypergate run` put the key into one command, without showing it to the agent. |
+| `credential_env_line` | The agent asked for a key and got the `hypergate run` line instead (lockdown, or a browser sign-in). |
+
+A refused request keeps the name `credential_env`. So do events from before this split, which mix all three, and Analytics leaves them out of both counts.
 
 ## Where
 

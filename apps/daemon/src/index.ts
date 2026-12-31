@@ -1350,6 +1350,9 @@ const defaultProgramsOf = (row: CredentialMeta): string[] =>
     KNOWN_CLIS.find((c) => c.id === id)?.command,
   );
 
+/** A key put into one command by `hypergate run`, counted apart from a value returned to an agent. */
+const KEY_RUN = 'credential_run';
+
 /** A lockdown refusal, in analytics beside every other vault door. */
 const recordLockdownRefusal = (tool: string, client: string, error: string): void =>
   supervisor.record({
@@ -1470,6 +1473,10 @@ const credentialBuiltins = (
         properties: { id: { type: 'string', description: 'Credential id, from credentials_list' } },
         required: ['id'],
       },
+      // Lockdown and browser sign-ins answer with a command to run, not a key.
+      // `credential_env` itself is left to refusals and to events from before the
+      // split, which mixed keys shown with keys used.
+      recordAs: (data) => ('env' in (data as object) ? 'credential_value' : 'credential_env_line'),
       call: async (args) => {
         const id = String(args.id ?? '').trim();
         const row = vault.get(id);
@@ -4045,12 +4052,12 @@ if (STDIO_MODE) {
             candidates,
           });
           if (!verdict.ok) {
-            recordLockdownRefusal('credential_env', caller, verdict.error);
+            recordLockdownRefusal(KEY_RUN, caller, verdict.error);
             return json(res, verdict.status, { error: verdict.error, code: verdict.code });
           }
           const pathError = programPathError(String(body.program), verdict.program, resolveOnPath);
           if (pathError) {
-            recordLockdownRefusal('credential_env', caller, pathError);
+            recordLockdownRefusal(KEY_RUN, caller, pathError);
             return json(res, 403, { error: pathError, code: 'program_mismatch' });
           }
           wanted = verdict.ids;
@@ -4062,7 +4069,7 @@ if (STDIO_MODE) {
             const names = wanted.map((id) => shell.consentSafeName(vault.get(id)?.name ?? id));
             const gate = await requirePresence(
               runReason(shell.consentSafeName(verdict.program), names),
-              'credential_env',
+              KEY_RUN,
               caller,
             );
             if (!gate.ok) return json(res, gate.status, gate.body);
@@ -4130,7 +4137,7 @@ if (STDIO_MODE) {
             at: new Date().toISOString(),
             serverId: BUILTIN_NS,
             server: 'Hypergate',
-            tool: 'credential_env',
+            tool: KEY_RUN,
             client: caller,
             agentId: runner?.id,
             keyIds: used,

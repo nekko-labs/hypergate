@@ -105,6 +105,10 @@ Same as the org: spec is the product source of truth, plan is broken-down-first,
 
 Mirror of Part 1 §5. `[x]` = shipped per the prior plan · `[ ]` = open.
 
+## Keys shown and keys used, counted apart
+
+- [x] **Separate names in the log**: `/api/credentials/resolve` records `credential_run`, and `GatewayBuiltinTool.recordAs` lets the `credential_env` tool record a returned value as `credential_value` and an answer without one as `credential_env_line`. Analytics labels come from `apps/web/src/lib/key-use.ts`. · [spec](SPEC.md#36-usage-analytics-shipped) · Added: 2026-12-30 · Done: 2026-12-30
+
 ## Connector search (#219)
 
 - [x] 2026-12-29, implemented in source: [Connector discovery](SPEC.md) uses read-only MCP metadata and the caller's filtered action snapshot, never a second install path. Verified permission revocation with the isolated echo server. Copy reviewed source to Nekko Agent with its offline sync script.
