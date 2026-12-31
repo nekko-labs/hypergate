@@ -121,6 +121,7 @@ import { CredentialRequestStore } from './requests.ts';
 import { NewKeyDesk } from './new-key-desk.ts';
 import { ServerInstallRequestStore } from './server-requests.ts';
 import { CliInstallRequestStore } from './cli-requests.ts';
+import { refreshInstallPath } from './installed-path.ts';
 import { CliJobRunner } from './cli-jobs.ts';
 import { probeCliManager, resolveCliUpgrade } from './cli-upgrade.ts';
 import { GithubLogin } from './github-login.ts';
@@ -1626,6 +1627,15 @@ const credentialBuiltins = (
 const cliJobs = new CliJobRunner(() => {
   cliMemo = undefined;
   connectMemo = undefined;
+}, async job => {
+  const tool = knownCli(job.cliId);
+  await refreshInstallPath(tool?.command ?? '');
+  // Arbitrary registry packages need not expose a binary with the package name.
+  if (!tool) return undefined;
+  const file = await probeCliManager(tool.command);
+  if (!file) return job.name + ' installer exited successfully, but ' + tool.command +
+    ' did not pass its version check. Check PATH or try another install method.';
+  return undefined;
 });
 
 /**

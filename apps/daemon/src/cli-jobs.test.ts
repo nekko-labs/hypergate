@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CliJob } from '@hypergate/shared';
-import { CliJobRunner } from './cli-jobs.ts';
+import { appendInstallDirs } from './installed-path.ts';
+import { CliJobRunner, vendorPowerShell } from './cli-jobs.ts';
 
 // Real spawns of this test's own node binary: the runner's job is process
 // plumbing, so the tests exercise the real thing instead of a mock child.
@@ -22,6 +23,23 @@ const finished = (runner: CliJobRunner, id: string, timeoutMs = 10_000): Promise
   });
 
 describe('CliJobRunner', () => {
+  it('requires a verified executable even after a zero exit', async () => {
+    const runner = new CliJobRunner(undefined, async () => 'Not installed');
+    const job = runner.start({ cliId: 'demo', name: 'Demo', action: 'install', command: 'demo', argv: [node, '-e', 'process.exit(0)'] });
+    expect(await finished(runner, job.id)).toMatchObject({ status: 'failed', exitCode: 0, error: 'Not installed' });
+  });
+
+  it('keeps existing search order and adds only fresh absolute directories', () => {
+    expect(appendInstallDirs('C:\\tools', ['C:\\TOOLS', 'C:\\New Tools', '.', 'X:\\gone'], true, p => !String(p).includes('gone')))
+      .toBe('C:\\tools;C:\\New Tools');
+    expect(appendInstallDirs('/bin', ['/bin', '/new', 'relative'], false, () => true)).toBe('/bin:/new');
+  });
+
+  it('runs a vendor pipeline as one terminating PowerShell command without cmd', () => {
+    const cmd = vendorPowerShell('powershell -c "iwr https://fly.io/install.ps1 -useb | iex"');
+    expect(cmd.file).toBe('powershell.exe');
+    expect(cmd.args.at(-1)).toBe("$ErrorActionPreference = 'Stop'; iwr https://fly.io/install.ps1 -useb | iex");
+  });
   it('captures output line by line and reports success', async () => {
     const runner = new CliJobRunner();
     const job = runner.start({

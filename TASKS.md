@@ -1182,3 +1182,8 @@ Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A
 - [x] **Rules per app**: Read, Change and Delete each Off, Ask or Allow. The gateway waits up to 50 seconds for a single-use decision. Tested in `smoke-features.mjs`. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
 - [x] **Commands ask each time**: per agent and key, Off, Ask each time or On. Both scoped handoff paths refuse if the OS cannot confirm. Native prompts still need a device check. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
 - [ ] **Several computers on one map**, and **the company map**: both need a sync service, and Philip's answers to the open questions in the company plan. · Added: 2026-12-31
+
+## CLI verification
+
+- [x] Refresh PATH and verify curated installs. Exercise native Windows process arguments and isolate autostart tests from installed launchers.
+- [ ] Verify an actual Fly installation on a clean Windows VM.
