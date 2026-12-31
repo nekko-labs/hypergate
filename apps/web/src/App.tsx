@@ -1007,6 +1007,7 @@ export function App() {
                 <button
                   className={view === item ? 'active' : ''}
                   aria-label={VIEW_LABELS[item]}
+                  title={view === 'map' ? VIEW_LABELS[item] : undefined}
                   aria-current={view === item ? 'page' : undefined}
                   onClick={() => openView(item)}
                 >

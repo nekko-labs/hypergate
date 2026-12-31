@@ -48,9 +48,10 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
   useLayoutEffect(() => {
     const el = board.current;
     if (!el) return;
-    const read = (): void => setBox({ w: el.clientWidth, h: el.clientHeight });
-    read();
-    const ro = new ResizeObserver(read);
+    // Measure the usable area, excluding the floating navigation inset.
+    const ro = new ResizeObserver(([{ contentRect }]) => {
+      setBox({ w: contentRect.width, h: contentRect.height });
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -87,7 +88,7 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      zoomRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left, e.clientY - r.top);
+      zoomRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left - parseFloat(getComputedStyle(el).paddingLeft), e.clientY - r.top);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
