@@ -229,6 +229,8 @@ describe('repairing a login item left behind by an update or a move', () => {
 
   it('refuses to write a command that is stale itself (a test run)', async () => {
     const autostart = await load();
+    // Exclude installed launchers without touching the host's registration.
+    process.env.PATH = home;
     // Under vitest the last-resort launch command is the test worker.
     delete process.env.VITEST;
     expect(autostart.staleReason(autostart.startupCommand() ?? '')).toBeDefined();

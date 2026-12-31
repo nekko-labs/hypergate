@@ -31,6 +31,15 @@ const HISTORY_CAP = 20;
 const TIMEOUT_MS = 15 * 60_000;
 const WIN = process.platform === 'win32';
 
+/** Only the already allowlisted PowerShell pipeline. Never hand it to a second shell. */
+export function vendorPowerShell(command: string) {
+  const match = /^powershell( -ExecutionPolicy ByPass)? -c "([^"\r\n]+)"$/.exec(command);
+  if (!match) throw new Error('Invalid curated PowerShell command');
+  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive',
+    ...(match[1] ? ['-ExecutionPolicy', 'ByPass'] : []), '-Command',
+    "$ErrorActionPreference = 'Stop'; " + match[2]] };
+}
+
 interface JobRecord {
   job: CliJob;
   child?: ReturnType<typeof spawn>;
@@ -44,7 +53,10 @@ export class CliJobRunner {
   // `--experimental-strip-types`, which cannot express those.
   private onDone?: (job: CliJob) => void;
 
-  constructor(onDone?: (job: CliJob) => void) {
+  private verify?: (job: CliJob) => Promise<string | undefined>;
+
+  constructor(onDone?: (job: CliJob) => void, verify?: (job: CliJob) => Promise<string | undefined>) {
+    this.verify = verify;
     this.onDone = onDone;
   }
 
@@ -91,11 +103,11 @@ export class CliJobRunner {
     const [file, ...args] = opts.argv;
     // A curated vendor script is a pipeline, so it needs an interpreter; every
     // other job is an argv list spawned with no shell at all.
-    const resolved = opts.action === 'upgrade'
+    const resolved = opts.action === 'upgrade' || (!opts.script && /\.(exe|com)$/i.test(file))
       ? managerInvocation(file, args)
       : opts.script
       ? WIN
-        ? { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', opts.command] }
+        ? vendorPowerShell(opts.command)
         : { file: '/bin/sh', args: ['-c', opts.command] }
       : WIN
         ? // Windows package managers are .cmd shims Node refuses to spawn directly.
@@ -132,10 +144,18 @@ export class CliJobRunner {
     child.stdout?.on('data', push);
     child.stderr?.on('data', push);
     child.on('error', (e) => this.finish(record, 'failed', undefined, e.message));
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       if (job.status !== 'running') return; // spawn error already finished it
       if (record.killed) this.finish(record, job.error ? 'failed' : 'killed', code ?? undefined, job.error);
-      else this.finish(record, code === 0 ? 'succeeded' : 'failed', code ?? undefined);
+      else if (code !== 0) this.finish(record, 'failed', code ?? undefined, 'Command exited with ' + (code ?? 'no status'));
+      else if (this.verify && (job.action === 'install' || job.action === 'repair' || job.action === 'upgrade')) {
+        clearTimeout(record.timer);
+        let problem: string | undefined;
+        try { problem = await this.verify(snapshot(job)); }
+        catch { problem = 'Could not verify the installation. Check the tool before retrying.'; }
+        if (record.killed) this.finish(record, 'killed', code);
+        else this.finish(record, problem ? 'failed' : 'succeeded', code, problem);
+      } else this.finish(record, 'succeeded', code);
     });
     return snapshot(job);
   }

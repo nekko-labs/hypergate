@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+// The shell/stub helpers operate on POSIX paths even on a Windows test host.
+import { posix } from 'node:path';
+const { delimiter, join } = posix;
 
 /**
  * Recovering the user's real `PATH` when the OS started the daemon.
