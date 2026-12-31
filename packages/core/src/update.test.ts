@@ -96,7 +96,8 @@ describe('updatePlan', () => {
 
     const win = updatePlan('installer', '0.12.0', 'win32');
     expect(win.canApply).toBe(true);
-    expect(win.note).toContain('signed installer');
+    expect(win.note).toContain('updates itself in place');
+    expect(win.note).toContain('signed release');
     expect(win.note).toContain('start-at-login');
     // Nothing for the person to run: the app does it.
     expect(win.command).toBeUndefined();

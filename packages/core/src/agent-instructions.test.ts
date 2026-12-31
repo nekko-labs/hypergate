@@ -28,6 +28,11 @@ describe('renderInstructionsBlock', () => {
     expect(block).toContain('hypergate run --agent claude-code -- <command>');
   });
 
+  it('sends git through hypergate run and rules out a global git helper', () => {
+    expect(block).toContain('`hypergate run --agent claude-code -- git <command>`');
+    expect(block).toContain('Never run `gh auth setup-git`');
+  });
+
   it('never contains an em dash, and no token-shaped strings', () => {
     expect(block).not.toContain('\u2014');
     expect(block).not.toMatch(/[0-9a-f]{32,}/);

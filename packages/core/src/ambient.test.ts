@@ -391,3 +391,49 @@ describe('the API shape', () => {
     expect(paths).toContain('C:\\Users\\u\\_netrc');
   });
 });
+
+describe('git credential helper (gh auth setup-git)', () => {
+  // What `gh auth setup-git` wrote on a Windows machine on 2026-12-20.
+  const setupGit = [
+    '[user]',
+    '\tname = me',
+    '[credential "https://github.com"]',
+    '\thelper = ',
+    "\thelper = !'C:\\\\Program Files\\\\GitHub CLI\\\\gh.EXE' auth git-credential",
+    '[credential "https://gist.github.com"]',
+    '\thelper = ',
+    '\thelper = !gh auth git-credential',
+    '[credential]',
+    '\thelper = manager',
+  ].join('\n');
+
+  it('finds each gh helper, with the command that removes it, and imports nothing', () => {
+    const hits = byRule(scanAmbient(ctxWith({ [`${HOME}/.gitconfig`]: setupGit })), 'git-credential-helper');
+    expect(hits.map((h) => h.detail)).toEqual([
+      'credential.https://github.com.helper → gh auth git-credential',
+      'credential.https://gist.github.com.helper → gh auth git-credential',
+    ]);
+    expect(hits[0]).toMatchObject({ importable: false, removal: 'manual', service: 'github', location: `${HOME}/.gitconfig` });
+    expect(hits[0].manualStep).toContain('git config --global --unset-all credential.https://github.com.helper');
+    expect(hits[0].value).toBeUndefined();
+  });
+
+  it("also flags Hypergate's own helper written into config, and reads GIT_CONFIG_GLOBAL and the XDG file", () => {
+    const own = "[credential]\n\thelper = !'/opt/hypergate/hypergate' git-credential\n";
+    expect(byRule(scanAmbient(ctxWith({ '/cfg/git': own }, { GIT_CONFIG_GLOBAL: '/cfg/git' })), 'git-credential-helper')[0].detail).toBe(
+      'credential.helper → hypergate git-credential',
+    );
+    expect(byRule(scanAmbient(ctxWith({ [`${HOME}/.config/git/config`]: '[credential]\nhelper = !gh auth git-credential' })), 'git-credential-helper')).toHaveLength(1);
+  });
+
+  it('ignores other helpers and gh mentioned outside a credential section', () => {
+    const text = '[credential]\n\thelper = manager\n\thelper = store\n[alias]\n\thelper = !gh auth git-credential\n';
+    expect(byRule(scanAmbient(ctxWith({ [`${HOME}/.gitconfig`]: text })), 'git-credential-helper')).toEqual([]);
+  });
+
+  it('is watched: both global config files are among the paths', () => {
+    const paths = ambientPaths({ home: HOME, platform: 'linux', env: {} });
+    expect(paths).toContain(`${HOME}/.gitconfig`);
+    expect(paths).toContain(`${HOME}/.config/git/config`);
+  });
+});

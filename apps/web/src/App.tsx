@@ -65,6 +65,7 @@ import {
   type MapApp,
 } from '@hypergate/shared';
 import { newKeyApi, api } from './api';
+import { keyUse, toolLabel } from './lib/key-use';
 import { AdviceNote } from './components/AdviceNote';
 import { NekkoLabsChip } from './components/NekkoLabsChip';
 import { Dialog } from './components/Dialog';
@@ -1393,8 +1394,8 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
   const canOpen = offered || busy || failed;
   const expanded = canOpen && open;
   const latest = info?.latest ?? progress?.version;
-  const label = ready ? 'Ready to install' : offered ? 'Update available' : failed ? 'Update failed'
-    : stage === 'installing' ? 'Installing' : 'Downloading';
+  // One word for the whole job, fetch included: it is an update, not a download.
+  const label = ready ? 'Ready to update' : offered ? 'Update available' : failed ? 'Update failed' : 'Updating';
 
   useEffect(() => {
     if (!canOpen) setOpen(false);
@@ -1464,9 +1465,8 @@ function VersionBox({ version, u, onOpenUpdates }: { version: string; u: Updater
               <button className="btn sm" onClick={() => { setOpen(false); onOpenUpdates(); }}>Details</button>
             </> : <>
               {!info?.canApply ? <button className="btn sm btn-accent" onClick={() => { setOpen(false); onOpenUpdates(); }}>How to update</button>
-                : <button className="btn sm btn-primary" onClick={() => void u.install()}>{ready ? 'Install & restart' : 'Download & install'}</button>}
-              {info?.canApply && !ready && <button className="btn sm" disabled={!info.canDownload}
-                title={info.downloadSize ? fmtBytes(info.downloadSize) : undefined} onClick={() => void u.download()}>Download only</button>}
+                : <button className="btn sm btn-primary" onClick={() => void u.install()}
+                  title={info.downloadSize && !ready ? fmtBytes(info.downloadSize) : undefined}>{ready ? 'Restart to update' : 'Update'}</button>}
               <button className="btn sm btn-ghost" onClick={() => void u.skip()}>Skip</button>
             </>}
           </footer>}
@@ -3299,11 +3299,11 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
   const skipped = info.skipped && info.skipped === info.latest;
 
   const headline = busy
-    ? `${stage === 'downloading' ? 'Downloading' : 'Installing'} Hypergate ${progress?.version ?? info.latest}`
+    ? `Updating to Hypergate ${progress?.version ?? info.latest}`
     : stage === 'installed'
       ? `Updated to Hypergate ${version}`
       : stage === 'staged'
-        ? `Hypergate ${info.latest} is downloaded and ready to install`
+        ? `Hypergate ${info.latest} is ready: restart to finish updating`
         : info.updateAvailable
           ? `Hypergate ${info.latest} is available`
           : info.latest
@@ -3319,7 +3319,7 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
           {info.latest && !info.updateAvailable && <> · latest is <b>v{info.latest}</b></>}
           {' · '}
           {CHANNEL_LABEL[info.channel]}
-          {info.downloadSize && info.updateAvailable && <> · {fmtBytes(info.downloadSize)} download</>}
+          {info.downloadSize && info.updateAvailable && <> · {fmtBytes(info.downloadSize)}</>}
           {info.checkedAt && <> · checked {fmtRel(info.checkedAt)}</>}
         </div>
         {!info.latest && (
@@ -3336,7 +3336,7 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
             <div className="small muted" style={{ marginTop: 5 }}>
               {stage === 'downloading' ? (
                 <>
-                  {progress?.file ?? 'package'} · {fmtBytes(progress?.received ?? 0)}
+                  {fmtBytes(progress?.received ?? 0)}
                   {progress?.total ? ` of ${fmtBytes(progress.total)}` : ''}
                 </>
               ) : (
@@ -3367,16 +3367,13 @@ function UpdateRow({ u, version }: { u: Updater; version: string }) {
         )}
         {info.updateAvailable && info.canApply && !busy && (
           <>
-            {stage !== 'staged' && info.canDownload && (
-              <button className="btn sm" onClick={() => void u.download()}>Download only</button>
-            )}
             {skipped ? (
               <button className="btn sm" onClick={() => void u.unskip()}>Un-skip</button>
             ) : (
               <button className="btn sm btn-ghost" onClick={() => void u.skip()}>Skip</button>
             )}
             <button className="btn btn-primary" onClick={() => void u.install()}>
-              {stage === 'staged' ? 'Install & restart' : 'Download & install'}
+              {stage === 'staged' ? 'Restart to update' : 'Update'}
             </button>
           </>
         )}
@@ -3460,7 +3457,8 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
   const maxSeries = stats ? Math.max(1, ...stats.series.map((b) => b.calls)) : 1;
   const maxServer = stats ? Math.max(1, ...stats.servers.map((s) => s.calls)) : 1;
   const maxClient = stats ? Math.max(1, ...stats.clients.map((c) => c.calls)) : 1;
-  const toolRanking = stats ? stats.servers.flatMap((server) => server.tools.map((tool) => ({ ...tool, server: server.name }))).sort((a, b) => b.calls - a.calls) : [];
+  const toolRanking = stats ? stats.servers.flatMap((server) => server.tools.map((tool) => ({ ...tool, label: toolLabel(server.serverId, tool.tool), server: server.name }))).sort((a, b) => b.calls - a.calls) : [];
+  const keys = keyUse(stats);
   const maxTool = Math.max(1, ...toolRanking.map((tool) => tool.calls));
   const risks = [
     ...(stats ? [
@@ -3508,6 +3506,11 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
         <div className="metric"><div className="m-val">{fmtBytes(stats?.bytesIn ?? 0)}</div><div className="m-label">data in</div></div>
         <div className="metric"><div className="m-val">{fmtBytes(stats?.bytesOut ?? 0)}</div><div className="m-label">data out</div></div>
       </div>
+      {keys.shown + keys.used > 0 && (
+        <p className="small muted key-use">
+          Keys: <b>{fmtNum(keys.used)}</b> used by a command, not shown to the agent. <b>{fmtNum(keys.shown)}</b> shown to an agent.
+        </p>
+      )}
 
       {hasData ? (
         <>
@@ -3543,7 +3546,7 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
                   </div>
                   <div className="bar-track" style={{ marginTop: 9 }}><div className="bar-fill" style={{ width: `${(s.calls / maxServer) * 100}%` }} /></div>
                   <div className="u-sub">
-                    {s.tools.slice(0, 6).map((t) => <span key={t.tool} className="chip mono">{t.tool} ·{t.calls}</span>)}
+                    {s.tools.slice(0, 6).map((t) => <span key={t.tool} className="chip mono" title={t.tool}>{toolLabel(s.serverId, t.tool)} ·{t.calls}</span>)}
                     <span style={{ marginLeft: 'auto' }}>{s.clients.length} client{s.clients.length === 1 ? '' : 's'} · last {fmtRel(s.lastUsed)}</span>
                   </div>
                 </div>
@@ -3568,7 +3571,7 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
           <div className="panel"><div className="list">
             {toolRanking.map((tool) => (
               <div key={`${tool.server}-${tool.tool}`} className="list-row">
-                <div className="row between wrap-gap"><div><span className="server-name mono">{tool.tool}</span><span className="small muted"> · {tool.server}</span></div><div className="u-metrics"><b>{fmtNum(tool.calls)}</b> calls · <span className={tool.errors ? 'danger' : 'muted'}>{tool.errors} errors</span></div></div>
+                <div className="row between wrap-gap"><div><span className={tool.label === tool.tool ? 'server-name mono' : 'server-name'} title={tool.tool}>{tool.label}</span><span className="small muted"> · {tool.server}</span></div><div className="u-metrics"><b>{fmtNum(tool.calls)}</b> calls · <span className={tool.errors ? 'danger' : 'muted'}>{tool.errors} errors</span></div></div>
                 <div className="bar-track" style={{ marginTop: 9 }}><div className="bar-fill" style={{ width: `${(tool.calls / maxTool) * 100}%` }} /></div>
               </div>
             ))}
