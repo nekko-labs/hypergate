@@ -1458,7 +1458,7 @@ pub fn management_json(command: &Command) -> Result<Value, String> {
                 AppTarget::Cli(id) => return install_cli_json(&id, *run),
                 AppTarget::Mcp(entry) => entry,
             };
-            let config = build_add_config(entry.as_ref(), &options, &|k| std::env::var(k).ok())?;
+            let config = build_add_config(entry.as_deref(), &options, &|k| std::env::var(k).ok())?;
             api::add_server(&config)
         }
         Command::Rm { id } => {
@@ -2002,7 +2002,7 @@ fn resolve_add_entry(entry: Option<RegistryEntry>, opts: &mut AddOptions) -> Res
 }
 
 enum AppTarget {
-    Mcp(Option<RegistryEntry>),
+    Mcp(Option<Box<RegistryEntry>>),
     Cli(String),
 }
 
@@ -2082,7 +2082,7 @@ fn resolve_app(target: &str, connector: Option<&str>, run: bool, opts: &mut AddO
         return Err("provide an app name or id".into());
     }
     if !cli && let Some(entry) = curated_mcp(target, api::registry()?)? {
-        return resolve_add_entry(Some(entry), opts).map(AppTarget::Mcp);
+        return resolve_add_entry(Some(entry), opts).map(|e| AppTarget::Mcp(e.map(Box::new)));
     }
     if cli || (connector.is_none() && !server_flags) {
         if let Some(id) = curated_cli(target, &api::cli_catalog()?)? {
@@ -2096,7 +2096,7 @@ fn resolve_app(target: &str, connector: Option<&str>, run: bool, opts: &mut AddO
     }
     let entry = public_entry(target)?
         .ok_or_else(|| format!("no MCP entry for {target}; try hypergate search {target} or --command <cmd>"))?;
-    resolve_add_entry(Some(entry), opts).map(AppTarget::Mcp)
+    resolve_add_entry(Some(entry), opts).map(|e| AppTarget::Mcp(e.map(Box::new)))
 }
 
 pub fn add(target: &str, connector: Option<&str>, run: bool, opts: &AddOptions) -> Result<ExitCode, String> {
@@ -2118,7 +2118,7 @@ pub fn add(target: &str, connector: Option<&str>, run: bool, opts: &AddOptions) 
         }
     }
 
-    let config = build_add_config(entry.as_ref(), &opts, &|k| std::env::var(k).ok())?;
+    let config = build_add_config(entry.as_deref(), &opts, &|k| std::env::var(k).ok())?;
     let id = config.get("id").and_then(Value::as_str).unwrap_or(target).to_string();
     let reply = api::add_server(&config)?;
 
