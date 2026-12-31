@@ -157,3 +157,11 @@ test('each docs Markdown file is served with a Link header to its HTML canonical
       `vercel.json: ${path} must have ${expected[0] || 'no Link header'}`);
   }
 }));
+
+test('Docker alternative uses the existing canonical and the local-server setup CTA', () => {
+  const html = readFileSync(new URL('../dist/compare/docker-mcp-toolkit/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<link rel="canonical" href="https:\/\/hypergate\.app\/compare\/docker-mcp-toolkit\/">/);
+  assert.match(html, /<h1>Do you need Docker to share MCP servers\?<\/h1>/);
+  assert.match(html, /<h2>Try one read-only tool<\/h2>/);
+  assert.match(html, /href="\/docs\/servers\/#add-a-server">Connect your first local server/);
+});

@@ -47,6 +47,8 @@ Remote first-party servers that support OAuth (GitHub, Context7, ...) add with o
 
 Set a default at setup. Override it per server.
 
+Compare the [Docker MCP Gateway and Hypergate setups](/compare/docker-mcp-toolkit/) before choosing a runtime.
+
 ## Run and inspect
 
 ```bash
