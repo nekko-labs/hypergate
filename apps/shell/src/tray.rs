@@ -14,7 +14,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tao::event::{Event, WindowEvent};
@@ -362,8 +362,21 @@ pub fn run(with_window: bool) -> Result<(), String> {
         start_readiness(window_proxy.clone(), pid);
     }
 
+    let mut pending_size: Option<(Instant, (u32, u32))> = None;
     event_loop.run(move |event, target, control_flow| {
+        // Coalesce drag events, but flush the final normal size on a quick exit.
         *control_flow = ControlFlow::Wait;
+        if let Some((deadline, size)) = pending_size {
+            if Instant::now() >= deadline || matches!(event, Event::LoopDestroyed) {
+                let path = crate::paths::data_dir().join("window-size.json");
+                if let Ok(bytes) = serde_json::to_vec(&size) {
+                    let _ = std::fs::write(path, bytes);
+                }
+                pending_size = None;
+            } else {
+                *control_flow = ControlFlow::WaitUntil(deadline);
+            }
+        }
 
         match event {
             // The tray must be created after the event loop is running (macOS).
@@ -473,6 +486,11 @@ pub fn run(with_window: bool) -> Result<(), String> {
                 if let Some(w) = &window
                     && w.id() == window_id
                 {
+                    if let Some(size) = w.normal_size() {
+                        let deadline = Instant::now() + Duration::from_millis(300);
+                        pending_size = Some((deadline, size));
+                        *control_flow = ControlFlow::WaitUntil(deadline);
+                    }
                     w.notify_window_state();
                 }
             }

@@ -8,6 +8,8 @@ import react from '@vitejs/plugin-react';
 // own HYPERGATE_DIR) you have to be able to point the UI somewhere else without
 // editing this file.
 export default defineConfig({
+  // Hoisted Markdown renderer must share the workspace's React instance.
+  resolve: { dedupe: ['react'] },
   plugins: [react()],
   server: {
     port: Number(process.env.HYPERGATE_DEV_PORT ?? 5180),
