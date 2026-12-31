@@ -1,5 +1,7 @@
 # Install and update
 
+Install Hypergate with a standalone download for Windows, macOS (Apple silicon), or Linux, or use npm if you already have Node.js. Then [connect your AI client](connect.md) to the running gateway.
+
 ## Installer
 
 Download from the [latest release](https://github.com/nekko-labs/hypergate/releases/latest) or [hypergate.app](https://hypergate.app). No other dependencies (Node is not needed).

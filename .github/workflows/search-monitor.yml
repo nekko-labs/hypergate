@@ -1,0 +1,44 @@
+name: Production search monitor
+
+on:
+  schedule:
+    - cron: '23 15 * * 1' # Monday, 15:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-search-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test monitors
+        run: node --test scripts/search-monitor*.test.mjs
+      - name: Prepare manual AI worksheet (no provider calls)
+        run: >-
+          node scripts/search-monitor-ai.mjs template 'ChatGPT Search,Claude with web search,Perplexity'
+          'Fresh chat; default model; web search on' > "$RUNNER_TEMP/search-monitor-ai-worksheet.json"
+      - name: Check public production pages
+        id: production
+        run: node scripts/search-monitor.mjs "$RUNNER_TEMP/search-monitor-seo-report.json"
+      - name: Upload report and blank AI worksheet
+        if: ${{ !cancelled() && steps.production.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-search-monitor-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/search-monitor-seo-report.json
+            ${{ runner.temp }}/search-monitor-ai-worksheet.json
+          if-no-files-found: error
+          retention-days: 90

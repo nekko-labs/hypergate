@@ -1,0 +1,35 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/index\\.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/:directory(docs|privacy|terms)(/index\\.html)?",
+      "destination": "/:directory/",
+      "permanent": true
+    },
+    {
+      "source": "/docs/:slug(agents|audit|claude-code|cli|codex|configuration|connect|credentials|cursor|gateway-tools|install|integrate|licenses|lockdown|mcp-gateway|permissions|restrict-tools|servers|share-servers|verify|vs-code)(/index\\.html)?",
+      "destination": "/docs/:slug/",
+      "permanent": true
+    },
+    {
+      "source": "/compare/:slug(composio|docker-mcp-toolkit|toolhive)(/index\\.html)?",
+      "destination": "/compare/:slug/",
+      "permanent": true
+    }
+  ],
+  "headers": [
+    {
+      "source": "/docs/index\\.md",
+      "headers": [{ "key": "Link", "value": "<https://hypergate.app/docs/>; rel=\"canonical\"" }]
+    },
+    {
+      "source": "/docs/:slug((?!index\\.md$)[a-z0-9-]+)\\.md",
+      "headers": [{ "key": "Link", "value": "<https://hypergate.app/docs/:slug/>; rel=\"canonical\"" }]
+    }
+  ]
+}

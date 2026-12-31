@@ -2,13 +2,11 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://hypergate.app/</loc>
-    <lastmod>2026-08-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>https://hypergate.app/release-notes.html</loc>
-    <lastmod>2026-08-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -16,6 +14,13 @@
   <url><loc>https://hypergate.app/docs/</loc></url>
   <url><loc>https://hypergate.app/docs/install/</loc></url>
   <url><loc>https://hypergate.app/docs/connect/</loc></url>
+  <url><loc>https://hypergate.app/docs/claude-code/</loc></url>
+  <url><loc>https://hypergate.app/docs/codex/</loc></url>
+  <url><loc>https://hypergate.app/docs/cursor/</loc></url>
+  <url><loc>https://hypergate.app/docs/vs-code/</loc></url>
+  <url><loc>https://hypergate.app/docs/mcp-gateway/</loc></url>
+  <url><loc>https://hypergate.app/docs/share-servers/</loc></url>
+  <url><loc>https://hypergate.app/docs/restrict-tools/</loc></url>
   <url><loc>https://hypergate.app/docs/servers/</loc></url>
   <url><loc>https://hypergate.app/docs/permissions/</loc></url>
   <url><loc>https://hypergate.app/docs/credentials/</loc></url>

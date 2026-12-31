@@ -91,8 +91,8 @@ code change.
 
 ### 3. MCP registry
 
-Hypergate is listed as **`com.nekkolabs/hypergate`**, and the
-[MCP Registry workflow](../.github/workflows/mcp-registry.yml) does it: `release.yml`
+The target namespace is **`com.nekkolabs/hypergate`**. The [distribution audit](search-distribution.md) found no public record on December 31, 2026. The
+[MCP Registry workflow](../.github/workflows/mcp-registry.yml) handles publication: `release.yml`
 runs it after every release, and it can be run by hand for any tag (no tag means
 the latest release).
 

@@ -6,7 +6,8 @@
   "description": "hypergate.app marketing site",
   "scripts": {
     "dev": "vite --port 4390",
-    "build": "vite build",
+    "build": "vite build && npm run test:seo",
+    "test:seo": "node --test scripts/seo-check.mjs",
     "preview": "vite preview --port 4391",
     "test": "node --experimental-strip-types --test src/*.test.ts api/*.test.ts src/release-highlights.test.mjs scripts/build-docs.test.mjs ../../packages/browser-analytics/analytics.test.mjs"
   },

@@ -1,6 +1,6 @@
 # Servers and isolation
 
-Hypergate runs your MCP servers and exposes all their tools at one endpoint. You choose each server's isolation.
+Add an MCP server once in Hypergate to make its tools available to the clients you allow. Run the server in a local process or Docker container, or connect to a hosted endpoint. For a walkthrough with two clients, see [Share MCP servers](share-servers.md).
 
 ## Apps and tools
 

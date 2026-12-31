@@ -1,6 +1,6 @@
 # Overview
 
-Hypergate is a local gateway for MCP servers, credentials and CLIs. Add a server or store a credential once, and every agent you allow can use it through one endpoint. Agents never hold the credential values.
+Hypergate is a local MCP gateway that lets AI clients share MCP servers through one endpoint. Add each server once, give each client its own permissions, and review tool calls in a local audit log. The credential vault can give approved programs access to keys without exposing their values to the agent.
 
 It runs on your machine: no account, no hosted control plane. Open source, MIT.
 
@@ -26,6 +26,8 @@ Claude Code, Codex, Cursor, ...  ──►  Hypergate gateway (localhost:7777/mc
 1. [Install Hypergate](install.md).
 2. [Connect your agent](connect.md).
 3. [Add servers](servers.md) and [store credentials](credentials.md).
+
+New to MCP? [Learn what a gateway does](mcp-gateway.md). If you already use more than one client, [share your MCP servers](share-servers.md) and [limit what each agent can do](restrict-tools.md).
 
 Agents: read the [agent guide](agents.md).
 
