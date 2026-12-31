@@ -973,6 +973,9 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; 
 .metric .m-label { font-size: 11.5px; color: var(--ink-3); margin-top: 3px; letter-spacing: .3px; }
 .metric.accent .m-val { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
+.key-use { margin: 10px 2px 0; }
+.key-use b { color: var(--ink); }
+
 /* sparkline */
 .spark { display: flex; align-items: flex-end; gap: 3px; height: 46px; margin-top: 4px; }
 .spark-bar { flex: 1; min-width: 3px; background: var(--grad); border-radius: 3px 3px 0 0; opacity: .85; min-height: 2px; }
