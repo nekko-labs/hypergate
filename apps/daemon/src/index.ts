@@ -1580,6 +1580,8 @@ const credentialBuiltins = (
           const r = refusalForMissing({ id, exists: false, distinguish: true, hint: setupHint(id) });
           throw new Error(`${r.error} (code: ${r.code}) Use credentials_list to see what exists. ${NEW_KEY_FORMS}`);
         }
+        if (args.profile !== undefined && (typeof args.profile !== 'string' || !row.profile || normaliseProfileName(args.profile) !== row.profile))
+          throw new Error('The requested credential does not match the profile.');
         // Already granted: say so rather than filing a request the user would
         // open to find nothing to decide.
         if (scope === '*' || isCredentialAllowed(scope, id))
@@ -1598,20 +1600,21 @@ const credentialBuiltins = (
       name: 'login_request',
       title: 'Ask the user to sign a CLI in',
       description:
-        'Ask the user to sign in to npm or GitHub through Hypergate, instead of running "npm login" or "gh auth login" yourself or asking them to. Hypergate opens with a prompt; they sign in with their own passkey, the session goes into the vault (never ~/.npmrc), and it is allowed for you. Then run the command through "hypergate run --agent <you> -- npm ...". Returns allowed: true when you can already use a sign-in.',
+        'Ask the user to sign in to npm or GitHub through Hypergate, instead of running "npm login" or "gh auth login" yourself or asking them to. Hypergate opens with a prompt; they sign in with their own passkey, the session goes into the vault (never ~/.npmrc), and it is allowed for you. Then run the command through "hypergate run --agent <you> -- npm ...". For GitHub, pass the exact profile when selecting a personal or organization credential. Returns allowed: true only for an existing local grant, not verified repository access.',
       // Files a request and may bring Hypergate's window forward; idempotent per service.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         type: 'object',
         properties: {
           service: { type: 'string', enum: Object.keys(LOGIN_SERVICES), description: 'Which CLI to sign in: npm or github.' },
+          profile: { type: 'string', description: 'GitHub account label, for example personal or work. Never falls back to another account.' },
           reason: { type: 'string', description: 'One short line on what the sign-in is for, shown to the user (e.g. "publish 5 packages").' },
         },
         required: ['service'],
       },
       call: async (args) => {
         if (!asker) throw new Error('Only a connected agent can ask for a sign-in. Sign in from Hypergate\'s Credentials page.');
-        return fileLogin(args.service, asker, scope, typeof args.reason === 'string' ? args.reason : undefined);
+        return fileLogin(args.service, asker, scope, typeof args.reason === 'string' ? args.reason : undefined, args.profile);
       },
     },
   ];
@@ -1668,7 +1671,7 @@ const realGhConfigDir = (): string =>
  * sign-in starts, so the route can show it and gate it under lockdown before
  * any browser opens; `store` only applies that choice.
  */
-let githubLoginTarget: { into?: string } = {};
+let githubLoginTarget: { into?: string; profile?: string } = {};
 const githubLogin = new GithubLogin({
   gh: () => {
     const file = resolveOnPath('gh');
@@ -1685,7 +1688,8 @@ const githubLogin = new GithubLogin({
       return { credentialId: meta.id, replaced: true, restarted: await restartCredentialUsers(meta.id) };
     }
     const meta = vault.create({
-      name: 'GitHub login',
+      name: githubLoginTarget.profile ? `GitHub login (${githubLoginTarget.profile})` : 'GitHub login',
+      profile: githubLoginTarget.profile,
       value: token,
       service: 'github',
       kind: 'token',
@@ -1778,7 +1782,7 @@ function grantAfterLogin(service: LoginService, credentialId: string): string[] 
     granted.push(agent.id);
   }
   if (granted.length) saveClients(clients);
-  for (const r of loginRequests.resolveService(service)) raisedAt.delete(r.id);
+  for (const r of loginRequests.resolveService(service, service === 'github' ? githubLoginTarget.profile : undefined)) raisedAt.delete(r.id);
   return granted;
 }
 
@@ -1843,20 +1847,25 @@ const fileLogin = async (
   asker: { id: string; name: string },
   scope: '*' | string[] | undefined,
   reason?: string,
+  requestedProfile?: unknown,
 ): Promise<FileLoginResponse> => {
   const service = loginService(serviceInput);
   if (!service) {
     throw new Error(`Hypergate can run the sign-in for ${Object.keys(LOGIN_SERVICES).join(' and ')}; "${String(serviceInput ?? '')}" is not one of them.`);
   }
-  const ready = vault.list().find((row) => {
-    if (row.service !== service) return false;
-    if (service === 'npm' && !(isNpmSession(row) && sessionLive(row))) return false;
-    return scope === '*' || isCredentialAllowed(scope, row.id);
-  });
-  if (ready) {
-    return existingLogin(service, asker.id, ready.id);
+  const profile = typeof requestedProfile === 'string' ? normaliseProfileName(requestedProfile) : undefined;
+  if (requestedProfile !== undefined && (!profile || service !== 'github'))
+    throw new Error('Use a GitHub profile name such as personal or work.');
+  if (service === 'github') {
+    // Share exact account matching and existing-key consent with credential_request.
+    const match = await newKeys.ask({ service, profile, reason }, asker, scope);
+    if (match.allowed && match.id) return existingLogin(service, asker.id, match.id);
+    if (match.filed) return { filed: true, allowed: false, shown: match.shown ?? 'none', url: match.url, message: match.message };
+  } else {
+    const ready = vault.list().find(row => isNpmSession(row) && sessionLive(row) && isCredentialAllowed(scope, row.id));
+    if (ready) return existingLogin(service, asker.id, ready.id);
   }
-  const { request } = loginRequests.file({ service, agentId: asker.id, agentName: asker.name, reason });
+  const { request } = loginRequests.file({ service, profile, agentId: asker.id, agentName: asker.name, reason });
   const url = loginUrl(request.id);
   const shown = await bringForward(
     request.id,
@@ -1871,8 +1880,7 @@ const fileLogin = async (
     shown,
     message:
       `Hypergate ${shown === 'window' ? 'opened' : 'is showing'} a prompt asking the user to sign in to ${request.serviceName}. ` +
-      `Tell them to finish it in Hypergate${shown === 'none' ? ` at ${url}` : ''}, then run your command through ` +
-      `"hypergate run --agent ${asker.id} -- ${LOGIN_SERVICES[service].command} ...". Do not run a login command yourself.`,
+      `Tell them to finish it in Hypergate${shown === 'none' ? ` at ${url}` : ''}, then repeat this request to get the exact --with credential ID. Do not run a login command yourself.`,
   };
 };
 
@@ -4314,7 +4322,7 @@ if (STDIO_MODE) {
         asker = { id: scope.agent.id, name: scope.agent.name, credentials: scope.agent.credentials };
       }
       try {
-        return json(res, 200, await fileLogin(body.service, asker, asker.credentials, typeof body.reason === 'string' ? body.reason : undefined));
+        return json(res, 200, await fileLogin(body.service, asker, asker.credentials, typeof body.reason === 'string' ? body.reason : undefined, body.profile));
       } catch (e) {
         return json(res, 400, { error: e instanceof Error ? e.message : 'could not file the sign-in request' });
       }
@@ -4345,11 +4353,12 @@ if (STDIO_MODE) {
       if (!verdict.authorized && verdict.reason !== 'unavailable') {
         return json(res, 403, { error: 'the grant was not confirmed', consent: verdict.reason === 'error' ? 'error' : 'denied', detail: verdict.detail });
       }
-      const asking = loginGrants.get(request.service) ?? new Set<string>();
-      for (const r of loginRequests.list()) if (r.service === request.service) asking.add(r.agentId);
+      const asking = new Set<string>();
+      for (const r of loginRequests.list()) if (r.service === request.service && r.profile === request.profile) asking.add(r.agentId);
       loginGrants.set(request.service, asking);
       try {
-        if (request.service === 'github') githubLoginTarget = { into: vault.forService('github')?.id };
+        // Agent setup creates a separate credential. Never roll a different account.
+        if (request.service === 'github') githubLoginTarget = { profile: request.profile };
         return json(res, 200, request.service === 'npm' ? npmLogin.start() : githubLogin.start());
       } catch (e) {
         loginGrants.delete(request.service);
@@ -4418,6 +4427,8 @@ if (STDIO_MODE) {
           );
           if (!gate.ok) return json(res, gate.status, gate.body);
         }
+        if (githubLogin.busy()) return json(res, 409, { error: 'a GitHub sign-in is already in progress' });
+        loginGrants.delete('github');
         githubLoginTarget = { into };
         try {
           return json(res, 200, githubLogin.start());

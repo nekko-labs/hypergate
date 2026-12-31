@@ -114,6 +114,28 @@ describe('asking for a key', () => {
     expect(t.pending()).toMatchObject({ profile: 'third' });
   });
 
+  it('never guesses between GitHub accounts, even with both grants', async () => {
+    const t = setup();
+    const work = t.vault.create({ name: 'Work', service: 'github', profile: 'work', value: SECRET });
+    const home = t.vault.create({ name: 'Home', service: 'github', profile: 'personal', value: SECRET });
+    t.agents[0].credentials = [work.id, home.id];
+    await expect(t.ask({ service: 'github' })).rejects.toThrow(/Specify a profile/);
+    expect(await t.ask({ service: 'gh', profile: 'personal' })).toMatchObject({ allowed: true, id: home.id });
+    expect(await t.ask({ service: 'github', profile: 'work' })).toMatchObject({ allowed: true, id: work.id });
+    expect((await t.ask({ service: 'github', profile: 'missing' })).message).toContain('profile "missing"');
+    expect(t.desk.list()).toEqual({ requests: [], newKeys: [] });
+  });
+
+  it('requests approval for the selected profile instead of substituting a shared token', async () => {
+    const t = setup({ names: false });
+    const shared = t.vault.create({ name: 'Shared', service: 'github', value: SECRET });
+    const work = t.vault.create({ name: 'Private org', service: 'github', profile: 'work', value: SECRET });
+    t.agents[0].credentials = [shared.id];
+    await expect(t.ask({ service: 'github' })).rejects.not.toThrow(/private-org/);
+    expect(await t.ask({ service: 'github', profile: 'work' })).toMatchObject({ allowed: false, filed: true });
+    expect(t.desk.list().requests[0].credentialId).toBe(work.id);
+  });
+
   it.each(['npm', 'github'])('sends %s to the sign-in tool', async (service) => {
     const t = setup();
     const out = await t.ask({ service });

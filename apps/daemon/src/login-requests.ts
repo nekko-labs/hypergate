@@ -41,7 +41,7 @@ export function existingLogin(service: LoginService, agentId: string, credential
 const TTL_MS = 60 * 60 * 1000;
 const MAX_PENDING = 50;
 
-const keyOf = (agentId: string, service: LoginService): string => `${agentId} ${service}`;
+const keyOf = (agentId: string, service: LoginService, profile?: string): string => JSON.stringify([agentId, service, profile]);
 
 export class LoginRequestStore {
   private rows = new Map<string, LoginRequest>();
@@ -65,9 +65,9 @@ export class LoginRequestStore {
    * `fresh` is true only for a new row: the caller opens the manager for that,
    * not for every retry.
    */
-  file(input: { service: LoginService; agentId: string; agentName: string; reason?: string }): { request: LoginRequest; fresh: boolean } {
+  file(input: { service: LoginService; profile?: string; agentId: string; agentName: string; reason?: string }): { request: LoginRequest; fresh: boolean } {
     this.prune();
-    const key = keyOf(input.agentId, input.service);
+    const key = keyOf(input.agentId, input.service, input.profile);
     const existing = this.rows.get(key);
     if (existing) {
       existing.attempts += 1;
@@ -82,7 +82,8 @@ export class LoginRequestStore {
     const row: LoginRequest = {
       id: `login-${this.seq}`,
       service: input.service,
-      serviceName: LOGIN_SERVICES[input.service].name,
+      profile: input.profile,
+      serviceName: LOGIN_SERVICES[input.service].name + (input.profile ? ` (${input.profile})` : ''),
       agentId: input.agentId,
       agentName: input.agentName,
       reason: input.reason?.trim().slice(0, 200) || undefined,
@@ -117,12 +118,12 @@ export class LoginRequestStore {
     return undefined;
   }
 
-  /** Remove every request for a service: one sign-in answers them all. Returns what was removed. */
-  resolveService(service: LoginService): LoginRequest[] {
+  /** A sign-in only answers requests for the same account. */
+  resolveService(service: LoginService, profile?: string): LoginRequest[] {
     this.prune();
     const done: LoginRequest[] = [];
     for (const [key, row] of this.rows) {
-      if (row.service === service) {
+      if (row.service === service && row.profile === profile) {
         this.rows.delete(key);
         done.push({ ...row });
       }

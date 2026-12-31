@@ -106,6 +106,7 @@ export const KNOWN_CLIS: CliTool[] = [
   { id: 'gh', name: 'GitHub CLI', command: 'gh', category: 'vcs', description: 'GitHub from the terminal (auth, PRs, issues).', homepage: 'https://cli.github.com', install: 'https://cli.github.com', official: true, publisher: 'GitHub', auth: { command: 'gh auth login', note: 'Interactive: it asks which account and protocol before opening the browser.' } },
 
   // Cloud CLIs used by catalog servers
+  { id: 'neon', name: 'Neon CLI', command: 'neon', category: 'cloud', description: 'Manage Neon Postgres projects and branches.', homepage: 'https://neon.com/docs/reference/cli-install', install: 'npm install -g neon@latest', publisher: 'Neon', auth: { command: 'neon login', note: 'Opens a browser. Vercel-managed accounts require an API key instead.' } },
   { id: 'flyctl', name: 'Fly CLI', command: 'flyctl', category: 'cloud', description: 'Fly.io CLI — required by the Fly.io catalog server.', homepage: 'https://fly.io/docs/flyctl/', install: 'https://fly.io/docs/flyctl/install/', official: true, publisher: 'Fly.io', auth: { command: 'flyctl auth login', runnable: true } },
   { id: 'wrangler', name: 'Wrangler', command: 'wrangler', category: 'cloud', description: 'Cloudflare Workers CLI.', homepage: 'https://developers.cloudflare.com/workers/wrangler/', install: 'npm install -g wrangler', official: true, publisher: 'Cloudflare', auth: { command: 'wrangler login', runnable: true } },
   { id: 'vercel', name: 'Vercel CLI', command: 'vercel', category: 'cloud', description: 'Deploy and manage Vercel projects.', homepage: 'https://vercel.com/docs/cli', install: 'npm install -g vercel', official: true, publisher: 'Vercel', auth: { command: 'vercel login', note: 'Interactive: it asks how you want to sign in.' } },
@@ -221,6 +222,7 @@ export const CURATED_SCRIPT_COMMANDS: ReadonlySet<string> = new Set(
 const CURATED_PACKAGES: Record<string, string> = {
   'playwright-cli': '@playwright/cli',
   claude: '@anthropic-ai/claude-code',
+  neon: 'neon',
   wrangler: 'wrangler',
   vercel: 'vercel',
 };

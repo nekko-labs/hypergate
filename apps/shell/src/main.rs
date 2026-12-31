@@ -129,10 +129,16 @@ enum Command {
         /// What to search for.
         query: String,
     },
-    /// Add a managed server, from the catalog or from your own command.
+    /// Add an app by name, a registry server by id, or your own server.
     Add {
-        /// A catalog id (see `hypergate catalog`), or the id to give a custom server.
+        /// App name (e.g. Neon), catalog id, or custom server id.
         target: String,
+        /// Prefer MCP by default. Select cli to preview a curated installer.
+        #[arg(long, value_parser = ["mcp", "cli"], ignore_case = true)]
+        connector: Option<String>,
+        /// Execute the curated CLI installer instead of previewing it.
+        #[arg(long, alias = "yes")]
+        run: bool,
         /// Override the server id.
         #[arg(long)]
         id: Option<String>,
@@ -289,6 +295,9 @@ enum Command {
         /// The agent that needs the sign-in (its id or name).
         #[arg(long)]
         agent: String,
+        /// GitHub credential profile, e.g. personal or work.
+        #[arg(long)]
+        profile: Option<String>,
         /// One short line on what it is for, shown in the prompt.
         #[arg(long)]
         reason: Option<String>,
@@ -741,7 +750,12 @@ fn dispatch_json(command: &Command) -> Result<ExitCode, String> {
         }
         Command::Cli { action } => commands::cli_json(action)?,
         Command::Cred { action } => commands::cred_json(action)?,
-        Command::Login { service, agent, reason } => api::file_login(service, agent, reason.as_deref())?,
+        Command::Login {
+            service,
+            agent,
+            reason,
+            profile,
+        } => api::file_login(service, agent, reason.as_deref(), profile.as_deref())?,
         Command::Lockdown { action } => commands::lockdown_json(action)?,
         Command::Profile { action } => commands::profile_json(action)?,
         Command::Instructions { action } => match action {
@@ -985,6 +999,8 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
 
         Command::Add {
             target,
+            connector,
+            run,
             id,
             name,
             connection,
@@ -997,26 +1013,25 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             url,
             cwd,
             no_start,
-        } => {
-            commands::add(
-                &target,
-                &commands::AddOptions {
-                    id,
-                    name,
-                    connection,
-                    command,
-                    args,
-                    env,
-                    secrets,
-                    runtime,
-                    image,
-                    url,
-                    cwd,
-                    start: !no_start,
-                },
-            )?;
-            Ok(ExitCode::SUCCESS)
-        }
+        } => commands::add(
+            &target,
+            connector.as_deref(),
+            run,
+            &commands::AddOptions {
+                id,
+                name,
+                connection,
+                command,
+                args,
+                env,
+                secrets,
+                runtime,
+                image,
+                url,
+                cwd,
+                start: !no_start,
+            },
+        ),
 
         Command::Rm { id } => {
             commands::remove(&id)?;
@@ -1191,8 +1206,13 @@ fn dispatch(command: Command, json_mode: bool) -> Result<ExitCode, String> {
             check,
             argv,
         } => commands::run_with_credentials(agent.as_deref(), &with, profile.as_deref(), &argv, npm_approval, check),
-        Command::Login { service, agent, reason } => {
-            let out = api::file_login(&service, &agent, reason.as_deref())?;
+        Command::Login {
+            service,
+            agent,
+            reason,
+            profile,
+        } => {
+            let out = api::file_login(&service, &agent, reason.as_deref(), profile.as_deref())?;
             println!("{}", out["message"].as_str().unwrap_or("Sign-in requested."));
             if let Some(url) = out["url"].as_str()
                 && out["shown"].as_str() == Some("none")

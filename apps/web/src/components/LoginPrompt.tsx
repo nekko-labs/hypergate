@@ -184,7 +184,7 @@ export function LoginPrompt({ token, onOpenChange }: { token?: string; onOpenCha
   const npm = status as NpmLoginStatus | null;
   const gh = status as GithubLoginStatus | null;
   // Other agents waiting on the same sign-in: one sign-in answers them all.
-  const more = requests.filter((r) => r.id !== current.id && r.service === current.service).length;
+  const more = requests.filter((r) => r.id !== current.id && r.service === current.service && r.profile === current.profile).length;
 
   return (
     <Dialog

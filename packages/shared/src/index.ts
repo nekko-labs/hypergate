@@ -722,7 +722,8 @@ export interface NpmLoginStatus {
 export interface LoginRequest {
   id: string;
   service: LoginService;
-  /** "npm", "GitHub". */
+  profile?: string;
+  /** Service name with the requested account label, if any. */
   serviceName: string;
   agentId: string;
   agentName: string;
@@ -741,6 +742,7 @@ export interface LoginRequestsResponse {
 /** Body of `POST /api/login-requests`: an agent (or `hypergate login`) asking for a sign-in. */
 export interface FileLoginRequest {
   service: string;
+  profile?: string;
   reason?: string;
   /** With the master token: which agent is asking. An agent token always asks as itself. */
   agent?: string;

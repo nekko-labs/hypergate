@@ -1425,6 +1425,8 @@ pub fn management_json(command: &Command) -> Result<Value, String> {
     match command {
         Command::Add {
             target,
+            connector,
+            run,
             id,
             name,
             connection,
@@ -1438,11 +1440,6 @@ pub fn management_json(command: &Command) -> Result<Value, String> {
             cwd,
             no_start,
         } => {
-            let custom = command.is_some() || url.is_some() || image.is_some();
-            let entry = if custom { None } else { find_entry(target)? };
-            if entry.is_none() && !custom {
-                return Err(format!("no catalog entry called `{target}`"));
-            }
             let mut options = AddOptions {
                 id: id.clone(),
                 name: name.clone(),
@@ -1457,7 +1454,10 @@ pub fn management_json(command: &Command) -> Result<Value, String> {
                 cwd: cwd.clone(),
                 start: !no_start,
             };
-            let entry = resolve_add_entry(entry, &mut options)?;
+            let entry = match resolve_app(target, connector.as_deref(), *run, &mut options)? {
+                AppTarget::Cli(id) => return install_cli_json(&id, *run),
+                AppTarget::Mcp(entry) => entry,
+            };
             let config = build_add_config(entry.as_ref(), &options, &|k| std::env::var(k).ok())?;
             api::add_server(&config)
         }
@@ -1976,12 +1976,8 @@ pub fn search_terms(id: &str) -> Vec<String> {
     terms
 }
 
-/// Find `id` in the curated catalog, falling back to an exact-id hit in the
-/// official registry so anything `hypergate search` prints is addable by id.
-fn find_entry(id: &str) -> Result<Option<RegistryEntry>, String> {
-    if let Some(hit) = api::registry()?.into_iter().find(|e| e.id == id) {
-        return Ok(Some(hit));
-    }
+/// Only exact IDs from the public registry, never a fuzzy search result.
+fn public_entry(id: &str) -> Result<Option<RegistryEntry>, String> {
     for term in search_terms(id) {
         if let Some(hit) = api::search_registry(&term)
             .unwrap_or_default()
@@ -2005,23 +2001,110 @@ fn resolve_add_entry(entry: Option<RegistryEntry>, opts: &mut AddOptions) -> Res
     Ok(resolved)
 }
 
-pub fn add(target: &str, opts: &AddOptions) -> Result<(), String> {
-    // An explicit launch spec means the user is defining a custom server and
-    // the positional is its id; otherwise we look the positional up as a
-    // catalog entry.
+enum AppTarget {
+    Mcp(Option<RegistryEntry>),
+    Cli(String),
+}
+
+fn curated_mcp(target: &str, entries: Vec<RegistryEntry>) -> Result<Option<RegistryEntry>, String> {
+    if let Some(entry) = entries.iter().find(|e| e.id.eq_ignore_ascii_case(target)) {
+        return Ok(Some(entry.clone()));
+    }
+    let mut matches = entries.into_iter().filter(|e| e.name.eq_ignore_ascii_case(target));
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err(format!("multiple MCP entries for {target}; use the exact catalog id"));
+    }
+    if first.is_some() {
+        return Ok(first);
+    }
+    // Vendor-hosted OAuth fallback until the shared catalog lists Neon.
+    // https://neon.com/docs/ai/neon-mcp-server
+    if target.eq_ignore_ascii_case("neon") {
+        return serde_json::from_value(json!({
+            "id":"neon", "name":"Neon", "runtime":"remote", "url":"https://mcp.neon.tech/mcp",
+            "transport":"http", "auth":"oauth"
+        }))
+        .map(Some)
+        .map_err(|e| e.to_string());
+    }
+    Ok(None)
+}
+
+fn curated_cli(target: &str, catalog: &Value) -> Result<Option<String>, String> {
+    let entries = catalog.as_array().ok_or("invalid CLI catalog")?;
+    let key = target.to_ascii_lowercase();
+    let mut hits = Vec::new();
+    for item in entries {
+        let Some(id) = item["id"].as_str() else { continue };
+        if id.eq_ignore_ascii_case(target) {
+            return Ok(Some(id.to_string()));
+        }
+        let name = item["name"].as_str().unwrap_or_default().to_ascii_lowercase();
+        if name == key
+            || name.strip_suffix(" cli") == Some(key.as_str())
+            || item["command"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(target))
+        {
+            hits.push(id.to_string());
+        }
+    }
+    if hits.len() > 1 {
+        return Err(format!("choose a CLI id: {}", hits.join(", ")));
+    }
+    Ok(hits.pop())
+}
+
+fn resolve_app(target: &str, connector: Option<&str>, run: bool, opts: &mut AddOptions) -> Result<AppTarget, String> {
+    let cli = connector.is_some_and(|c| c.eq_ignore_ascii_case("cli"));
+    if run && !cli {
+        return Err("--run requires --connector cli".into());
+    }
     let custom = opts.command.is_some() || opts.url.is_some() || opts.image.is_some();
-    let entry = if custom { None } else { find_entry(target)? };
-    if entry.is_none() && !custom {
-        return Err(format!(
-            "no catalog entry called `{target}`. Browse with `hypergate catalog`, search the official \
-             registry with `hypergate search {target}`, or define one with `hypergate add {target} --command <cmd>`."
-        ));
+    let server_flags = custom
+        || opts.connection.is_some()
+        || opts.runtime.is_some()
+        || opts.id.is_some()
+        || opts.name.is_some()
+        || opts.cwd.is_some()
+        || !opts.args.is_empty()
+        || !opts.env.is_empty()
+        || !opts.secrets.is_empty()
+        || !opts.start;
+    if cli && server_flags {
+        return Err("server options cannot be used with --connector cli".into());
     }
+    if custom {
+        opts.id.get_or_insert_with(|| target.to_string());
+        return Ok(AppTarget::Mcp(None));
+    }
+    let target = target.trim();
+    if target.is_empty() {
+        return Err("provide an app name or id".into());
+    }
+    if !cli && let Some(entry) = curated_mcp(target, api::registry()?)? {
+        return resolve_add_entry(Some(entry), opts).map(AppTarget::Mcp);
+    }
+    if cli || (connector.is_none() && !server_flags) {
+        if let Some(id) = curated_cli(target, &api::cli_catalog()?)? {
+            return Ok(AppTarget::Cli(id));
+        }
+        if cli {
+            return Err(format!(
+                "no curated CLI for {target}; try hypergate cli search {target}"
+            ));
+        }
+    }
+    let entry = public_entry(target)?
+        .ok_or_else(|| format!("no MCP entry for {target}; try hypergate search {target} or --command <cmd>"))?;
+    resolve_add_entry(Some(entry), opts).map(AppTarget::Mcp)
+}
+
+pub fn add(target: &str, connector: Option<&str>, run: bool, opts: &AddOptions) -> Result<ExitCode, String> {
     let mut opts = opts.clone();
-    if custom && opts.id.is_none() {
-        opts.id = Some(target.to_string());
-    }
-    let entry = resolve_add_entry(entry, &mut opts)?;
+    let entry = match resolve_app(target, connector, run, &mut opts)? {
+        AppTarget::Cli(id) => return cli_install_human(&id, run),
+        AppTarget::Mcp(entry) => entry,
+    };
     if let Some(e) = &entry {
         if e.runnable == Some(false) {
             return Err(format!(
@@ -2046,14 +2129,14 @@ pub fn add(target: &str, opts: &AddOptions) -> Result<(), String> {
             println!("(could not open a browser, so paste the URL above)");
         }
         println!("Run `hypergate list` once you're done to confirm it connected.");
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
 
     match reply.get("state").and_then(Value::as_str) {
         Some("ready") => {
             let n = reply.get("tools").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
             println!("Added {id}: ready, {n} tool(s) aggregated into the gateway.");
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Some("errored") => Err(format!(
             "added {id}, but it failed to start: {}. See `hypergate logs {id}`.",
@@ -2061,11 +2144,11 @@ pub fn add(target: &str, opts: &AddOptions) -> Result<(), String> {
         )),
         Some(state) => {
             println!("Added {id}: state {state}.");
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         None => {
             println!("Added {id}.");
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
@@ -2440,6 +2523,38 @@ fn explain_resolve(key: &str, err: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn app_name_routes() {
+        let neon = super::curated_mcp("NeOn", vec![]).unwrap().unwrap();
+        let cfg = super::build_add_config(Some(&neon), &Default::default(), &|_| None).unwrap();
+        assert_eq!(cfg["url"], "https://mcp.neon.tech/mcp");
+        assert_eq!(cfg["auth"], "oauth");
+        let mut other = neon.clone();
+        other.id = "other".into();
+        other.name = "Neon DB".into();
+        assert_eq!(
+            super::curated_mcp("neon db", vec![other.clone()]).unwrap().unwrap().id,
+            "other"
+        );
+        assert!(super::curated_mcp("neon db", vec![other.clone(), other]).is_err());
+        assert!(super::curated_mcp("neo", vec![neon]).unwrap().is_none());
+        let clis = serde_json::json!([{"name":"GitHub CLI", "id":"gh"}]);
+        assert_eq!(super::curated_cli("GitHub", &clis).unwrap().as_deref(), Some("gh"));
+        assert_eq!(super::curated_cli("git", &clis).unwrap(), None);
+        let mut opts = super::AddOptions {
+            command: Some("custom".into()),
+            start: true,
+            ..Default::default()
+        };
+        assert!(super::resolve_app("neon", Some("cli"), false, &mut opts).is_err());
+        assert!(super::resolve_app("neon", None, true, &mut opts).is_err());
+        assert!(matches!(
+            super::resolve_app("neon", None, false, &mut opts),
+            Ok(super::AppTarget::Mcp(None))
+        ));
+        assert_eq!(opts.id.as_deref(), Some("neon"));
+    }
+
     #[test]
     fn refusal_lines_and_exit_codes_are_the_contract() {
         assert_eq!(

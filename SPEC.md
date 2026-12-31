@@ -17,6 +17,12 @@ type: code
 
 **What a sign-in covers (implemented, pending release).** A sign-in stands in for a key only where Hypergate can hand a command the credential: Gmail (`hypergate run --with gmail`), GitHub and npm. For other sign-in servers (Vercel, Linear, Cloudflare and so on) it brings the service's tools to agents, but a command that reads a key still needs it, so the key form opens and the agent is told about both. Another Google key (Gemini, Maps, Cloud) is never taken for Gmail.
 
+### Account selection and app names (#239, implemented, pending release)
+
+GitHub requests accept a profile. A named request never falls back to another account. Multiple matches require a choice, existing keys keep their grants, and a missing account can sign in separately. The prompt names the profile and only includes agents waiting on that profile. A label does not verify provider identity or scope.
+
+`hypergate add` accepts exact catalog names and IDs, preferring MCP. `--connector mcp` and `--connector cli` select the route; CLI execution requires `--run`. Neon has a hosted MCP fallback and a curated CLI route. Live OAuth and real package installation remain unverified.
+
 ### Agent-requested sign-in (implemented, pending release)
 
 A connected client can ask Hypergate to present an npm or GitHub sign-in. The person chooses whether to start or dismiss it. A request alone does not grant access. Native window activation and real npm passkey completion still need live verification.
