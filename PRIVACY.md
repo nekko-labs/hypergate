@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Hypergate** — last updated 27 November 2026.
+**Hypergate** — last updated 28 December 2026.
 
 Hypergate is local-first. No account or hosted control plane is required, unless you turn on the optional cloud bridge below. The
 local gateway’s activity history is not shared with Nekko Labs or PostHog.
@@ -23,24 +23,25 @@ based on your consent. Declining does not limit the site or app.
 
 | Where | What is sent if you opt in | How to change your choice |
 | --- | --- | --- |
-| **Website** | Visits to the home, release notes, docs, privacy and terms pages; supported installer-link clicks by platform (macOS, Windows, Linux or a portable archive); successful copies of the shell install command. These actions measure interest, not downloads or completed installations. | **Privacy choices** in the footer |
+| **Website** | Visits to the home, release notes, docs, privacy and terms pages: the page address without its query string or fragment, when you leave and how long the page was open, and a random visit ID that groups the pages of one visit; supported installer-link clicks by platform (macOS, Windows, Linux or a portable archive); successful copies of the shell install command. These actions measure interest, not downloads or completed installations. | **Privacy choices** in the footer |
 | **Native Hypergate desktop Manager** | The Manager becoming active for reporting in the current document, which of its four views you open (Servers, People, Analytics or Settings), and reports of adding, starting, stopping or restarting a server, or connecting an agent, through the Manager. No device, server or agent names are sent. The browser-based Manager, Nekko Agent's embedded Manager, the background tray, the daemon and CLI commands do not send these events. | **Settings → Share usage reports** |
 
 Each report uses a fixed event and value, the Hypergate product and the reporting
 surface, and a random identifier for that surface. The website and desktop
 Manager have separate identifiers; neither is linked to a Hypergate account.
 The site and native Manager webview remember their respective choices in local
-storage and create an analytics ID only after opt-in. The analytics transport
-uses no SDK or analytics cookies and does not collect full URLs, referrers,
-clipboard contents, tool calls, tool inputs or outputs, credentials, logs or
-local gateway history. Location enrichment and person profiles are disabled for
+storage and create an analytics ID only after opt-in. The website's visit ID is
+kept there too and is replaced after 30 minutes without activity, or within a
+day. The analytics transport uses no SDK or analytics cookies and does not
+collect query strings, URL fragments, referrers, clipboard contents, tool calls,
+tool inputs or outputs, credentials, logs or local gateway history. Location enrichment and person profiles are disabled for
 these events. There is no session replay. PostHog receives standard connection
 metadata such as your IP address when your device sends a report.
 
 When your browser or desktop webview exposes **Do Not Track (DNT)** or **Global
 Privacy Control (GPC)**, that signal blocks reporting and counts as turning analytics
 off: a previous opt-in is withdrawn and its local ID removed. Turning analytics off in the controls
-stops future events and removes the local analytics ID, but does not erase
+stops future events and removes the local analytics and visit IDs, but does not erase
 reports already sent.
 
 We use PostHog to process the reports on our behalf. We keep event-level data

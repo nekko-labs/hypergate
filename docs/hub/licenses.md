@@ -20,6 +20,7 @@ Used by the manager and hypergate.app. Each license ships beside its font file.
 | DeepSeek Harness icon | Agent list | MIT | [NOTICE.txt](../../apps/web/public/marks/NOTICE.txt) |
 | Orca icon | Agent list | MIT | [NOTICE.txt](../../apps/web/public/marks/NOTICE.txt) |
 | Herdr icon (background removed) | Agent list | Apache-2.0 | [NOTICE.txt](../../apps/web/public/marks/NOTICE.txt) |
+| App logos from Simple Icons 16.42.0 | Map and Apps | CC0 1.0 | [Simple-Icons-CC0.txt](../../apps/web/public/marks/Simple-Icons-CC0.txt) |
 | Nekko Agent marks | Agent list | Nekko Labs trademark license | [NEKKO-TRADEMARKS.md](../../apps/web/public/marks/NEKKO-TRADEMARKS.md) |
 
 Product names and logos belong to their owners. They identify compatible tools and do not imply endorsement.

@@ -6,7 +6,7 @@ For an AI agent on a machine that runs Hypergate. Get credentials, CLIs and serv
 
 1. **Run commands that need a credential through Hypergate.** Use `hypergate run --agent <your-agent> -- <command>`. Add `--with <credential-id>` to pick one.
 2. **Never handle a raw value.** Don't fetch a value to use yourself. Don't write one to a file, `.env`, shell profile, config, commit or chat. Don't `export` one.
-3. **Never sign a CLI in yourself** (`gh auth login`, `aws configure`, `vercel login`, ...). Never ask the user to paste a key.
+3. **Sign-in first, a key almost never.** Browser sign-in (Gmail and any server that signs in with OAuth) is the default; a CLI's own login is next; a pasted key is for what has neither. **Never sign a CLI in yourself** (`gh auth login`, `aws configure`, `vercel login`, ...). Never ask the user to paste a key.
 4. **Request what is missing.** Use the request tools below and give the user the URL they return.
 5. **Under lockdown, refusals are expected.** File a request and wait. Don't work around it.
 
@@ -27,11 +27,12 @@ hypergate --json cli ls                 # installed CLIs
 
 | Missing | Check | Request |
 | --- | --- | --- |
-| A key | `hypergate__credentials_list` | `hypergate__credential_request` `{id, reason}` |
+| Access to a stored key | `hypergate__credentials_list` | `hypergate__credential_request` `{id, reason}` |
+| A key that is not stored | `hypergate__credentials_list` | `hypergate__credential_request` `{service, reason}`, or `{name, envVar, reason}` with no guide |
 | A CLI | `hypergate__clis_list` | `hypergate__cli_install_request` `{id, reason}` |
 | An MCP server | `hypergate__server_resolve` `{name}` | `hypergate__server_install_request` `{name, reason}` |
 
-Each request returns a URL. Tell the user to open it and approve. Requests expire after an hour and are lost if the daemon restarts, so file again if needed. Repeated requests for the same item are merged.
+Each request returns a URL. Tell the user to open it and approve. Key requests expire after a day. The others expire after an hour and are lost if the daemon restarts, so file again if needed. Repeated requests for the same item are merged.
 
 Details: [Built-in gateway tools](gateway-tools.md).
 

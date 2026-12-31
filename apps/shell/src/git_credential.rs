@@ -82,7 +82,7 @@ pub fn answer(op: &str, request: &str, token: Option<&str>) -> String {
         && GITHUB_HOSTS
             .iter()
             .any(|h| h.strip_prefix("https://") == Some(host.as_str()));
-    if !ours || token.contains('\n') {
+    if !ours || token.contains(['\n', '\r', '\0']) {
         return String::new();
     }
     // GitHub accepts any username with a token as the password; this is the one its docs use.
@@ -176,6 +176,7 @@ mod tests {
             "",
             "never over plain http"
         );
+        assert_eq!(answer("get", req, Some("bad\rvalue")), "");
         assert_eq!(answer("get", "protocol=https\nhost=gitlab.com\n", Some("t")), "");
         assert_eq!(
             answer("get", "protocol=https\nhost=github.com.evil.test\n", Some("t")),

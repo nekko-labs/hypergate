@@ -1,3 +1,4 @@
+import { applyAuthorizationParams } from './oauth-providers.js';
 import type { OAuthClientProvider, OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type {
   OAuthClientInformation,
@@ -119,6 +120,16 @@ export interface HypergateOAuthProviderOpts {
    * when absent, the flow stays a pure public client (PKCE only).
    */
   clientSecret?: string;
+  /**
+   * Parameters forced onto the authorization URL (a `null` removes one). With
+   * `scope`, the URL asks for exactly that scope whatever the SDK chose.
+   */
+  authorizationParams?: Readonly<Record<string, string | null>>;
+  /**
+   * Never send an RFC 8707 `resource` (not on the authorization URL, the token
+   * exchange or a refresh). For providers, such as Google, that do not implement it.
+   */
+  omitResource?: boolean;
   /** Called with the authorization URL when the flow needs the user's browser. */
   onRedirect?: (url: URL) => void;
 }
@@ -142,10 +153,15 @@ export class HypergateOAuthProvider implements OAuthClientProvider {
    */
   private registrationAvailable: boolean | undefined;
 
+  /** Defined only with `omitResource`: the SDK sends a resource whenever this is absent. */
+  validateResourceURL?: (serverUrl: string | URL, resource?: string) => Promise<URL | undefined>;
+
   constructor(
     private store: OAuthStore,
     private opts: HypergateOAuthProviderOpts,
-  ) {}
+  ) {
+    if (opts.omitResource) this.validateResourceURL = async () => undefined;
+  }
 
   get redirectUrl(): string {
     return this.opts.redirectUrl;
@@ -229,8 +245,11 @@ export class HypergateOAuthProvider implements OAuthClientProvider {
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {
-    this.store.save(K_AUTH_URL, authorizationUrl.toString());
-    this.opts.onRedirect?.(authorizationUrl);
+    const url = this.opts.authorizationParams
+      ? applyAuthorizationParams(authorizationUrl, this.opts.authorizationParams, this.opts.scope)
+      : authorizationUrl;
+    this.store.save(K_AUTH_URL, url.toString());
+    this.opts.onRedirect?.(url);
   }
 
   invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery'): void {

@@ -19,6 +19,7 @@ import type {
   CliAuthHint,
   StartCliJobRequest,
   OAuthAppInfo,
+  ServerPermissionsInfo,
   CreateCredentialRequest,
   CredentialGuideInfo,
   CredentialInfo,
@@ -38,10 +39,14 @@ import type {
   InstructionsWriteResponse,
   ToolUpdatesInfo,
 } from '@hypergate/shared';
-import type { GithubLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
+import type { SaveNewKeyRequest, SaveNewKeyResponse, GithubLoginStatus, LoginRequestsResponse, NpmLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
 
 // Dev proxies /api → daemon; in a packaged build set VITE_DAEMON_URL.
 const BASE = (import.meta.env.VITE_DAEMON_URL ?? '').replace(/\/$/, '');
+const decision = (token: string, body?: unknown): RequestInit => ({
+  method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
 const j = async <T>(path: string, init?: RequestInit): Promise<T> => {
   const res = await fetch(`${BASE}${path}`, init);
   if (!res.ok) throw new Error(`${res.status}`);
@@ -65,6 +70,9 @@ export const api = {
   registry: () => j<RegistryEntry[]>('/api/registry'),
   gateway: () => j<GatewayInfo>('/api/gateway'),
   analytics: () => j<AnalyticsSummary>('/api/analytics'),
+  agentEvents: (id: string, since: string) => j<import('@hypergate/shared').UsageEvent[]>(
+    `/api/usage/events?${new URLSearchParams({ agent: id, since, limit: '5000' })}`,
+  ),
   logs: (id: string) => j<{ logs: string[] }>(`/api/servers/${id}/logs`),
   add: (cfg: Partial<ManagedServerConfig> & { token?: string }) =>
     j<ServerStatus & { authUrl?: string }>('/api/servers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cfg) }),
@@ -158,11 +166,15 @@ export const api = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     }),
-  setAgentCredential: (agentId: string, credentialId: string, allowed: boolean, token: string) =>
+  rules: (token: string, update?: import('@hypergate/shared').SetAppRuleRequest) =>
+    j<import('@hypergate/shared').AppRulesResponse>('/api/app-rules', decision(token, update)),
+  approvals: (token: string, answer?: { id: string; approve: boolean }) =>
+    j<import('@hypergate/shared').ApprovalsResponse>('/api/approvals', decision(token, answer)),
+  setAgentCredential: (agentId: string, credentialId: string, allowed: boolean, token: string, askEachTime?: boolean) =>
     j<AgentClientInfo>(`/api/clients/${encodeURIComponent(agentId)}/credentials/${encodeURIComponent(credentialId)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ allowed }),
+      body: JSON.stringify({ allowed, askEachTime }),
     }),
   // Credential lockdown. Turning it off asks the OS to confirm a person is
   // present, so like the reveal door a refusal is a result, not a transport
@@ -243,6 +255,18 @@ export const api = {
     j<{ ok: boolean }>(`/api/oauth/app/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
+    }),
+  // Optional permissions of a browser sign-in (Gmail: drafts and sending). Null
+  // when the server has none.
+  serverPermissions: (id: string) =>
+    j<ServerPermissionsInfo>(`/api/servers/${encodeURIComponent(id)}/permissions`).catch(() => null),
+  // Turning one on or off asks the provider again for the new set; the reply
+  // carries the browser URL to approve it at. Master token, like saving an app.
+  setServerPermission: (id: string, permission: string, enabled: boolean, token: string) =>
+    j<ServerPermissionsInfo & { authUrl?: string }>(`/api/servers/${encodeURIComponent(id)}/permissions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id: permission, enabled }),
     }),
   clients: () => j<AgentClientInfo[]>('/api/clients'),
   // `target` marks the agent as a known harness from the catalog: the daemon
@@ -359,4 +383,58 @@ export const githubLoginApi = {
   status: (token: string) => ghLogin('GET', token),
   start: (token: string) => ghLogin('POST', token),
   cancel: (token: string) => ghLogin('DELETE', token),
+};
+
+/** A master-token call that throws the daemon's own error message. */
+const masterCall = async <T>(method: string, path: string, token: string): Promise<T> => {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+    body: method === 'POST' ? '{}' : undefined,
+  });
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `${res.status}`);
+  return body;
+};
+
+/** Keys agents need that are not stored yet (new-key-desk.ts in the daemon). */
+export const newKeyApi = {
+  /** A refusal at the OS prompt is a result, not a transport error, so the body always comes back. */
+  save: async (
+    id: string,
+    body: SaveNewKeyRequest,
+    token: string,
+  ): Promise<SaveNewKeyResponse | { ok: false; error: string; consent?: 'denied' | 'error' }> => {
+    try {
+      const res = await fetch(`${BASE}/api/credential-requests/new/${encodeURIComponent(id)}/save`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      const out = await res.json();
+      return res.ok ? out : { ok: false, error: out.error ?? 'Could not store the key.', consent: out.consent };
+    } catch {
+      return { ok: false, error: 'Could not reach Hypergate. Try again.' };
+    }
+  },
+  dismiss: async (id: string, token: string): Promise<boolean> => {
+    const res = await fetch(`${BASE}/api/credential-requests/new/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+    // Already gone counts: there is nothing left to dismiss.
+    return !!res && (res.ok || res.status === 404);
+  },
+};
+
+/** Sign-ins agents asked for (login-requests.ts in the daemon). */
+export const loginApi = {
+  requests: () => j<LoginRequestsResponse>('/api/login-requests'),
+  /** Asks the OS to confirm the grant to the agent, then starts the sign-in. */
+  start: (id: string, token: string) =>
+    masterCall<NpmLoginStatus & GithubLoginStatus>('POST', `/api/login-requests/${encodeURIComponent(id)}/start`, token),
+  dismiss: (id: string, token: string) => masterCall<{ ok: true }>('POST', `/api/login-requests/${encodeURIComponent(id)}/dismiss`, token),
+  npmStart: (token: string) => masterCall<NpmLoginStatus>('POST', '/api/npm/login', token),
+  npmStatus: (token: string) => masterCall<NpmLoginStatus>('GET', '/api/npm/login', token),
+  npmCancel: (token: string) => masterCall<NpmLoginStatus>('DELETE', '/api/npm/login', token),
 };

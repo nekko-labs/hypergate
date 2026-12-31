@@ -226,6 +226,11 @@ jobs:
       # architecture, so the SEA takes the runner's Node as its base.
       - name: Build the standalone payload
         shell: bash
+        env:
+          # Nekko Labs' Google OAuth client for Gmail sign-in. Absent, the build
+          # still works and Gmail keeps the one-time app setup.
+          HYPERGATE_BUILD_GOOGLE_CLIENT_ID: ${{ secrets.HYPERGATE_GOOGLE_CLIENT_ID }}
+          HYPERGATE_BUILD_GOOGLE_CLIENT_SECRET: ${{ secrets.HYPERGATE_GOOGLE_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           exe=""

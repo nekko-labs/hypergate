@@ -4,7 +4,7 @@
 // To change an entry, edit src/data/mcp-servers.ts in nekko-labs/vaizer and deploy
 // it, then run `npm run catalog:sync` here. The daemon pulls the live list at
 // runtime; this snapshot is the offline fallback.
-// sha256: e3efd7168b9857f948e917c6edb1e5577cf74b0536161e7f15b0407e2a08fae6
+// sha256: 39d5b0032269ab61200dd800b96daceadb412f2ef6663e9f508f9c2ad4504f0f
 
 import type { RegistryEntry } from '@hypergate/shared';
 
@@ -274,6 +274,26 @@ export const CATALOG_SNAPSHOT: RegistryEntry[] = [
     "auth": "oauth",
     "homepage": "https://developers.facebook.com/documentation/mcp",
     "official": true
+  },
+  {
+    "id": "gmail",
+    "name": "Gmail",
+    "description": "Google's official Gmail MCP server: search and read mail and threads. Drafting and sending are a separate permission you turn on. Browser sign-in with Google.",
+    "runtime": "remote",
+    "command": "",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1",
+    "transport": "http",
+    "auth": "oauth",
+    "scope": "https://www.googleapis.com/auth/gmail.readonly",
+    "homepage": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+    "note": "Starts read-only (gmail.readonly). Creating drafts and sending mail is a separate permission you turn on after connecting, and Google asks again for just that.",
+    "official": true,
+    "oauthApp": {
+      "registerUrl": "https://console.cloud.google.com/auth/clients/create",
+      "secretRequired": true,
+      "docsUrl": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+      "hint": "Google has no automatic app registration. Create a Web application OAuth client, turn on \"Use this client for an AI-powered agent\", enable the Gmail API and the Gmail MCP API, and paste the callback URL below as an authorized redirect URI."
+    }
   },
   {
     "id": "freee",

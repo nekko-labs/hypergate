@@ -24,6 +24,7 @@
 //   node scripts/build-standalone.mjs --skip-build # reuse existing output
 //   node scripts/build-standalone.mjs --shell <path-to-hypergate-binary>
 //   node scripts/build-standalone.mjs --node <path-to-node-binary>
+import { buildOAuthDefine } from './build-oauth-define.mjs';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -84,7 +85,7 @@ async function bundle() {
     format: 'cjs',
     target: 'node22',
     legalComments: 'none',
-    define: { 'import.meta.url': '__hypergateModuleUrl' },
+    define: { 'import.meta.url': '__hypergateModuleUrl', ...buildOAuthDefine() },
     banner: {
       js: "const __hypergateModuleUrl = require('node:url').pathToFileURL(__filename).href;",
     },

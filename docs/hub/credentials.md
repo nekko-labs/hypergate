@@ -34,6 +34,45 @@ The id is a slug of the name, such as `fly-io-api-token`. Find ids with `cred ls
 
 **Sign in with GitHub** (or `hypergate cred github-login`) stores one token that reaches every org and repo your account can see. It uses your installed `gh` in a throwaway config folder.
 
+## Keys agents ask for
+
+An agent that needs a key you have not stored calls `hypergate__credential_request` with a service (`fly`), or a name and environment variable for a service without a guide. Hypergate comes to the front with a form that says which agent is asking and why. Paste the key there, not in the chat.
+
+- **Save and allow** stores the key and lets that agent use it. Your computer asks you to confirm once.
+- **Save only** stores it without allowing the agent.
+- **Dismiss** tells the agent no. Hypergate won't come forward for the same request again for an hour.
+
+Closing the form keeps the request waiting under **Credentials**. The **Get it** link always comes from Hypergate's guide, never from the agent. With lockdown on, a key with no guide also needs the name of the program that may use it.
+
+The form takes one-line keys. It refuses key files such as a `.p8`, and names that change how programs run, such as `PATH` or `NODE_OPTIONS`.
+
+## Sign-ins agents ask for
+
+An agent that needs npm or GitHub signed in asks Hypergate instead of running `npm login` or `gh auth login`: it calls `hypergate__login_request`, or runs `hypergate login npm --agent <id>`. Hypergate brings its window to the front with a prompt naming the agent and what the sign-in is for. If the CLI is missing, the prompt installs it first.
+
+**Sign in** asks your computer to confirm the grant, then runs the CLI's own login in a throwaway config folder. You finish on npmjs.com or github.com with your own passkey or 2FA. The session goes into the vault and is allowed for the agents that asked. It never lands in `~/.npmrc` or gh's config.
+
+An npm sign-in is a two-hour session, the way npm issues them, and Hypergate keeps it on a short leash:
+
+- `hypergate run` hands it only to npm, and only for `publish`, `stage`, `trust`, `whoami`, `view`, `pack` and `dist-tag`. `npm token create`, `owner`, `access` and `profile` never get it, so it cannot be turned into a long-lived token.
+- Package scripts are off while npm holds it (`npm_config_ignore_scripts`).
+- `credential_env` never returns its value.
+- When it expires, Hypergate ends it at the registry and removes it from the vault.
+
+npm wants releases published from CI with trusted publishing, so this is for the steps that need a person: a package's first publish and `npm trust`.
+
+### Approve a first publish
+
+If a piped command stops with `EOTP`, use `--npm-approval` with one granted npm session, not a saved token. From the directory containing the reviewed tarball, replace the example agent, session ID, filename and tag:
+
+```sh
+hypergate run --agent example --with npm-sign-in --npm-approval -- npm publish package.tgz --access public --tag bootstrap --ignore-scripts
+```
+
+Check the folder, filename and tag in the new Windows console (on Unix, the controlling terminal). Press Enter to cancel or type `approve` and press Enter to proceed. This may publish immediately. If challenged, open the npmjs.com link shown by npm in your browser and complete verification there. Keep the terminal open until npm finishes. Never send the link or a code to an agent. With no controlling terminal on Unix, run the same command from your own terminal.
+
+The same option supports `npm trust list PACKAGE` and `npm trust github PACKAGE --repo OWNER/REPO --file release.yml --allow-publish`. Use the exact argument order shown. It does not change normal `run` behavior.
+
 ## Grant credentials to agents
 
 Credentials are deny-by-default: a new agent gets none.

@@ -2,9 +2,9 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Implementation } from '@modelcontextprotocol/sdk/types.js';
 import { gatewayIdentity } from './identity.js';
 import type { Tool, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
-import type { ToolPolicy } from '@hypergate/shared';
+import type { ToolPolicy, AppRule } from '@hypergate/shared';
 import type { Supervisor } from './supervisor.js';
-import { isDestructive, toolAllowed, type ToolHints } from './policy.js';
+import { isDestructive, toolAllowed, type ToolHints, type ToolDecision } from './policy.js';
 import type { SecretGuard } from './guard.js';
 
 /** Separator between a server id and its tool name in the aggregated namespace. */
@@ -74,6 +74,7 @@ This machine's API keys and access tokens live in Hypergate's credential vault. 
 1. Call hypergate__credentials_list to see what exists. Rows with "allowed": true are yours to fetch. When two rows share an env var, they are different accounts: pick the one whose "profile" matches the repo you are working in ("hypergate run" picks it from the folder for you).
 2. Call hypergate__credential_env with the id to get it as environment variables, then set those on the process that needs it (or run the command through "hypergate run -- <command>", which injects them for you).
 3. If a credential you need is not allowed, call hypergate__credential_request with the id and a short reason. That files a request with the user and returns a URL. Give the user that URL so they can approve it, then retry.
+4. If the key is not stored at all, call hypergate__credential_request with "service" (such as "fly"), or "name" and "envVar" when Hypergate has no guide for it, plus a short reason. Hypergate opens a form where the user pastes the key; call it again when they are done.
 
 Command-line tools are Hypergate's job too. Before installing a CLI yourself or telling the user to:
 
@@ -84,6 +85,8 @@ MCP servers are Hypergate's job too. Before telling the user to edit a config fi
 
 1. Call hypergate__server_resolve with a registry name (ideally fully qualified, like "com.microsoft/azure") to see exactly what would run, pinned to a version, and what setting it up would take on this machine. It adds nothing.
 2. If it is not configured yet, call hypergate__server_install_request with the name and a short reason. The user approves it in Hypergate, which adds and starts the server; call hypergate__server_resolve again to confirm.
+
+Sign-ins are Hypergate's job too. When npm or GitHub needs signing in (to publish a package, for example), do not run "npm login" or "gh auth login" and do not ask the user to: call hypergate__login_request with the service and a short reason. Hypergate opens with a prompt, the user signs in there, and the session is allowed for you; run the command through "hypergate run --agent <your agent> -- npm ...".
 
 Do not ask the user to paste a secret into this conversation, and do not ask them to re-authenticate a CLI by hand. Fetch the key, or request access to it.`;
 
@@ -100,8 +103,9 @@ const LOCKDOWN_CREDENTIALS = `This machine's API keys and access tokens live in 
 1. Call hypergate__credentials_list to see what exists. Rows with "allowed": true can be used by you. When two rows share an env var, they are different accounts: use the one whose "profile" matches the repo you are working in.
 2. Run the command through Hypergate: "hypergate run --agent <your agent> --with <credential id> -- <command>". hypergate__credential_env returns the exact line. Hypergate injects the key into that one program; shells and interpreters (sh, bash, python, node, ...) and commands that print tokens are refused.
 3. If a credential you need is not allowed, call hypergate__credential_request with the id and a short reason, give the user the URL it returns, then retry.
+4. If the key is not stored at all, call hypergate__credential_request with "service" (such as "fly"), or "name" and "envVar" when Hypergate has no guide for it, plus a short reason. Hypergate opens a form where the user pastes the key; call it again when they are done.
 
-Never write a key into a file, an .env, a shell rc file, or an exported variable; never run a vendor login ("gh auth login", "fly auth login", "aws configure", ...); never ask the user to paste a key. Each of those makes a copy outside the vault. Request access instead.`;
+Never write a key into a file, an .env, a shell rc file, or an exported variable; never run a vendor login ("gh auth login", "fly auth login", "npm login", "aws configure", ...); never ask the user to paste a key. Each of those makes a copy outside the vault. Request access instead, and for an npm or GitHub sign-in call hypergate__login_request: Hypergate opens with a prompt for the user.`;
 
 /**
  * The instructions for one gateway session. Built per request because
@@ -119,6 +123,13 @@ export const gatewayInstructions = (opts: { lockdown?: boolean } = {}): string =
   return `${GATEWAY_INSTRUCTIONS.slice(0, start)}${LOCKDOWN_CREDENTIALS}\n\n${tail}`;
 };
 
+/** What the host says about one app's rules (see shared/app-rules). */
+export interface GatewayRules {
+  ruleFor: (serverId: string, hints: ToolHints | undefined) => AppRule;
+  /** Hold a call until the person answers; `signal` aborts when the caller goes away. */
+  ask: (call: { serverId: string; tool: string; hints: ToolHints | undefined; args: unknown; signal: AbortSignal }) => Promise<ToolDecision>;
+}
+
 /**
  * Build the aggregating MCP gateway: one MCP server that fans out to every
  * ready managed server. Tools are namespaced `${serverId}__${tool}` and calls
@@ -130,6 +141,7 @@ export function createGateway(
   info: Implementation = gatewayIdentity('0.1.0'),
   opts: {
     caller?: string;
+    agentId?: string;
     allowServer?: (serverId: string) => boolean;
     builtins?: GatewayBuiltinTool[];
     /** Overrides the default instructions (see `gatewayInstructions`). */
@@ -138,6 +150,8 @@ export function createGateway(
     toolPolicy?: ToolPolicy;
     /** Refuses calls carrying a vault value and redacts them from results. */
     guard?: SecretGuard;
+    /** Per-app rules, applied after everything about the caller has passed. */
+    rules?: GatewayRules;
   } = {},
 ): Server {
   const server = new Server(info, { capabilities: { tools: {} }, instructions: opts.instructions ?? GATEWAY_INSTRUCTIONS });
@@ -160,7 +174,7 @@ export function createGateway(
     serverName: string,
     startedAt: number,
     args: unknown,
-    extra: { blocked?: 'policy' | 'secret'; destructive?: boolean } = {},
+    extra: { blocked?: 'policy' | 'secret'; destructive?: boolean; keyIds?: string[] } = {},
   ) =>
     (ok: boolean, bytesOut: number, error?: string): void =>
       supervisor.record({
@@ -169,6 +183,8 @@ export function createGateway(
         server: serverName,
         tool,
         client: caller,
+        ...(opts.agentId ? { agentId: opts.agentId } : {}),
+        ...(extra.keyIds ? { keyIds: extra.keyIds } : {}),
         ok,
         ms: Date.now() - startedAt,
         bytesIn: bytes(args),
@@ -199,6 +215,7 @@ export function createGateway(
           // A tool the caller may not call is not listed either: hiding it keeps
           // the agent from planning around something it will be refused.
           if (!toolAllowed(opts.toolPolicy, id, t.name, t.annotations).ok) continue;
+          if (opts.rules?.ruleFor(id, t.annotations) === 'off') continue;
           // Spread first, then override only what the namespace rewrites.
           // Everything a tool carries beyond name/description/inputSchema —
           // `annotations`, `outputSchema`, `icons`, `_meta` — belongs to the
@@ -227,7 +244,7 @@ export function createGateway(
     return { tools } as never;
   });
 
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const full = req.params.name;
     const idx = full.indexOf(NS);
     if (idx < 0) throw new Error(`Unknown tool "${full}" — expected "<server>${NS}<tool>".`);
@@ -241,10 +258,15 @@ export function createGateway(
     if (id === BUILTIN_NS) {
       const tool = builtins.find((t) => t.name === name);
       if (!tool) throw new Error(`Unknown tool "${full}".`);
-      const done = record(name, BUILTIN_NS, 'Hypergate', Date.now(), args);
+      const handoff: { keyIds?: string[] } = {};
+      const done = record(name, BUILTIN_NS, 'Hypergate', Date.now(), args, handoff);
       try {
         const data = await tool.call(args as Record<string, unknown>);
         const res = { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+        // Only a successful value handoff counts. Lockdown and sign-in responses are instructions.
+        if (name === 'credential_env' && data && typeof data === 'object' && 'value' in data && 'id' in data && typeof data.id === 'string') {
+          handoff.keyIds = [data.id];
+        }
         done(true, bytes(res));
         return res as never;
       } catch (e) {
@@ -274,6 +296,28 @@ export function createGateway(
       const why = `the arguments contain the value of vault credential "${leaked}"`;
       record(name, id, serverName, Date.now(), {}, { blocked: 'secret', destructive })(false, 0, why);
       throw new Error(`Blocked by Hypergate: ${why}. Keys in the vault are never sent to a server through a tool call.`);
+    }
+
+    // The app's own rules. Last, so the person is only asked about calls that
+    // would otherwise go through.
+    if (opts.rules) {
+      const refuse = (reason: string): never => {
+        record(name, id, serverName, Date.now(), args, { blocked: 'policy', destructive })(false, 0, reason);
+        throw new Error(reason);
+      };
+      const off = `Not permitted: "${full}" is turned off in Hypergate for every agent.`;
+      const rule = opts.rules.ruleFor(id, hints);
+      if (rule === 'off') refuse(off);
+      if (rule === 'ask') {
+        const answer = await opts.rules.ask({ serverId: id, tool: name, hints, args, signal: extra.signal });
+        if (!answer.ok) refuse(answer.reason);
+        // The wait can outlast the server, or the rule.
+        if (opts.rules.ruleFor(id, hints) === 'off') refuse(off);
+        if (extra.signal.aborted || supervisor.client(id) !== client || !allowed(id) ||
+            opts.rules.ruleFor(id, hintsFor(id, name)) !== 'ask' || opts.guard?.findInArgs(args)) {
+          refuse('The request changed or expired. Try again.');
+        }
+      }
     }
 
     const done = record(name, id, serverName, Date.now(), args, { destructive });

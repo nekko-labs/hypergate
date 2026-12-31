@@ -127,6 +127,8 @@ export interface TokenPrinter {
 }
 
 export const TOKEN_PRINTERS: readonly TokenPrinter[] = [
+  // Read-only Git operations do not need the credential protocol on stdout.
+  { programs: ['git'], words: ['credential', 'fill'], what: 'prints the credential returned by a Git helper' },
   // GitHub CLI: `gh auth token` prints the token gh is using (GH_TOKEN wins);
   // `gh auth status -t/--show-token` prints it in the status block;
   // `gh auth git-credential` is the git credential helper protocol, which

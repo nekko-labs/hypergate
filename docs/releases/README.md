@@ -6,8 +6,11 @@ Instead, a PR that changes something a user would notice adds **its own file**
 under [`unreleased/`](unreleased/), named for the change
 (`unreleased/nekko-labs-tag.md`). One file per PR means two PRs never conflict.
 
+A release waits for a person's approval before it is built (TASKS.md §4.1). One
+that is never approved is replaced by the next, which carries its notes too.
+
 When a nightly is cut, `scripts/release-notes.mjs <version> --since <previous tag>`
-takes every `unreleased/` file added since the previous tag, merges their
+takes every `unreleased/` file added since the previous published release, merges their
 sections (Features, Bug fixes, Improvements, then Performance improvements), and adds the
 install footer. A night with no files lists the titles of the PRs merged since the
 last tag, so a release is never blank. The GitHub release and

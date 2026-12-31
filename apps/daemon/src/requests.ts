@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
-import type { CredentialRequest } from '@hypergate/shared';
+import type { CredentialRequest, NewKeyRequest } from '@hypergate/shared';
+import type { NewKeyAsk } from '@hypergate/core';
 
 /**
  * Pending credential-access requests: the missing half of deny-by-default.
@@ -21,6 +22,10 @@ import type { CredentialRequest } from '@hypergate/shared';
  * The resident daemon snapshots identifiers, time and attempt count only.
  * Resolve display names from live metadata; never trust a saved label or
  * persist agent-supplied reasons, which may contain secrets.
+ *
+ * A request for a key the vault does not have yet is a second kind of row here
+ * (`newKeys`). It shares the cap, the lifetime and the file, and follows the
+ * same rule: a custom name is the agent's words, so only the variable is saved.
  */
 const TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -32,11 +37,21 @@ const TTL_MS = 24 * 60 * 60 * 1000;
  */
 const MAX_PENDING = 50;
 
+/** How long a dismissed new-key request stays out of the person's way. */
+const DISMISS_QUIET_MS = 60 * 60 * 1000;
+
 /** Identity of one request: one agent asking about one credential. */
 const keyOf = (agentId: string, credentialId: string): string => `${agentId}\0${credentialId}`;
 
+/** Identity of one new-key request: one agent asking for one key of one account. */
+const newKeyOf = (agentId: string, ask: Pick<NewKeyAsk, 'service' | 'envVar' | 'profile'>): string =>
+  [agentId, ask.service ?? '', ask.envVar, ask.profile ?? ''].join('\0');
+
 export class CredentialRequestStore {
   private rows = new Map<string, CredentialRequest>();
+  private newKeys = new Map<string, NewKeyRequest>();
+  /** When the person dismissed each new-key request. Memory only. */
+  private dismissed = new Map<string, number>();
   private now: () => number;
   private path?: string;
 
@@ -45,7 +60,10 @@ export class CredentialRequestStore {
     this.path = path;
   }
 
-  restore(lookup: (agentId: string, credentialId: string) => { agentName: string; credentialName: string } | undefined): void {
+  restore(
+    lookup: (agentId: string, credentialId: string) => { agentName: string; credentialName: string } | undefined,
+    lookupNewKey: (agentId: string, key: { service?: string; envVar?: string }) => ({ agentName: string } & NewKeyAsk) | undefined = () => undefined,
+  ): void {
     if (!this.path) return;
     let saved: unknown;
     try {
@@ -57,18 +75,29 @@ export class CredentialRequestStore {
     const seen = new Set<string>();
     for (const item of saved.slice(-MAX_PENDING)) {
       if (!item || typeof item !== 'object') continue;
-      const { id, agentId, credentialId, askedAt, attempts } = item;
-      if (typeof id !== 'string' || !/^req-[a-f0-9-]{36}$/.test(id) || seen.has(id) ||
-          typeof agentId !== 'string' || typeof credentialId !== 'string' || typeof askedAt !== 'string' ||
+      const { id, agentId, credentialId, service, envVar, askedAt, attempts } = item;
+      if (typeof id !== 'string' || !/^(req|key)-[a-f0-9-]{36}$/.test(id) || seen.has(id) ||
+          typeof agentId !== 'string' || typeof askedAt !== 'string' ||
           !Number.isSafeInteger(attempts) || attempts < 1) continue;
       const age = this.now() - Date.parse(askedAt);
       if (!Number.isFinite(age) || age < 0 || age >= TTL_MS) continue;
+      if (id.startsWith('key-')) {
+        const known = lookupNewKey(agentId, {
+          service: typeof service === 'string' ? service : undefined,
+          envVar: typeof envVar === 'string' ? envVar : undefined,
+        });
+        if (!known) continue;
+        seen.add(id);
+        this.newKeys.set(newKeyOf(agentId, known), { id, agentId, askedAt, attempts, ...known });
+        continue;
+      }
+      if (typeof credentialId !== 'string') continue;
       const names = lookup(agentId, credentialId);
       if (!names) continue;
       seen.add(id);
       this.rows.set(keyOf(agentId, credentialId), { id, agentId, credentialId, askedAt, attempts, ...names });
     }
-    if (this.rows.size !== saved.length) this.save();
+    if (this.count() !== saved.length) this.save();
   }
 
   private save(): void {
@@ -77,7 +106,9 @@ export class CredentialRequestStore {
     try {
       const rows = [...this.rows.values()].map(({ id, agentId, credentialId, askedAt, attempts }) =>
         ({ id, agentId, credentialId, askedAt, attempts }));
-      writeFileSync(temp, JSON.stringify(rows), { mode: 0o600, flag: 'wx' });
+      const newKeys = [...this.newKeys.values()].map(({ id, agentId, service, envVar, askedAt, attempts }) =>
+        ({ id, agentId, ...(service ? { service } : { envVar }), askedAt, attempts }));
+      writeFileSync(temp, JSON.stringify([...rows, ...newKeys]), { mode: 0o600, flag: 'wx' });
       renameSync(temp, this.path);
     } catch {
       try { rmSync(temp, { force: true }); } catch { /* best effort */ }
@@ -87,12 +118,26 @@ export class CredentialRequestStore {
 
   /** Drop anything past its TTL. Called on every read and write. */
   private prune(): void {
-    const before = this.rows.size;
+    const before = this.rows.size + this.newKeys.size;
     const cutoff = this.now() - TTL_MS;
-    for (const [key, row] of this.rows) {
-      if (Date.parse(row.askedAt) <= cutoff) this.rows.delete(key);
+    for (const map of [this.rows, this.newKeys]) {
+      for (const [key, row] of map) if (Date.parse(row.askedAt) <= cutoff) map.delete(key);
     }
-    if (before !== this.rows.size) this.save();
+    for (const [key, at] of this.dismissed) if (at <= this.now() - DISMISS_QUIET_MS) this.dismissed.delete(key);
+    if (before !== this.rows.size + this.newKeys.size) this.save();
+  }
+
+  /** Make room for one more. Oldest first: the request most likely to be stale loses. */
+  private evict(): void {
+    if (this.rows.size + this.newKeys.size < MAX_PENDING) return;
+    let oldest: { map: Map<string, unknown>; key: string; at: number } | undefined;
+    for (const map of [this.rows, this.newKeys]) {
+      for (const [key, row] of map) {
+        const at = Date.parse(row.askedAt);
+        if (!oldest || at < oldest.at) oldest = { map, key, at };
+      }
+    }
+    oldest?.map.delete(oldest.key);
   }
 
   /**
@@ -122,13 +167,7 @@ export class CredentialRequestStore {
       this.save();
       return { ...existing };
     }
-    // Oldest-first eviction: the request most likely to be stale loses.
-    if (this.rows.size >= MAX_PENDING) {
-      const oldest = [...this.rows.entries()].sort(
-        (a, b) => Date.parse(a[1].askedAt) - Date.parse(b[1].askedAt),
-      )[0];
-      if (oldest) this.rows.delete(oldest[0]);
-    }
+    this.evict();
     const row: CredentialRequest = {
       id: 'req-' + randomUUID(),
       credentialId: input.credentialId,
@@ -161,7 +200,7 @@ export class CredentialRequestStore {
   /** How many are waiting. Drives the nav badge. */
   count(): number {
     this.prune();
-    return this.rows.size;
+    return this.rows.size + this.newKeys.size;
   }
 
   /** Remove one request, however it was answered. Returns what it was. */
@@ -191,9 +230,85 @@ export class CredentialRequestStore {
 
   /** Same, for a deleted agent. */
   forgetAgent(agentId: string): void {
-    for (const [key, row] of this.rows) {
-      if (row.agentId === agentId) this.rows.delete(key);
+    for (const map of [this.rows, this.newKeys]) {
+      for (const [key, row] of map) if (row.agentId === agentId) map.delete(key);
     }
     this.save();
+  }
+
+  // ── keys the vault does not have yet ──────────────────────────────────────
+
+  /**
+   * Record that an agent needs a key that is not stored. `dismissed` says the
+   * person put this same request away within the last hour: it is listed again,
+   * but the caller must not bring the window forward for it.
+   */
+  fileNewKey(input: NewKeyAsk & { agentId: string; agentName: string; reason?: string }): { request: NewKeyRequest; dismissed: boolean } {
+    this.prune();
+    const { service, envVar, name, profile, agentId, agentName, reason } = input;
+    const key = newKeyOf(agentId, input);
+    const dismissed = this.dismissed.has(key);
+    // Naming the account later narrows the same request rather than adding one
+    // (and a restart forgets the account, which is not saved).
+    const broadKey = newKeyOf(agentId, { service, envVar });
+    const broad = profile && !this.newKeys.has(key) ? this.newKeys.get(broadKey) : undefined;
+    if (broad) {
+      this.newKeys.delete(broadKey);
+      this.newKeys.set(key, Object.assign(broad, { profile }));
+    }
+    const existing = this.newKeys.get(key);
+    if (existing) {
+      existing.attempts += 1;
+      existing.name = name;
+      if (reason) existing.reason = reason;
+      this.save();
+      return { request: { ...existing }, dismissed };
+    }
+    this.evict();
+    const row: NewKeyRequest = {
+      id: 'key-' + randomUUID(),
+      service,
+      envVar,
+      name,
+      profile,
+      agentId,
+      agentName,
+      reason,
+      askedAt: new Date(this.now()).toISOString(),
+      attempts: 1,
+    };
+    this.newKeys.set(key, row);
+    this.save();
+    return { request: { ...row }, dismissed };
+  }
+
+  listNewKeys(): NewKeyRequest[] {
+    this.prune();
+    return [...this.newKeys.values()]
+      .sort((a, b) => Date.parse(a.askedAt) - Date.parse(b.askedAt))
+      .map((r) => ({ ...r }));
+  }
+
+  getNewKey(id: string): NewKeyRequest | undefined {
+    return this.listNewKeys().find((r) => r.id === id);
+  }
+
+  /** Note that the form is being put in front of the person now. */
+  markShown(id: string): void {
+    for (const row of this.newKeys.values()) if (row.id === id) row.shownAt = new Date(this.now()).toISOString();
+  }
+
+  /** Remove one new-key request: the key was stored, or the person dismissed it. */
+  resolveNewKey(id: string, how: 'stored' | 'dismissed'): NewKeyRequest | undefined {
+    this.prune();
+    for (const [key, row] of this.newKeys) {
+      if (row.id !== id) continue;
+      this.newKeys.delete(key);
+      if (how === 'dismissed') this.dismissed.set(key, this.now());
+      else this.dismissed.delete(key);
+      this.save();
+      return { ...row };
+    }
+    return undefined;
   }
 }

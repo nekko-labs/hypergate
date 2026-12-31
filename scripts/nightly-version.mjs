@@ -12,6 +12,7 @@
 //   node scripts/nightly-version.mjs          # prints the next version, e.g. 1.38.1
 //   node scripts/nightly-version.mjs --last   # prints the newest release tag, e.g. v1.38.0
 //   node scripts/nightly-version.mjs --previous v1.39.0   # the release before it, for its notes
+//   ... --published <file>   # with --previous: count only the tags listed in the file (one per line)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,9 +41,11 @@ export function newestTag(tags) {
  * The release before `tag`, among the full tags in its history (the same commit
  * included, so a new line started on a commit a nightly already shipped finds
  * that nightly and its notes come out empty, not a repeat of older ones).
+ * With `published`, a tag whose release was never approved is skipped, so its
+ * changes are not missing from the notes of the release that carries them.
  */
-export function previousTag(tag, mergedTags) {
-  return newestTag(mergedTags.filter((t) => t !== tag && parse(t) && compare(t, tag) < 0));
+export function previousTag(tag, mergedTags, published) {
+  return newestTag(mergedTags.filter((t) => t !== tag && parse(t) && compare(t, tag) < 0 && (!published || published.includes(t))));
 }
 
 /** The next nightly version, from the release tags and the committed package.json version. */
@@ -61,7 +64,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (previous > 0) {
     const tag = process.argv[previous + 1];
     const merged = execFileSync('git', ['tag', '--merged', tag, '--list', 'v*'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
-    console.log(previousTag(tag, merged) ?? '');
+    const list = process.argv.indexOf('--published');
+    const published = list > 0 ? readFileSync(process.argv[list + 1], 'utf8').split('\n').filter(Boolean) : undefined;
+    console.log(previousTag(tag, merged, published) ?? '');
   } else if (process.argv.includes('--last')) {
     console.log(newestTag(tags) ?? '');
   } else {

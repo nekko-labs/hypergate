@@ -9,13 +9,18 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { projectSetup } from './cloud-setup.ts';
 import { catalogFromEnv } from './catalog.ts';
+import { Approvals, commandConsent } from './approvals.ts';
+import { APP_RULES, changeRule, appIdForServer, ruleOf, toolRuleKind, type SetAppRuleRequest } from '@hypergate/shared';
+import type { GatewayRules } from '@hypergate/core';
+import { directoryTool, searchConnectors, toolAllowed, NS } from '@hypergate/core';
 import { isSetup, fields } from '@hypergate/shared';
 import { resolveUserPath } from './login-path.ts';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
+import { auth, discoverOAuthServerInfo, startAuthorization } from '@modelcontextprotocol/sdk/client/auth.js';
+import { mintAccessToken, AccessTokenCache } from './signin-token.ts';
 import {
   Supervisor,
   createGateway,
@@ -52,6 +57,12 @@ import {
   formatCommand,
   shellsFor,
   HypergateOAuthProvider,
+  refusalForMissing,
+  signInFor,
+  REGISTRY,
+  oauthProviderFor,
+  scopeForPermissions,
+  permissionsInScope,
   HYPERGATE_OAUTH_IDENTITY,
   HYPERGATE_CLIENT_METADATA_URL,
   setServerAllowed,
@@ -99,17 +110,31 @@ import {
   serverCheckInputs,
   repinServerArgs,
   currentToolUpdates,
+  NEW_KEY_FORMS,
+  parseNewKeyAsk,
 } from '@hypergate/core';
 import { registryConnections } from '@hypergate/shared';
 import { openStore } from './store.ts';
 import { CredentialVault } from './vault.ts';
 import { AgentInstructions } from './instructions.ts';
 import { CredentialRequestStore } from './requests.ts';
+import { NewKeyDesk } from './new-key-desk.ts';
 import { ServerInstallRequestStore } from './server-requests.ts';
 import { CliInstallRequestStore } from './cli-requests.ts';
 import { CliJobRunner } from './cli-jobs.ts';
 import { probeCliManager, resolveCliUpgrade } from './cli-upgrade.ts';
 import { GithubLogin } from './github-login.ts';
+import { LoginConfirmations, LoginRequestStore, LOGIN_SERVICES, loginService } from './login-requests.ts';
+import {
+  NpmLogin,
+  isNpmProgram,
+  npmSessionCommandAllowed,
+  npmSessionUserconfig,
+  npmSubcommand,
+  revokeNpmSession,
+  type NpmCommand,
+} from './npm-login.ts';
+import { raiseManager } from './raise.ts';
 import { createAmbientService } from './ambient-service.ts';
 import { hostname, userInfo } from 'node:os';
 import * as shell from './shell.ts';
@@ -132,6 +157,8 @@ import {
 } from '@hypergate/core';
 import type {
   CredentialMeta,
+  CredentialRefusal,
+  ServerPermissionsInfo,
   InsightsResponse,
   SetAgentToolsRequest,
   TeamAddress,
@@ -182,6 +209,7 @@ import type {
   CredentialRequestsResponse,
   DeleteCredentialResponse,
   ResolveCredentialRequestResponse,
+  SaveNewKeyRequest,
   RevealCredentialResponse,
   ResolveCredentialsRequest,
   RollCredentialRequest,
@@ -198,6 +226,10 @@ import type {
   InstructionsWriteResponse,
   ToolUpdatesCache,
   ToolUpdatesInfo,
+  FileLoginRequest,
+  FileLoginResponse,
+  LoginRequestsResponse,
+  LoginService,
 } from '@hypergate/shared';
 
 /**
@@ -1085,7 +1117,7 @@ const storedClientSecret = (id: string): string | undefined => appStore(id).load
 const resolvedClientId = (cfg: ManagedServerConfig): string | undefined =>
   packagerClientId(cfg) || storedClientId(cfg.id);
 const resolvedClientSecret = (cfg: ManagedServerConfig): string | undefined =>
-  cfg.clientSecret || envKey('HYPERGATE_CLIENTSECRET', cfg.id) || storedClientSecret(cfg.id);
+  cfg.clientSecret || envKey('HYPERGATE_CLIENTSECRET', cfg.id) || bakedClient(cfg.id)?.secret || storedClientSecret(cfg.id);
 /**
  * Only what a *packager* set, which is the narrower question `usesOAuth` asks.
  *
@@ -1096,7 +1128,25 @@ const resolvedClientSecret = (cfg: ManagedServerConfig): string | undefined =>
  * never asked for, with the pasted token saved and never used.
  */
 const packagerClientId = (cfg: ManagedServerConfig): string | undefined =>
-  cfg.clientId || envKey('HYPERGATE_CLIENTID', cfg.id);
+  cfg.clientId || envKey('HYPERGATE_CLIENTID', cfg.id) || bakedClient(cfg.id)?.id;
+/**
+ * The OAuth client Nekko Labs registered for a provider, put into the build by
+ * the release (`HYPERGATE_BUILD_OAUTH`, a JSON object by server id, read when the
+ * daemon is bundled), never into source. With it a user never sees app setup.
+ * Dev runs and builds without it have none, and keep the one-time dialog.
+ */
+declare const __HYPERGATE_BUILD_OAUTH__: string | undefined;
+const BAKED_OAUTH: Record<string, { id?: string; secret?: string }> = (() => {
+  try {
+    return typeof __HYPERGATE_BUILD_OAUTH__ === 'string' && __HYPERGATE_BUILD_OAUTH__ ? JSON.parse(__HYPERGATE_BUILD_OAUTH__) : {};
+  } catch {
+    return {};
+  }
+})();
+function bakedClient(id: string): { id?: string; secret?: string } | undefined {
+  const c = BAKED_OAUTH[id];
+  return c?.id ? c : undefined;
+}
 /**
  * Enough of a credential to recognise it, and never enough to use it. A client id
  * is not a secret, but returning it whole would make the API a way to read one
@@ -1106,7 +1156,7 @@ const maskCredential = (value: string): string =>
   value.length <= 10 ? `${value.slice(0, 2)}…` : `${value.slice(0, 6)}…${value.slice(-4)}`;
 /** Where a resolved client id came from, for the setup UI to report honestly. */
 const clientIdSource = (cfg: ManagedServerConfig): OAuthAppInfo['source'] =>
-  cfg.clientId ? 'config' : envKey('HYPERGATE_CLIENTID', cfg.id) ? 'env' : storedClientId(cfg.id) ? 'keychain' : undefined;
+  cfg.clientId ? 'config' : envKey('HYPERGATE_CLIENTID', cfg.id) ? 'env' : bakedClient(cfg.id) ? 'build' : storedClientId(cfg.id) ? 'keychain' : undefined;
 /** Token-auth entries can still use OAuth when the user has supplied an app id. */
 const usesOAuth = (cfg: ManagedServerConfig): boolean => cfg.auth === 'oauth' || (cfg.auth === 'token' && !!packagerClientId(cfg));
 const storedBearerToken = (cfg: ManagedServerConfig): string | undefined => secretStore(cfg.id).load(TOKEN_KEY);
@@ -1121,8 +1171,26 @@ const makeProvider = (cfg: ManagedServerConfig): HypergateOAuthProvider =>
     softwareId: HYPERGATE_OAUTH_IDENTITY.softwareId,
     clientId: resolvedClientId(cfg),
     clientSecret: resolvedClientSecret(cfg),
-    scope: cfg.scope,
+    // A provider with a profile (Google) gets exactly the scopes chosen, never
+    // everything its server lists, and the parameters it needs for a refresh token.
+    scope: profileOf(cfg) ? scopeForPermissions(profileOf(cfg)!, permissionsFor(cfg)) : cfg.scope,
+    authorizationParams: profileOf(cfg)?.authorizationParams,
+    omitResource: profileOf(cfg)?.omitResource,
   });
+const profileOf = (cfg: Pick<ManagedServerConfig, 'url'>) => oauthProviderFor(cfg.url);
+const K_PENDING_PERMISSIONS = 'pending_permissions';
+/** Permissions asked for and not yet approved in the browser, else the ones in force. */
+const pendingPermissions = (id: string): string[] | undefined => {
+  const raw = secretStore(id).load(K_PENDING_PERMISSIONS);
+  if (!raw) return undefined;
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const permissionsFor = (cfg: ManagedServerConfig): string[] | undefined => pendingPermissions(cfg.id) ?? cfg.permissions;
 /** A remote server with no usable credential yet needs the user to authenticate. */
 const needsAuth = (cfg: ManagedServerConfig): boolean =>
   cfg.runtime === 'remote' &&
@@ -1248,6 +1316,35 @@ const requestUrl = (credentialId: string): string =>
 // Read live from settings on every use: flipping the switch changes the very
 // next gateway session and the very next `hypergate run`, with nothing to
 // restart. Policy lives in core's lockdown.ts; the IO half in ./lockdown.ts.
+const approvals = new Approvals();
+const appFor = (id: string) => appIdForServer(supervisor.status(id) ?? { id });
+const appRule = (agentId?: string): GatewayRules['ruleFor'] => (id, hints) =>
+  ruleOf(loadSettings().appRules?.[appFor(id)], toolRuleKind(hints), agentId);
+
+// Per-agent grants do not apply to the owner's master token. App rules do.
+function gatewayRules(agent?: AgentClient, connection?: AbortSignal): GatewayRules {
+  const token = agent?.token;
+  return {
+    ruleFor: appRule(agent?.id),
+    async ask({ serverId, tool, hints, args, signal }) {
+      const denied = { ok: false as const, reason: 'No approval for this call. Retry and answer in Hypergate within 50 seconds.' };
+      if (STDIO_MODE) return { ok: false, reason: 'Start the Hypergate daemon to approve calls.' };
+      const detail = JSON.stringify(args);
+      if (detail.length > 32000) return { ok: false, reason: 'Too large to review safely. Send a smaller request.' };
+      const appId = appFor(serverId);
+      const appName = supervisor.status(serverId)?.name ?? serverId;
+      const agentName = agent ? agent.name + ' (' + agent.id + ')' : 'Local master';
+      const waiting = approvals.wait({ agentName, agentId: agent?.id, appId, appName, kind: toolRuleKind(hints), what: serverId + NS + tool, detail },
+        connection ? AbortSignal.any([connection, signal]) : signal);
+      void bringForward('tool-review', 15000, 'Hypergate', 'A call needs your approval. Open Requests.');
+      if (!await waiting || appFor(serverId) !== appId || connection?.aborted) return denied;
+      if (agent && (!agentRoster().includes(agent) || agent.token !== token ||
+          (agent.servers !== '*' && !agent.servers.includes(serverId)) || !toolAllowed(agent.tools, serverId, tool, hints).ok)) return denied;
+      return { ok: true };
+    },
+  };
+}
+
 const lockdownOn = (): boolean => loadSettings().credentialLockdown === true;
 
 /** The programs a credential gets when nobody bound it: its guide's CLIs. */
@@ -1272,6 +1369,19 @@ const recordLockdownRefusal = (tool: string, client: string, error: string): voi
   });
 
 /** Under lockdown, an action that hands out or widens access needs a person. */
+async function approveKeys(agent: AgentClient, ids: string[], action: string) {
+  const token = agent.token;
+  const locked = lockdownOn();
+  const snapshot = JSON.stringify(ids.map(id => vault.get(id)));
+  return commandConsent(agent, ids,
+    () => agentRoster().includes(agent) && agent.token === token && locked === lockdownOn() && snapshot === JSON.stringify(ids.map(id => vault.get(id))),
+    async keys => {
+      const names = keys.map(id => shell.consentSafeName(id)).join(', ');
+      const reason = 'let ' + shell.consentSafeName(agent.name) + ' ' + action + ' once: ' + names;
+      return reason.length <= 240 && (await shell.authorize(reason)).authorized;
+    });
+}
+
 const requirePresence = presenceGate({
   authorize: (reason) => shell.authorize(reason),
   recordRefusal: recordLockdownRefusal,
@@ -1363,10 +1473,13 @@ const credentialBuiltins = (
         properties: { id: { type: 'string', description: 'Credential id, from credentials_list' } },
         required: ['id'],
       },
-      call: (args) => {
+      call: async (args) => {
         const id = String(args.id ?? '').trim();
         const row = vault.get(id);
-        if (!row) throw new Error(`Unknown credential "${id}". Use credentials_list to see what exists.`);
+        if (!row) {
+          const r = refusalForMissing({ id, exists: false, distinguish: true, hint: setupHint(id) });
+          throw new Error(`${r.error} (code: ${r.code}) Use credentials_list to see what exists.`);
+        }
         if (scope !== '*' && !isCredentialAllowed(scope, id)) {
           // The refusal files the request itself, so an agent that never
           // thought to call credential_request still ends up with something
@@ -1374,8 +1487,8 @@ const credentialBuiltins = (
           const url = fileRequest(id, row.name);
           throw new Error(
             url
-              ? `Not permitted: this client may not fetch credential "${id}". A request has been filed. Ask the user to approve it at ${url}, then try again.`
-              : `Not permitted: this client may not fetch credential "${id}". The user can grant it in Hypergate.`,
+              ? `Not allowed (code: not_allowed): this client may not use "${id}". A request has been filed. Ask the user to approve it at ${url}, then try again.`
+              : `Not allowed (code: not_allowed): this client may not use "${id}". The user can grant it in Hypergate.`,
           );
         }
         if (lockdown) {
@@ -1395,6 +1508,32 @@ const credentialBuiltins = (
             }.`,
           };
         }
+        // A browser sign-in (Gmail) is never a value an agent holds either: it
+        // reaches a command through `hypergate run`, as a short-lived token.
+        if (row.signin) {
+          const line = `hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- <command>`;
+          return {
+            id,
+            session: true,
+            envVars: Object.keys(credentialEnv(row, '')),
+            run: line,
+            message: `"${id}" is a browser sign-in, so no value is returned. Run the command that needs it through Hypergate; it gets a short-lived access token as ${row.envVar}: ${line}`,
+          };
+        }
+        // A sign-in session is never handed out as a value: with it, an agent
+        // could mint a long-lived token. It reaches npm only through run.
+        if (isNpmSession(row)) {
+          return {
+            id,
+            session: true,
+            run: `hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- npm <publish|stage|trust|whoami|view|pack|dist-tag> ...`,
+            message: `"${id}" is an npm sign-in session, so its value is not returned. Run npm through Hypergate instead: hypergate run --agent ${asker?.id ?? '<agent>'} --with ${id} -- npm publish ...`,
+          };
+        }
+        if (asker) {
+          const agent = agentRoster().find(a => a.id === asker.id);
+          if (!agent || !await approveKeys(agent, [id], 'receive the key value') || lockdownOn()) throw new Error('Key handoff not approved.');
+        }
         const value = vault.value(id);
         if (value === undefined) throw new Error(`Credential "${id}" has no stored value. Roll it in Hypergate.`);
         vault.touch(id);
@@ -1405,7 +1544,7 @@ const credentialBuiltins = (
       name: 'credential_request',
       title: 'Request access to a credential',
       description:
-        'Ask the user for access to a credential this client may not fetch. Returns a URL to give the user so they can approve it. Filing a request grants nothing by itself; retry credential_env once the user approves.',
+        'Ask the user for a credential. Pass "id" for one that is stored but not allowed. For one that is not stored yet, pass "service" (such as "fly"), or "name" and "envVar" for a service Hypergate has no guide for: Hypergate opens a form where the user pastes the key, so it never enters this conversation. Asking grants nothing by itself; ask again once the user is done, and "allowed": true with an "id" means you can use it.',
       // Files pending state, so not read-only — but idempotent: `file()` keys on
       // (agent, credential) and bumps `attempts` rather than adding a row, so
       // asking twice still leaves the user a single decision to make.
@@ -1413,19 +1552,26 @@ const credentialBuiltins = (
       inputSchema: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: 'Credential id, from credentials_list' },
+          id: { type: 'string', description: 'A stored credential id, from credentials_list' },
+          service: { type: 'string', description: 'A service whose key is not stored yet, such as fly, stripe or openai' },
+          name: { type: 'string', description: 'With envVar: what to call a key for a service Hypergate has no guide for' },
+          envVar: { type: 'string', description: 'With name: the environment variable the command reads, such as ACME_API_KEY' },
+          profile: { type: 'string', description: 'Which account, when the user has several' },
           reason: {
             type: 'string',
-            description: 'One short line on what the key is for. Shown to the user beside the request.',
+            description: 'One short line on what the key is for. Shown to the user beside the request. Never put a secret in it.',
           },
         },
-        required: ['id'],
       },
       call: (args) => {
         const id = String(args.id ?? '').trim();
+        if (!id) return newKeys.ask(args, asker, scope);
         const reason = typeof args.reason === 'string' ? args.reason.slice(0, 200) : undefined;
         const row = vault.get(id);
-        if (!row) throw new Error(`Unknown credential "${id}". Use credentials_list to see what exists.`);
+        if (!row) {
+          const r = refusalForMissing({ id, exists: false, distinguish: true, hint: setupHint(id) });
+          throw new Error(`${r.error} (code: ${r.code}) Use credentials_list to see what exists. ${NEW_KEY_FORMS}`);
+        }
         // Already granted: say so rather than filing a request the user would
         // open to find nothing to decide.
         if (scope === '*' || isCredentialAllowed(scope, id))
@@ -1438,6 +1584,26 @@ const credentialBuiltins = (
           url,
           message: `Ask the user to approve access to "${row.name}" at ${url}, then call credential_env again.`,
         };
+      },
+    },
+    {
+      name: 'login_request',
+      title: 'Ask the user to sign a CLI in',
+      description:
+        'Ask the user to sign in to npm or GitHub through Hypergate, instead of running "npm login" or "gh auth login" yourself or asking them to. Hypergate opens with a prompt; they sign in with their own passkey, the session goes into the vault (never ~/.npmrc), and it is allowed for you. Then run the command through "hypergate run --agent <you> -- npm ...". Returns allowed: true when you can already use a sign-in.',
+      // Files a request and may bring Hypergate's window forward; idempotent per service.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          service: { type: 'string', enum: Object.keys(LOGIN_SERVICES), description: 'Which CLI to sign in: npm or github.' },
+          reason: { type: 'string', description: 'One short line on what the sign-in is for, shown to the user (e.g. "publish 5 packages").' },
+        },
+        required: ['service'],
+      },
+      call: async (args) => {
+        if (!asker) throw new Error('Only a connected agent can ask for a sign-in. Sign in from Hypergate\'s Credentials page.');
+        return fileLogin(args.service, asker, scope, typeof args.reason === 'string' ? args.reason : undefined);
       },
     },
   ];
@@ -1498,6 +1664,7 @@ const githubLogin = new GithubLogin({
     if (into) {
       const meta = vault.roll(into.id, token);
       if (!meta) throw new Error(`the credential ${into.id} was deleted during sign-in`);
+      grantAfterLogin('github', meta.id);
       return { credentialId: meta.id, replaced: true, restarted: await restartCredentialUsers(meta.id) };
     }
     const meta = vault.create({
@@ -1507,9 +1674,325 @@ const githubLogin = new GithubLogin({
       kind: 'token',
       note: `Signed in${login ? ` as ${login}` : ''} with GitHub CLI's OAuth app; reaches every org the account can see.`,
     });
+    grantAfterLogin('github', meta.id);
     return { credentialId: meta.id, replaced: false, restarted: [] };
   },
 });
+
+// ── sign-ins agents ask for (login-requests.ts, npm-login.ts, raise.ts) ─────
+// An agent that needs npm or GitHub signed in asks Hypergate, which opens its
+// window with a prompt. The person signs in there, with their own passkey; the
+// session goes into the vault, never into ~/.npmrc or gh's config, and reaches
+// commands only through `hypergate run`.
+const loginRequests = new LoginRequestStore();
+const loginUrl = (id: string): string => `http://localhost:${PORT}/#login/${encodeURIComponent(id)}`;
+/** When each pending request last brought the window forward, so a retry loop does not keep stealing focus. */
+const raisedAt = new Map<string, number>();
+const LOGIN_RAISE_EVERY_MS = 60_000;
+/** Longer for a key: the person leaves for the provider's site to create one, and may take a while. */
+const NEW_KEY_RAISE_EVERY_MS = 10 * 60_000;
+
+/**
+ * Put a request in front of the person: the window, else a notification, else
+ * nothing (the caller hands out the URL). `onShow` runs only when this call
+ * really brings it forward, not when it did so a moment ago.
+ */
+const bringForward = async (
+  id: string,
+  everyMs: number,
+  title: string,
+  body: string,
+  onShow?: () => void,
+): Promise<FileLoginResponse['shown']> => {
+  const last = raisedAt.get(id);
+  if (last !== undefined && Date.now() - last <= everyMs) return 'window';
+  raisedAt.set(id, Date.now());
+  onShow?.();
+  if ((await raiseManager({ port: PORT, shellBin: shell.shellBin })) !== 'none') return 'window';
+  return shell.notify(title, body) ? 'notification' : 'none';
+};
+
+/**
+ * Agents a sign-in in progress will be handed to. Filled when the person
+ * starts the sign-in from an agent's prompt (after the OS asked them to
+ * confirm the grant), emptied when it lands.
+ */
+const confirmations = new LoginConfirmations();
+const loginGrants = new Map<LoginService, Set<string>>();
+
+/** The connected agents, owned by the boot scope below; set there once they are loaded. */
+let agentRoster: () => AgentClient[] = () => [];
+
+/** Catalog servers that sign in with OAuth (bundled list), for steering a key ask to a sign-in. */
+const oauthCatalogServers = (): Array<{ id: string; name: string }> =>
+  REGISTRY.filter((e) => registryConnections(e).some((c) => c.auth === 'oauth')).map((e) => ({ id: e.id, name: e.name }));
+
+/** The sentence that leads from a missing id to the sign-in a command can use instead, when one does. */
+const setupHint = (id: string): string | undefined => {
+  const route = signInFor({ id }, oauthCatalogServers());
+  return route?.covers === 'commands' ? route.instruction : undefined;
+};
+
+// ── keys agents need that the vault does not have (new-key-desk.ts) ─────────
+const newKeys = new NewKeyDesk({
+  store: credentialRequests,
+  vault,
+  agents: () => agentRoster(),
+  saveAgents: (clients) => saveClients(clients),
+  lockdown: lockdownOn,
+  namesVisible: () => loadSettings().agentsSeeAllCredentialNames !== false,
+  authorize: (reason) => shell.authorize(reason),
+  recordRefusal: recordLockdownRefusal,
+  show: (id, title, body) => bringForward(id, NEW_KEY_RAISE_EVERY_MS, title, body, () => credentialRequests.markShown(id)),
+  baseUrl: `http://localhost:${PORT}`,
+  signInFor: (named) => signInFor(named, oauthCatalogServers()),
+});
+
+/** Give a finished sign-in to the agents that asked for it, and close their requests. */
+function grantAfterLogin(service: LoginService, credentialId: string): string[] {
+  const asked = loginGrants.get(service) ?? new Set<string>();
+  loginGrants.delete(service);
+  const granted: string[] = [];
+  const clients = agentRoster();
+  for (const agentId of asked) {
+    const agent = clients.find((c) => c.id === agentId);
+    if (!agent) continue;
+    agent.credentials = setCredentialAllowed(agent.credentials, credentialId, true, vault.ids());
+    granted.push(agent.id);
+  }
+  if (granted.length) saveClients(clients);
+  for (const r of loginRequests.resolveService(service)) raisedAt.delete(r.id);
+  return granted;
+}
+
+const npmCommand = (): NpmCommand | undefined => {
+  const file = resolveOnPath('npm');
+  return file ? { file, args: [] } : undefined;
+};
+
+/** An npm sign-in session (as opposed to a token someone pasted). */
+const isNpmSession = (row: CredentialMeta | undefined): boolean => row?.service === 'npm' && !!row.expiresAt;
+const sessionLive = (row: CredentialMeta | undefined): boolean => !!row?.expiresAt && Date.parse(row.expiresAt) > Date.now();
+
+/**
+ * The npm user config `hypergate run` points npm at while it holds a session:
+ * the person's own settings without credentials, plus `${NPM_TOKEN}`. Rewritten
+ * on each use so a change to their ~/.npmrc carries over. Holds no secret.
+ */
+const npmSessionConfigPath = (): string => {
+  const dir = join(DATA_DIR, 'npm');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const real = process.env.NPM_CONFIG_USERCONFIG || process.env.npm_config_userconfig || join(homedir(), '.npmrc');
+  let text = '';
+  try {
+    text = readFileSync(real, 'utf8');
+  } catch {
+    /* no config of their own */
+  }
+  const file = join(dir, 'session.npmrc');
+  writeFileSync(file, npmSessionUserconfig(text), { mode: 0o600 });
+  return file;
+};
+
+const npmLogin = new NpmLogin({
+  npm: npmCommand,
+  tmpRoot: join(DATA_DIR, 'tmp'),
+  store: async (token, login, expiresAt) => {
+    // One npm session at a time. A new sign-in replaces the old one in place,
+    // so its grants carry over, and the old session is ended at the registry.
+    const previous = vault.list().find(isNpmSession);
+    const note = `npm sign-in${login ? ` as ${login}` : ''}. A two-hour session: Hypergate hands it only to npm (publish, stage, trust, whoami, view, pack, dist-tag) and ends it when it expires.`;
+    let id: string;
+    if (previous) {
+      const old = vault.value(previous.id);
+      if (!vault.roll(previous.id, token)) throw new Error('the npm sign-in was deleted while signing in');
+      if (old) void revokeNpmSession(npmCommand(), join(DATA_DIR, 'tmp'), old);
+      id = previous.id;
+    } else {
+      id = vault.create({ name: login ? `npm sign-in (${login})` : 'npm sign-in', value: token, service: 'npm', kind: 'token', note }).id;
+    }
+    vault.setExpiry(id, expiresAt);
+    grantAfterLogin('npm', id);
+    return { credentialId: id };
+  },
+});
+
+/**
+ * File (or re-ask) a sign-in request for an agent, and put the prompt in
+ * front of the person. Already signed in and allowed: say so, file nothing.
+ */
+const fileLogin = async (
+  serviceInput: unknown,
+  asker: { id: string; name: string },
+  scope: '*' | string[] | undefined,
+  reason?: string,
+): Promise<FileLoginResponse> => {
+  const service = loginService(serviceInput);
+  if (!service) {
+    throw new Error(`Hypergate can run the sign-in for ${Object.keys(LOGIN_SERVICES).join(' and ')}; "${String(serviceInput ?? '')}" is not one of them.`);
+  }
+  const ready = vault.list().find((row) => {
+    if (row.service !== service) return false;
+    if (service === 'npm' && !(isNpmSession(row) && sessionLive(row))) return false;
+    return scope === '*' || isCredentialAllowed(scope, row.id);
+  });
+  if (ready) {
+    return {
+      filed: false,
+      allowed: true,
+      credentialId: ready.id,
+      shown: 'none',
+      message: `Already signed in to ${LOGIN_SERVICES[service].name}. Run the command through Hypergate: hypergate run --agent ${asker.id} --with ${ready.id} -- ${LOGIN_SERVICES[service].command} ...`,
+    };
+  }
+  const { request } = loginRequests.file({ service, agentId: asker.id, agentName: asker.name, reason });
+  const url = loginUrl(request.id);
+  const shown = await bringForward(
+    request.id,
+    LOGIN_RAISE_EVERY_MS,
+    `${asker.name} needs you to sign in to ${request.serviceName}`,
+    'Open Hypergate to sign in.',
+  );
+  return {
+    filed: true,
+    allowed: false,
+    url,
+    shown,
+    message:
+      `Hypergate ${shown === 'window' ? 'opened' : 'is showing'} a prompt asking the user to sign in to ${request.serviceName}. ` +
+      `Tell them to finish it in Hypergate${shown === 'none' ? ` at ${url}` : ''}, then run your command through ` +
+      `"hypergate run --agent ${asker.id} -- ${LOGIN_SERVICES[service].command} ...". Do not run a login command yourself.`,
+  };
+};
+
+/**
+ * Delete a credential and everything that points at it: the value, the
+ * metadata, agent grants, server references and pending requests (the v0.16.1
+ * rule). Shared by the delete route and the session sweeper.
+ */
+const removeCredential = (id: string): { servers: string[]; agents: string[] } | undefined => {
+  if (!vault.delete(id)) return undefined;
+  credentialRequests.forgetCredential(id);
+  const clients = agentRoster();
+  const prunedAgents: string[] = [];
+  for (const c of clients) {
+    if (!isCredentialAllowed(c.credentials, id)) continue;
+    c.credentials = setCredentialAllowed(c.credentials, id, false, vault.ids());
+    prunedAgents.push(c.id);
+  }
+  if (prunedAgents.length) saveClients(clients);
+  const prunedServers: string[] = [];
+  for (const cfg of servers) {
+    const refs = cfg.credentialRefs ?? {};
+    const keys = Object.keys(refs).filter((k) => refs[k] === id);
+    if (!keys.length) continue;
+    for (const k of keys) delete refs[k];
+    if (!Object.keys(refs).length) delete cfg.credentialRefs;
+    prunedServers.push(cfg.id);
+  }
+  if (prunedServers.length) saveConfig(servers);
+  return { servers: prunedServers, agents: prunedAgents };
+};
+
+// ── browser sign-ins that can stand in for a key ─────────────────────────────
+// A managed OAuth server whose provider has a profile with `runToken` (Google
+// only, today) gets a vault row, so `hypergate run --with gmail` is governed by
+// the same grants, program bindings, lockdown and audit as any key. The row has
+// no value: the access token is minted from the sign-in's refresh token when a
+// command asks for it, and only the access token (about an hour) leaves here.
+const signinTokens = new AccessTokenCache();
+
+/** Where a provider's tokens are refreshed. A loopback URL may stand in for it in tests only. */
+const signinTokenUrl = (profile: NonNullable<ReturnType<typeof profileOf>>): string => {
+  const override = process.env.HYPERGATE_TEST_TOKEN_URL;
+  if (override) {
+    try {
+      const u = new URL(override);
+      if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) return override;
+    } catch {
+      /* fall through to the real endpoint */
+    }
+  }
+  return profile.runToken!.tokenUrl;
+};
+
+/** Make sure a connected sign-in has its row. Called wherever a sign-in completes. */
+const syncSigninCredential = (cfg: ManagedServerConfig): void => {
+  const profile = profileOf(cfg);
+  if (!profile?.runToken || !makeProvider(cfg).hasTokens()) return;
+  vault.ensureSignin({
+    id: cfg.id,
+    name: profile.runToken.credentialName(cfg.name),
+    envVar: profile.runToken.envVar,
+    serverId: cfg.id,
+    provider: profile.id,
+  });
+};
+
+/** Does this sign-in row still have a sign-in behind it? Cheap: no network. */
+const signinIsLive = (row: CredentialMeta): boolean => {
+  const cfg = row.signin ? servers.find((s) => s.id === row.signin!.serverId) : undefined;
+  return !!cfg && !!makeProvider(cfg).tokens()?.refresh_token;
+};
+
+/** A fresh access token for a sign-in row, or why there is none. */
+const mintSigninToken = async (
+  row: CredentialMeta,
+): Promise<{ ok: true; envVar: string; token: string } | { ok: false; reason: 'signed_out' | 'unavailable'; detail: string }> => {
+  const cfg = row.signin ? servers.find((s) => s.id === row.signin!.serverId) : undefined;
+  const profile = cfg ? profileOf(cfg) : undefined;
+  const envVar = profile?.runToken?.envVar;
+  if (!cfg || !profile?.runToken || !envVar) return { ok: false, reason: 'signed_out', detail: 'the sign-in is gone' };
+  const cached = signinTokens.get(cfg.id);
+  if (cached) return { ok: true, envVar, token: cached };
+  const provider = makeProvider(cfg);
+  const refresh = provider.tokens()?.refresh_token;
+  const clientId = resolvedClientId(cfg);
+  if (!refresh || !clientId) return { ok: false, reason: 'signed_out', detail: 'not signed in' };
+  const minted = await mintAccessToken({
+    tokenUrl: signinTokenUrl(profile),
+    clientId,
+    clientSecret: resolvedClientSecret(cfg),
+    refreshToken: refresh,
+  });
+  if (!minted.ok) {
+    // A dead grant is dropped, so the server reads "needs sign-in" instead of
+    // failing quietly on every call.
+    if (minted.reason === 'signed_out') {
+      secretStore(cfg.id).remove('tokens');
+      signinTokens.forget(cfg.id);
+    }
+    return minted;
+  }
+  signinTokens.set(cfg.id, minted.accessToken, minted.expiresInSeconds);
+  return { ok: true, envVar, token: minted.accessToken };
+};
+
+/**
+ * `hypergate run --with <sign-in id>` with the sign-in gone or never made: the
+ * same "not set up" the CLI turns into exit 78, with the one next step.
+ */
+const signedOutRefusal = (row: CredentialMeta, detail?: string): CredentialRefusal => {
+  const cfg = row.signin ? servers.find((s) => s.id === row.signin!.serverId) : undefined;
+  const where = cfg ? `${cfg.name} is signed out` : `${row.name} is gone`;
+  return {
+    code: 'not_set_up',
+    id: row.id,
+    name: cfg?.name ?? row.name,
+    error: `${where}${detail ? ` (${detail})` : ''}. Sign in again in Hypergate (Servers, ${cfg?.name ?? row.name}), then run again.`,
+  };
+};
+
+/** End expired sign-in sessions: revoke at the registry, then remove from the vault. */
+const sweepExpiredSessions = async (): Promise<void> => {
+  for (const row of vault.list()) {
+    if (!row.expiresAt || sessionLive(row)) continue;
+    const value = vault.value(row.id);
+    if (value && row.service === 'npm') await revokeNpmSession(npmCommand(), join(DATA_DIR, 'tmp'), value);
+    removeCredential(row.id);
+  }
+};
+setInterval(() => void sweepExpiredSessions().catch(() => {}), 60_000).unref();
 
 /** Pending agent install requests: same memory-not-file reasoning as requests.ts. */
 const cliInstallRequests = new CliInstallRequestStore();
@@ -1746,7 +2229,26 @@ const machineSetupContext = async (): Promise<{ installedCommands: string[]; sto
  * already has the Add flow and does not need a queue to talk to themselves
  * through.
  */
-const serverBuiltins = (asker?: { id: string; name: string }): GatewayBuiltinTool[] => [
+const serverBuiltins = (
+  asker?: { id: string; name: string },
+  allowed: (id: string) => boolean = () => true,
+  policy?: import('@hypergate/shared').ToolPolicy,
+): GatewayBuiltinTool[] => [
+  {
+    name: 'connectors_search',
+    ...directoryTool,
+    call: (args) => {
+      // Never start a server for discovery. Use only the supervisor's last listing, with the
+      // same allow-list and tool hints as the gateway, including for custom private servers.
+      const visible = args.live === true ? supervisor.ids().filter(allowed).flatMap((id) => {
+        const status = supervisor.status(id);
+        if (status?.state !== 'ready') return [];
+        return (status.toolDetails ?? []).filter(t => toolAllowed(policy, id, t.name, t.annotations).ok && appRule(asker?.id)(id, t.annotations) !== 'off')
+          .map(t => `${id}${NS}${t.name}`);
+      }) : [];
+      return searchConnectors(args, visible);
+    },
+  },
   {
     name: 'server_resolve',
     description:
@@ -1772,13 +2274,16 @@ const serverBuiltins = (asker?: { id: string; name: string }): GatewayBuiltinToo
             : { resolved: false, reason: 'not_found', message: `No server in the registry is called "${name}".` };
         }
         const entry = { ...resolved.entry, advice: adviceForServer(resolved.entry) };
-        const plan = planSetup(entry, await machineSetupContext());
+        const configured = servers.find(srv => srv.id === entry.id && allowed(srv.id));
+        const signedInServer = configured?.runtime === 'remote' && configured.url && configured.url === entry.url &&
+          usesOAuth(configured) && !needsAuth(configured) ? { id: configured.id, url: configured.url } : undefined;
+        const plan = planSetup(entry, { ...await machineSetupContext(), signedInServer });
         return {
           resolved: true,
           name: resolved.name,
           version: resolved.version,
           runs: runSummary(entry),
-          alreadyConfigured: servers.some((srv) => srv.id === entry.id),
+          alreadyConfigured: Boolean(configured),
           advice: entry.advice,
           ready: plan.ready,
           steps: plan.steps.map((step) => ({ kind: step.kind, title: step.title, satisfied: step.satisfied, command: step.command, envVar: step.envVar, url: step.url })),
@@ -2167,6 +2672,34 @@ const runOAuth = async (
 };
 
 /**
+ * Ask the provider again, for a different set of scopes, without touching the
+ * working sign-in: the old tokens stay until new ones arrive from the browser.
+ * (`auth()` would see tokens and return at once, which is why this builds the
+ * authorization request itself and lets the usual callback finish it.)
+ */
+const beginConsent = async (cfg: ManagedServerConfig): Promise<{ authUrl?: string; error?: string }> => {
+  const provider = makeProvider(cfg);
+  const clientInformation = provider.clientInformation();
+  if (!clientInformation) return { error: `${profileOf(cfg)?.notConfigured ?? 'No OAuth app is set up for this server.'}` };
+  try {
+    provider.clearFlowState();
+    const info = await discoverOAuthServerInfo(cfg.url ?? '');
+    const { authorizationUrl, codeVerifier } = await startAuthorization(info.authorizationServerUrl, {
+      metadata: info.authorizationServerMetadata,
+      clientInformation,
+      redirectUrl: provider.redirectUrl,
+      scope: provider.clientMetadata.scope,
+      state: provider.state(),
+    });
+    provider.saveCodeVerifier(codeVerifier);
+    provider.redirectToAuthorization(authorizationUrl);
+    return { authUrl: provider.lastAuthorizationUrl() };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+};
+
+/**
  * Persist a validated server and get it running (or waiting for a sign-in).
  *
  * The shared tail of every path that adds a server: the browser's Add flow
@@ -2185,6 +2718,7 @@ const commitServer = async (cfg: ManagedServerConfig): Promise<ServerStatus> => 
   if (isRemote && usesOAuth(cfg)) {
     const result = await runOAuth(cfg);
     if (result.authorized) {
+      syncSigninCredential(cfg);
       await supervisor.start(cfg);
       return statusFor(cfg) as ServerStatus;
     }
@@ -2317,6 +2851,7 @@ if (STDIO_MODE) {
       // A local stdio spawn is the user's own process: master-equivalent scope.
       {
         caller: 'stdio (local)',
+        rules: gatewayRules(),
         builtins: [...credentialBuiltins('*'), ...cliBuiltins()],
         instructions: gatewayInstructions({ lockdown: lockdownOn() }),
         guard: secretGuard,
@@ -2436,11 +2971,22 @@ if (STDIO_MODE) {
 
   // Connected agents (scoped gateway tokens). Bumping lastUsed is debounced.
   let clients = loadClients();
+  agentRoster = () => clients;
   credentialRequests.restore((agentId, credentialId) => {
     const agent = clients.find((c) => c.id === agentId);
     const credential = vault.get(credentialId);
     if (!agent || !credential || isCredentialAllowed(agent.credentials, credentialId)) return undefined;
     return { agentName: agent.name, credentialName: credential.name };
+  }, (agentId, key) => {
+    const agent = clients.find((c) => c.id === agentId);
+    if (!agent) return undefined;
+    try {
+      // Checked again, not trusted: the file could predate a rule. A custom
+      // name was never saved, so the variable stands in for it.
+      return { agentName: agent.name, ...parseNewKeyAsk(key.service ? { service: key.service } : { name: key.envVar, envVar: key.envVar }) };
+    } catch {
+      return undefined;
+    }
   });
   const persistClients = debounce(() => saveClients(clients), 1500);
   // Update migration: an agent saved under one of Nekko Agent's earlier names
@@ -2498,6 +3044,14 @@ if (STDIO_MODE) {
   // wait for the PATH repair, since a stdio child that cannot find `npx` fails
   // to start at all and would only be retried by hand.
   let bootComplete = false;
+  // A sign-in made before its row existed (or with the row deleted by hand) gets it back.
+  for (const cfg of servers) {
+    try {
+      syncSigninCredential(cfg);
+    } catch {
+      /* a broken grant must not stop the daemon booting */
+    }
+  }
   const booted = pathRepaired
     .then(() => startEnabled())
     .then(() => {
@@ -2794,7 +3348,7 @@ if (STDIO_MODE) {
               : [
                   ...credentialBuiltins(credScope, asker),
                   ...cliBuiltins(asker),
-                  ...serverBuiltins(asker),
+                  ...serverBuiltins(asker, allowServer, scope.agent.tools),
                   // The audit log describes every other caller's activity, so it
                   // is for agents trusted with everything, not a scoped one.
                   ...(allow === '*' && !scope.agent.tools ? auditBuiltins() : []),
@@ -2805,12 +3359,16 @@ if (STDIO_MODE) {
           builtins = [...credentialBuiltins(credScope), ...cliBuiltins(), ...serverBuiltins(), ...auditBuiltins()];
         }
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+        const connection = new AbortController();
+        res.once('close', () => connection.abort());
         const gateway = createGateway(
           supervisor,
           gatewayIdentity(VERSION),
           {
             caller,
+            agentId: asker?.id,
             allowServer,
+            rules: gatewayRules(scope.kind === 'agent' ? scope.agent : undefined, connection.signal),
             builtins,
             instructions: gatewayInstructions({ lockdown: lockdownOn() }),
             toolPolicy: scope.kind === 'agent' ? scope.agent.tools : undefined,
@@ -2842,8 +3400,16 @@ if (STDIO_MODE) {
       if (!result.authorized) return oauthPage(res, false, `Could not complete sign-in: ${result.error ?? 'unknown error'}`);
       // A fresh grant may be a different person; the old label must not stick.
       forgetAccount(cfg.id);
+      signinTokens.forget(cfg.id);
       const live = servers.find((s) => s.id === cfg.id);
       if (live) {
+        // A re-consent for a permission has finished: what was asked for is now in force.
+        const asked = pendingPermissions(live.id);
+        if (asked) {
+          live.permissions = asked;
+          secretStore(live.id).remove(K_PENDING_PERMISSIONS);
+        }
+        syncSigninCredential(live);
         live.enabled = true;
         saveConfig(servers);
         await supervisor.start(live);
@@ -3109,6 +3675,7 @@ if (STDIO_MODE) {
           limit: Number(url.searchParams.get('limit')) || 100,
           serverId: url.searchParams.get('server') ?? undefined,
           client: url.searchParams.get('client') ?? undefined,
+          agentId: url.searchParams.get('agent') ?? undefined,
           since: url.searchParams.get('since') ?? undefined,
         }),
       );
@@ -3319,6 +3886,48 @@ if (STDIO_MODE) {
       },
     });
 
+    if (pathname === '/api/app-rules' || pathname === '/api/approvals') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      const review = pathname === '/api/approvals';
+      res.setHeader('Cache-Control', 'no-store');
+      if (req.method === 'GET') return json(res, 200, review ? { approvals: approvals.list() } : { rules: loadSettings().appRules ?? {} });
+      if (req.method !== 'POST') return json(res, 405, { error: 'method' });
+      try {
+        const b = JSON.parse(await readBody(req)) as SetAppRuleRequest & { id: string; approve: boolean };
+        if (review) {
+          const item = approvals.list().find(a => a.id === b.id);
+          if (!item || typeof b.approve !== 'boolean') return json(res, 400, { error: 'invalid_request' });
+          if (b.approve && lockdownOn() && !(await shell.authorize('allow one call to ' + shell.consentSafeName(item.what))).authorized)
+            return json(res, 403, { error: 'Confirmation required' });
+          if (!approvals.answer(item.id, b.approve)) return json(res, 409, { error: 'expired' });
+          return json(res, 200, { approvals: approvals.list() });
+        }
+        const { appId, agentId, kind, rule } = b;
+        const agent = agentId === undefined ? undefined : clients.find(c => c.id === agentId && c.kind !== 'person');
+        if ((agentId !== undefined && !agent) || !servers.some(s => appIdForServer(s) === appId))
+          return json(res, 400, { error: 'invalid_scope' });
+        const previous = loadSettings().appRules?.[appId] ?? {};
+        const next = changeRule(previous, b);
+        if (!next) return json(res, 400, { error: 'invalid_rule' });
+        // Removing a limit can widen future access even if masked by today's parent.
+        const target = agent ? `${appId} for ${agent.name} (${agent.id})` : `${appId} for all agents`;
+        const prior = agent ? previous.agents?.[agent.id] : previous;
+        if (APP_RULES.indexOf(rule === 'inherit' ? 'allow' : rule) > APP_RULES.indexOf(ruleOf(prior, kind)) && lockdownOn() &&
+            !(await shell.authorize(`${rule} ${kind} for ${shell.consentSafeName(target)}`)).authorized)
+          return json(res, 403, { error: 'Confirmation required' });
+        const settings = loadSettings();
+        const rules = settings.appRules ??= {};
+        if (JSON.stringify(rules[appId] ?? {}) !== JSON.stringify(previous) || (agent && !clients.includes(agent)))
+          return json(res, 409, { error: 'Rule changed' });
+        rules[appId] = next;
+        saveSettings(settings);
+        for (const a of approvals.list()) {
+          if (a.appId === appId && a.kind === kind && (!agent || a.agentId === agent.id)) approvals.answer(a.id, false);
+        }
+        return json(res, 200, { rules });
+      } catch { return json(res, 400, { error: 'Could not apply decision' }); }
+    }
+
     if (pathname === '/api/credentials' && req.method === 'GET') return json(res, 200, vault.list().map(credentialInfo));
 
     // The guides: where each service's credential comes from, plus whether one
@@ -3361,10 +3970,12 @@ if (STDIO_MODE) {
         const body = JSON.parse((await readBody(req)) || '{}') as ResolveCredentialsRequest;
         let credScope: '*' | string[] | undefined;
         let caller: string;
+        let runner = scope.kind === 'agent' ? scope.agent : undefined;
         if (scope.kind === 'master') {
           if (body.agent) {
             const found = matchAgents(clients, body.agent);
             if (found.length !== 1) return json(res, found.length ? 409 : 404, { error: found.length ? 'ambiguous_agent' : 'unknown_agent' });
+            runner = found[0];
             credScope = found[0].credentials;
             caller = found[0].name;
           } else {
@@ -3392,14 +4003,35 @@ if (STDIO_MODE) {
             home: homedir(),
           });
         }
+        // A browser sign-in is only ever injected when asked for by id: a bare
+        // `hypergate run` hands over keys, not a Google session.
         const allowedIds = explicit
           ? permittedIds
-          : permittedIds.filter((id) => inProfile(vault.get(id)?.profile, active?.profile));
+          : permittedIds.filter((id) => !vault.get(id)?.signin && inProfile(vault.get(id)?.profile, active?.profile));
         let wanted = allowedIds;
         if (explicit) {
-          const denied = body.ids!.find((id) => !allowedIds.includes(id));
-          if (denied !== undefined) return json(res, 403, { error: `not permitted: ${denied}` });
+          // Missing and not-granted are different next steps. An agent token
+          // is told which only when it could already see the id in
+          // credentials_list (the opacity switch); the master caller, which
+          // is what `hypergate run` is, may always be told.
+          const canDistinguish = scope.kind === 'master' || loadSettings().agentsSeeAllCredentialNames !== false;
+          const refusals = body.ids!.filter((id) => !allowedIds.includes(id)).map((id) =>
+            refusalForMissing({ id, rowName: vault.get(id)?.name, exists: !!vault.get(id), distinguish: canDistinguish, hint: setupHint(id) }),
+          );
+          // Something that is not set up outranks something that is not allowed:
+          // it is the one nobody can fix by granting.
+          const refusal = refusals.find((r) => r.code === 'not_set_up') ?? refusals[0];
+          if (refusal) return json(res, refusal.code === 'not_set_up' ? 404 : 403, refusal);
           wanted = body.ids!;
+          // Signed out (or never finished connecting) is "not set up", whatever
+          // the grants say: nobody can fix it by allowing it.
+          for (const id of wanted) {
+            const row = vault.get(id);
+            if (row?.signin && !signinIsLive(row)) return json(res, 404, signedOutRefusal(row));
+          }
+          // `hypergate run --check`: the answer to "would this be allowed?",
+          // with no value read, no program bound and nothing audited as a fetch.
+          if (body.check === true) return json(res, 200, { ok: true, ids: wanted });
         }
         // Lockdown or not: a run that would save a login (or a global git
         // credential helper) leaves a copy outside the vault after it ends.
@@ -3451,6 +4083,26 @@ if (STDIO_MODE) {
             if (!gate.ok) return json(res, gate.status, gate.body);
           }
         }
+        // An npm sign-in session goes only to npm, only for what a release
+        // needs, and only while it lasts. With anything else (`npm token
+        // create`, a shell, node) it could be turned into a long-lived token.
+        {
+          const runArgs = Array.isArray(body.args) ? body.args.filter((a): a is string => typeof a === 'string') : [];
+          const sessions = wanted.filter((id) => isNpmSession(vault.get(id)));
+          const why = !sessions.length
+            ? undefined
+            : !isNpmProgram(typeof body.program === 'string' ? body.program : undefined)
+              ? 'an npm sign-in is only handed to npm itself'
+              : !npmSessionCommandAllowed(runArgs)
+                ? `an npm sign-in is for publish, stage, trust, whoami, view, pack and dist-tag, not "npm ${npmSubcommand(runArgs) ?? ''}"`
+                : sessions.some((id) => !sessionLive(vault.get(id)))
+                  ? 'the npm sign-in has expired; ask for a new one (hypergate login npm, or the login_request tool)'
+                  : undefined;
+          if (why) {
+            if (explicit && sessions.some((id) => body.ids!.includes(id))) return json(res, 403, { error: why, code: 'npm_session' });
+            wanted = wanted.filter((id) => !sessions.includes(id));
+          }
+        }
         // Two keys for one variable used to mean the later one silently won,
         // which is how the wrong GitHub account ends up behind a 401.
         const collisions = envCollisions(
@@ -3461,7 +4113,33 @@ if (STDIO_MODE) {
         );
         if (collisions.length)
           return json(res, 409, { error: collisionMessage(collisions, active), code: 'ambiguous_env', collisions });
+        if (runner && wanted.length) {
+          const program = typeof body.program === 'string' ? shell.consentSafeName(body.program.split(/[\\/]/).pop()!) : 'a command';
+          if (!await approveKeys(runner, wanted, 'use keys with ' + program)) {
+            recordLockdownRefusal('credential_env', caller, 'Key handoff not approved');
+            return json(res, 403, { error: 'Key handoff not approved. OS confirmation is required for Ask each time.' });
+          }
+        }
         const { env, used } = vault.envFor(wanted);
+        for (const id of wanted) {
+          const row = vault.get(id);
+          if (!row?.signin) continue;
+          const minted = await mintSigninToken(row);
+          if (!minted.ok) {
+            if (minted.reason === 'signed_out') return json(res, 404, signedOutRefusal(row));
+            return json(res, 502, { error: `${row.name}: ${minted.detail}. Try again in a moment.`, code: 'signin_unavailable', id });
+          }
+          env[minted.envVar] = minted.token;
+          used.push(id);
+          vault.touch(id);
+        }
+        if (used.some((id) => isNpmSession(vault.get(id)))) {
+          // npm reads its token from a config file, not NPM_TOKEN: point it at
+          // one that names ${NPM_TOKEN}, and keep package scripts from running
+          // while the session is in the environment.
+          env.NPM_CONFIG_USERCONFIG = npmSessionConfigPath();
+          env.npm_config_ignore_scripts = 'true';
+        }
         if (used.length) {
           supervisor.record({
             at: new Date().toISOString(),
@@ -3469,6 +4147,8 @@ if (STDIO_MODE) {
             server: 'Hypergate',
             tool: 'credential_env',
             client: caller,
+            agentId: runner?.id,
+            keyIds: used,
             ok: true,
             ms: 0,
             bytesIn: 0,
@@ -3585,13 +4265,111 @@ if (STDIO_MODE) {
       }
     }
 
+    // ── sign-ins agents ask for ─────────────────────────────────────────────
+    // Reads are open like the other request lists (they name no secret).
+    // Filing takes an agent token (or master naming the agent); starting a
+    // sign-in is the person's act, in the manager, with the master token.
+    if (pathname === '/api/login-requests' && req.method === 'GET') {
+      const out: LoginRequestsResponse = { requests: loginRequests.list() };
+      return json(res, 200, out);
+    }
+    if (pathname === '/api/login-requests' && req.method === 'POST') {
+      const scope = authScope(req);
+      if (!scope) return json(res, 401, { error: 'unauthorized' });
+      let body: FileLoginRequest;
+      try {
+        body = JSON.parse((await readBody(req)) || '{}') as FileLoginRequest;
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+      let asker: { id: string; name: string; credentials: '*' | string[] | undefined };
+      if (scope.kind === 'master') {
+        if (!body.agent) return json(res, 400, { error: 'name the agent that needs the sign-in (--agent)' });
+        const found = matchAgents(clients, body.agent);
+        if (found.length !== 1) return json(res, found.length ? 409 : 404, { error: found.length ? 'ambiguous_agent' : 'unknown_agent' });
+        asker = { id: found[0].id, name: found[0].name, credentials: found[0].credentials };
+      } else {
+        if (body.agent) return json(res, 403, { error: 'only the master token may ask as another agent' });
+        asker = { id: scope.agent.id, name: scope.agent.name, credentials: scope.agent.credentials };
+      }
+      try {
+        return json(res, 200, await fileLogin(body.service, asker, asker.credentials, typeof body.reason === 'string' ? body.reason : undefined));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : 'could not file the sign-in request' });
+      }
+    }
+    const loginReqM = /^\/api\/login-requests\/([^/]+)\/(start|dismiss)$/.exec(pathname);
+    if (loginReqM && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      const request = loginRequests.get(decodeURIComponent(loginReqM[1]));
+      if (!request) return json(res, 404, { error: 'not_found' });
+      if (loginReqM[2] === 'dismiss') {
+        loginRequests.resolve(request.id);
+        raisedAt.delete(request.id);
+        return json(res, 200, { ok: true });
+      }
+      const flow = request.service === 'npm' ? npmLogin : githubLogin;
+      if (flow.busy()) return json(res, 409, { error: `a ${request.serviceName} sign-in is already in progress` });
+      const agent = clients.find((c) => c.id === request.agentId);
+      if (!agent) {
+        loginRequests.resolve(request.id);
+        return json(res, 404, { error: 'the agent that asked no longer exists' });
+      }
+      // The sign-in will be handed to this agent, so ask the OS for a person
+      // first, naming both: the same bar as approving a credential request.
+      const verdict = await confirmations.run(request.service, () =>
+        shell.authorize(shell.grantReason(agent.name, `${request.serviceName} sign-in`)));
+      if (!verdict) return json(res, 409, { error: `Check the pending ${request.serviceName} security prompt.` });
+      if (!loginRequests.get(request.id) || flow.busy()) return json(res, 409, { error: `Sign-in request is no longer available.` });
+      if (!verdict.authorized && verdict.reason !== 'unavailable') {
+        return json(res, 403, { error: 'the grant was not confirmed', consent: verdict.reason === 'error' ? 'error' : 'denied', detail: verdict.detail });
+      }
+      const asking = loginGrants.get(request.service) ?? new Set<string>();
+      for (const r of loginRequests.list()) if (r.service === request.service) asking.add(r.agentId);
+      loginGrants.set(request.service, asking);
+      try {
+        if (request.service === 'github') githubLoginTarget = { into: vault.forService('github')?.id };
+        return json(res, 200, request.service === 'npm' ? npmLogin.start() : githubLogin.start());
+      } catch (e) {
+        loginGrants.delete(request.service);
+        return json(res, 409, { error: e instanceof Error ? e.message : 'could not start the sign-in' });
+      }
+    }
+
+    // Sign in to npm from the Credentials page (no agent asked). Same rules as
+    // the GitHub route: master only, and under lockdown a person must confirm.
+    if (pathname === '/api/npm/login') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      if (req.method === 'GET') return json(res, 200, npmLogin.snapshot());
+      if (req.method === 'DELETE') {
+        loginGrants.delete('npm');
+        return json(res, 200, npmLogin.cancel());
+      }
+      if (req.method === 'POST') {
+        if (npmLogin.busy()) return json(res, 409, { error: 'an npm sign-in is already in progress', status: npmLogin.snapshot() });
+        if (lockdownOn()) {
+          const gate = await requirePresence('sign in to npm and add the session to the vault', 'npm_login', 'manager UI');
+          if (!gate.ok) return json(res, gate.status, gate.body);
+        }
+        try {
+          return json(res, 200, npmLogin.start());
+        } catch (e) {
+          return json(res, 409, { error: e instanceof Error ? e.message : 'could not start the sign-in' });
+        }
+      }
+      return json(res, 405, { error: 'method not allowed' });
+    }
+
     // Sign in with GitHub through the person's own gh (github-login.ts).
     // Master only, like every vault mutation; the status never carries the
     // token, only the one-time code GitHub shows and where it was stored.
     if (pathname === '/api/github/login') {
       if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
       if (req.method === 'GET') return json(res, 200, githubLogin.snapshot());
-      if (req.method === 'DELETE') return json(res, 200, githubLogin.cancel());
+      if (req.method === 'DELETE') {
+        loginGrants.delete('github');
+        return json(res, 200, githubLogin.cancel());
+      }
       if (req.method === 'POST') {
         let body: StartGithubLoginRequest;
         try {
@@ -3660,6 +4438,9 @@ if (STDIO_MODE) {
     if (credM && req.method === 'DELETE') {
       if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
       const id = decodeURIComponent(credM[1]);
+      // A browser sign-in is ended where it was made: deleting its row here would
+      // leave the sign-in itself behind, still connected.
+      if (vault.get(id)?.signin) return json(res, 400, { error: 'This is a browser sign-in. Disconnect it under Servers.', code: 'signin' });
       if (lockdownOn()) {
         const existing = vault.get(id);
         if (!existing) return json(res, 404, { error: 'not_found' });
@@ -3670,31 +4451,10 @@ if (STDIO_MODE) {
         );
         if (!gate.ok) return json(res, gate.status, gate.body);
       }
-      if (!vault.delete(id)) return json(res, 404, { error: 'not_found' });
-      // Delete means deleted (the v0.16.1 rule): the value, the metadata, every
-      // agent grant, every server reference, and every pending request go
-      // together. A dangling ref would resurrect the key the moment someone
-      // re-created the id, and a surviving request would offer to grant access
-      // to something that no longer exists.
-      credentialRequests.forgetCredential(id);
-      const prunedAgents: string[] = [];
-      for (const c of clients) {
-        if (!isCredentialAllowed(c.credentials, id)) continue;
-        c.credentials = setCredentialAllowed(c.credentials, id, false, vault.ids());
-        prunedAgents.push(c.id);
-      }
-      if (prunedAgents.length) saveClients(clients);
-      const prunedServers: string[] = [];
-      for (const cfg of servers) {
-        const refs = cfg.credentialRefs ?? {};
-        const keys = Object.keys(refs).filter((k) => refs[k] === id);
-        if (!keys.length) continue;
-        for (const k of keys) delete refs[k];
-        if (!Object.keys(refs).length) delete cfg.credentialRefs;
-        prunedServers.push(cfg.id);
-      }
-      if (prunedServers.length) saveConfig(servers);
-      const out: DeleteCredentialResponse = { ok: true, servers: prunedServers, agents: prunedAgents };
+      // Delete means deleted (the v0.16.1 rule): see removeCredential.
+      const pruned = removeCredential(id);
+      if (!pruned) return json(res, 404, { error: 'not_found' });
+      const out: DeleteCredentialResponse = { ok: true, servers: pruned.servers, agents: pruned.agents };
       return json(res, 200, out);
     }
 
@@ -3704,8 +4464,32 @@ if (STDIO_MODE) {
     // answering one is a grant, so it needs the master token like every other
     // vault mutation.
     if (pathname === '/api/credential-requests' && req.method === 'GET') {
-      const out: CredentialRequestsResponse = { requests: credentialRequests.list() };
+      const out: CredentialRequestsResponse = newKeys.list();
       return json(res, 200, out);
+    }
+
+    // The person's answer to "an agent needs a key you have not stored". The
+    // value arrives here, from the manager's own form, and goes to the vault;
+    // the variable and the guide come from the request, not from this body.
+    const newKeyM = /^\/api\/credential-requests\/new\/([^/]+)\/(save|dismiss)$/.exec(pathname);
+    if (newKeyM && req.method === 'POST') {
+      if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+      const id = decodeURIComponent(newKeyM[1]);
+      if (newKeyM[2] === 'dismiss') {
+        if (!newKeys.dismiss(id)) return json(res, 404, { error: 'not_found' });
+        raisedAt.delete(id);
+        return json(res, 200, { ok: true });
+      }
+      let body: Partial<SaveNewKeyRequest>;
+      try {
+        body = JSON.parse(await readBody(req)) as Partial<SaveNewKeyRequest>;
+      } catch {
+        // Not the parser's message: it quotes the text it failed on.
+        return json(res, 400, { error: 'invalid_json' });
+      }
+      const result = await newKeys.save(id, body ?? {});
+      if (result.status === 200) raisedAt.delete(id);
+      return json(res, result.status, result.body);
     }
 
     const credReqM = /^\/api\/credential-requests\/([^/]+)\/(approve|deny)$/.exec(pathname);
@@ -3838,7 +4622,9 @@ if (STDIO_MODE) {
         if (b.allowed && !vault.get(credId)) return json(res, 404, { error: 'unknown_credential' });
         // Under lockdown a grant needs a person, the same prompt approving a
         // request shows. Revoking never does: taking access away is always safe.
-        if (b.allowed && lockdownOn() && !isCredentialAllowed(agent.credentials, credId)) {
+        if (b.askEachTime !== undefined && typeof b.askEachTime !== 'boolean') return json(res, 400, { error: 'invalid_mode' });
+        const asked = agent.askCredentials?.includes(credId);
+        if (b.allowed && lockdownOn() && (!isCredentialAllowed(agent.credentials, credId) || (asked && b.askEachTime === false))) {
           const gate = await requirePresence(
             shell.grantReason(agent.name, vault.get(credId)?.name ?? credId),
             'credential_grant',
@@ -3846,6 +4632,10 @@ if (STDIO_MODE) {
           );
           if (!gate.ok) return json(res, gate.status, gate.body);
         }
+        const asks = new Set(agent.askCredentials);
+        if (b.allowed && b.askEachTime) asks.add(credId);
+        else if (!b.allowed || b.askEachTime === false) asks.delete(credId);
+        agent.askCredentials = [...asks];
         agent.credentials = setCredentialAllowed(agent.credentials, credId, b.allowed, vault.ids());
         saveClients(clients);
         if (b.allowed) {
@@ -4194,6 +4984,9 @@ if (STDIO_MODE) {
       const id = rmM[1];
       await supervisor.remove(id);
       deleteOAuth(id);
+      signinTokens.forget(id);
+      const signinRow = vault.forSignin(id);
+      if (signinRow) removeCredential(signinRow.id);
       servers = servers.filter((s) => s.id !== id);
       saveConfig(servers);
       // `'*'` needs no pruning: it means "every server there is", and this one
@@ -4224,6 +5017,7 @@ if (STDIO_MODE) {
       if (cfg.auth !== 'token') cfg.auth = cfg.auth === 'none' ? 'none' : 'oauth';
       const result = await runOAuth(cfg);
       if (result.authorized) {
+        syncSigninCredential(cfg);
         cfg.enabled = true;
         saveConfig(servers);
         await supervisor.start(cfg);
@@ -4231,6 +5025,54 @@ if (STDIO_MODE) {
       }
       supervisor.markAuthorizing(cfg);
       return json(res, 200, { ...statusFor(cfg), authUrl: result.authUrl, error: result.error } as ServerStatus);
+    }
+
+    // ── optional permissions of a sign-in (Gmail: drafts and sending) ─────────
+    // Off until the person turns one on. Turning it on, or off, asks the provider
+    // again for exactly the new set; the answer is whatever the provider grants,
+    // so the switch never claims more than Google said yes to.
+    const signinPermM = /^\/api\/servers\/([^/]+)\/permissions$/.exec(pathname);
+    if (signinPermM) {
+      const cfg = servers.find((s) => s.id === signinPermM[1]);
+      const profile = cfg ? profileOf(cfg) : undefined;
+      if (!cfg || !profile) return json(res, 404, { error: 'not_found' });
+      const info = (): ServerPermissionsInfo => {
+        const pending = pendingPermissions(cfg.id);
+        const granted = permissionsInScope(profile, makeProvider(cfg).tokens()?.scope);
+        return {
+          serverId: cfg.id,
+          provider: profile.name,
+          base: profile.baseDescription,
+          permissions: profile.permissions.map((p) => ({
+            id: p.id,
+            label: p.label,
+            description: p.description,
+            enabled: granted.includes(p.id),
+            ...(pending && pending.includes(p.id) !== granted.includes(p.id) ? { pending: true } : {}),
+          })),
+        };
+      };
+      if (req.method === 'GET') return json(res, 200, info());
+      if (req.method === 'POST') {
+        if (authScope(req)?.kind !== 'master') return json(res, 401, { error: 'unauthorized' });
+        try {
+          const body = JSON.parse(await readBody(req)) as { id?: unknown; enabled?: unknown };
+          const perm = profile.permissions.find((p) => p.id === body.id);
+          if (!perm || typeof body.enabled !== 'boolean') return json(res, 400, { error: 'unknown permission' });
+          const current = new Set(pendingPermissions(cfg.id) ?? permissionsInScope(profile, makeProvider(cfg).tokens()?.scope));
+          if (body.enabled) current.add(perm.id);
+          else current.delete(perm.id);
+          secretStore(cfg.id).save(K_PENDING_PERMISSIONS, JSON.stringify([...current]));
+          const started = await beginConsent(cfg);
+          if (!started.authUrl) {
+            secretStore(cfg.id).remove(K_PENDING_PERMISSIONS);
+            return json(res, 502, { error: started.error ?? 'could not start the sign-in' });
+          }
+          return json(res, 200, { ...info(), authUrl: started.authUrl });
+        } catch {
+          return json(res, 400, { error: 'invalid_json' });
+        }
+      }
     }
 
     // ── the one-time OAuth app, for providers that don't register one for you ──
@@ -4261,6 +5103,8 @@ if (STDIO_MODE) {
           redirectUri: OAUTH_REDIRECT,
           storage: useKeychain() ? 'keychain' : 'file',
           requirement,
+          // Plainly, when this build has no client of its own for the provider.
+          ...(!clientId && oauthProviderFor(entry.url) ? { notConfigured: oauthProviderFor(entry.url)!.notConfigured } : {}),
         };
         return json(res, 200, info);
       }

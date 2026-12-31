@@ -4,7 +4,7 @@ Use these three signals side by side. They answer different questions; **none co
 
 | Signal | What to count | What it does not show |
 | --- | --- | --- |
-| **Website install intent** | `hypergate_site_download_clicked` by installer platform and `hypergate_site_install_command_copied` for the shell command. Compare them with opted-in home and release-note page views if you want context on recent site activity. | A click can be canceled; a copy may never be run. Repeats are separate actions. Direct GitHub links, other install channels, visitors who decline, and blocked requests are outside this measure. |
+| **Website install intent** | `hypergate_site_download_clicked` by installer platform and `hypergate_site_install_command_copied` for the shell command. Compare them with opted-in home and release-note `$pageview` events if you want context on recent site activity. | A click can be canceled; a copy may never be run. Repeats are separate actions. Direct GitHub links, other install channels, visitors who decline, and blocked requests are outside this measure. |
 | **GitHub release-asset downloads** | GitHub's aggregate `download_count`, per asset for a release. This is the source for actual GitHub asset download activity, not PostHog clicks. | GitHub's counter is not a verification of a complete transfer or install. Repeated downloads, automated jobs, update requests and multiple assets from one install can count. Mirrors and package registry downloads do not appear here. |
 | **Opted-in native Manager activity** | `hypergate_manager_manager_opened` for an eligible document (including enabling reports while already open), plus `hypergate_manager_view_opened` and `hypergate_manager_feature_used` for instrumented views and actions. | A report is not an install or a first-ever launch. The same installation can open multiple documents. Reopening a still-live window may not produce a new open event. Headless installs, normal browsers, the Nekko Agent embed, non-consenting users and failed sends are absent. A connection action does not prove the agent went on to use the gateway. |
 
@@ -16,6 +16,23 @@ install conversion rate, or add the counts together. The website and Manager
 use separate random IDs, not installation or person IDs. Clearing storage or
 withdrawing consent can reset an ID. Treat a distinct-ID count as a count of
 observed IDs only.
+
+## Website visits
+
+The website sends PostHog's own `$pageview` and `$pageleave` with a visit ID
+(`$session_id`), so PostHog's **Web analytics** page works for opted-in visitors:
+visitors, visits, top pages, bounce rate and visit length.
+
+- **Page history starts again.** These replace `hypergate_site_page_view` and the
+  short-lived `hypergate_site_page_leave`. Insights built on the old names stop
+  receiving data; add `$pageview` to them to see both.
+- **Opted-in visitors were asked again**, so expect a dip after the change.
+- **Visit rules:** a new visit starts after 30 idle minutes or 23 hours. PostHog
+  ignores visit IDs that are not UUIDv7, are stamped after their first event, or
+  span more than 24 hours. A leave after its visit has ended is not sent.
+- **Blank by design:** referrers and channels, browser, device, location, scroll
+  depth and web vitals. We do not send them, so **Installation Health** keeps
+  flagging scroll depth, `$web_vitals` and the reverse proxy.
 
 ## Check GitHub downloads
 

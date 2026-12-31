@@ -90,6 +90,12 @@ pub fn uninstall() -> Result<Vec<PathBuf>, String> {
     Ok(removed)
 }
 
+/// Give launchers made by older versions the app id the window now has.
+#[cfg(windows)]
+pub fn adopt_existing() {
+    platform::adopt_existing();
+}
+
 pub fn status() -> Result<Vec<Entry>, String> {
     platform::entries(true)
 }
@@ -254,6 +260,8 @@ mod platform {
                 .map_err(|e| format!("SetIconLocation: {e}"))?;
             link.SetWorkingDirectory(PCWSTR(cwd_w.as_ptr()))
                 .map_err(|e| format!("SetWorkingDirectory: {e}"))?;
+            // The window carries the same id, so the two share one taskbar button.
+            crate::taskbar::identify_link(&link).map_err(|e| format!("could not set the app id: {e}"))?;
 
             let persist: IPersistFile = link.cast().map_err(|e| format!("IPersistFile: {e}"))?;
             let path_w = wide(&target.path.to_string_lossy());
@@ -278,6 +286,25 @@ mod platform {
         }
         notify_icons_changed();
         Ok(made)
+    }
+
+    /// Launchers and pins from before the app had an id, brought up to date.
+    pub fn adopt_existing() {
+        let (Ok(_com), Ok(exe)) = (Com::init(), target_exe()) else {
+            return;
+        };
+        let dirs = [
+            known_folder(&FOLDERID_Programs).ok(),
+            known_folder(&FOLDERID_Desktop).ok(),
+            crate::taskbar::pins_dir(),
+        ];
+        for link in dirs
+            .iter()
+            .flatten()
+            .flat_map(|dir| crate::taskbar::adopt_links(dir, &exe))
+        {
+            notify_shell(SHCNE_UPDATEITEM, &link);
+        }
     }
 
     pub fn remove(entry: &Entry) -> Result<(), String> {

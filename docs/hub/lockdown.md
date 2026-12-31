@@ -23,6 +23,8 @@ Or use the toggle at the top of **Credentials**. Lockdown is off by default.
 - Commands that print or mint secrets are refused: `gh auth token`, `fly auth token`, `npm token create`, `gcloud auth print-access-token`, `az account get-access-token`, `aws configure get`, `npm run`/`exec`, and similar.
 
 ```bash
+# Only if you trust Git and the repositories you work in, explicitly bind both tools:
+hypergate cred programs <github-id> gh git
 hypergate cred programs <id> flyctl fly    # bind
 hypergate cred programs <id> --default     # back to the guide's CLIs
 hypergate cred programs <id> --none

@@ -14,6 +14,14 @@ Start with:
 
 Use `--json` for automation. Success prints `{"ok":true,"data":...}`. Errors print `{"ok":false,"error":"..."}` to stdout and exit non-zero.
 
+## Find a connector
+
+Ask your connected agent to search for a service or action with `hypergate__connectors_search`, for example `{"query":"create dashboard"}`. Search is local. It returns 20 matches at a time. Pass `nextOffset` back as `offset` for the next page. Nekko Agent's `nekko-agent_connectors_search` uses the same reviewed snapshot. It is not a replacement for registry search and does not fetch updates.
+
+A gateway ID points to the Add flow. A registry name like `com.posthog/mcp` goes to `hypergate__server_resolve` before requesting an install. Check the server, publisher and agent permissions before connecting. **Native only** needs a Nekko Agent account connector. **Directory only** is a suggestion, not an installer. Example actions are not a promise of access. With `live: true`, `visibleActions` contains matching names from the last tool listing of running servers visible to the caller. Recheck `tools/list` before use.
+
+Keep internal services private by adding a custom MCP server in the manager and granting just the agents and actions you need. To [propose a public connector](https://github.com/nekko-labs/hypergate/issues/new?template=connector.yml), provide only public documentation and needed permissions. Maintainers check publisher identity, licensing and isolated operation before publishing. No private configuration is copied into the form.
+
 ## Commands
 
 ```
@@ -59,6 +67,7 @@ instructions status
 instructions install <harness>|--all
 instructions remove <harness>|--all
 run [--agent ID] [--with CRED]... [--profile NAME] -- <command> [args...]
+login <npm|github> --agent ID [--reason TEXT]
 cred ls
 cred set <key> [--env VAR] [--profile NAME]
 cred update|roll <id>

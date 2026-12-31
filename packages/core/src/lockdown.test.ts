@@ -190,6 +190,11 @@ describe('gateway instructions', () => {
 });
 
 describe('loginWriterFor (refused under hypergate run, lockdown or not)', () => {
+  it('denies handing a secret back through git credential output', () => {
+    expect(tokenPrinterFor('git', ['credential', 'fill'])).toBeDefined();
+    expect(tokenPrinterFor('git', ['fetch'])).toBeUndefined();
+  });
+
   it('names the commands that save a login or a global git helper', () => {
     expect(loginWriterFor('gh', ['auth', 'setup-git'])).toBe('writes a credential helper into your global git config');
     expect(loginWriterFor('gh', ['auth', 'login', '--with-token'])).toBe('saves a GitHub login on this computer');

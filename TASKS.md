@@ -78,6 +78,7 @@ hypergate/                         GitHub: nekko-labs/hypergate (public, MIT)
 **PRs never bump the version** (unless Philip asks). Since 2026-11-28 the version comes from tags, the way nekko-agent does it (its decision 0055):
 
 - **Every night** `nightly-release.yml` releases whatever merged to `main` since the last release, as the next patch on the current line: v1.38.0, then v1.38.1, v1.38.2 (`scripts/nightly-version.mjs`). It skips a night when `main` has not moved, or when CI on `main`'s head is not green. `gh workflow run nightly-release.yml` releases now instead of waiting.
+- **A person approves every release.** `release.yml` waits at the `release` environment before it builds, signs or publishes, and stops with an error if that environment has no required reviewer. Approve it on the run's page (**Review deployments**). An unapproved release costs nothing: the next one carries the same changes and their notes, takes the next patch number, and cancels the older one still waiting. GitHub fails a run that waits 30 days.
 - **A release that fails after its tag exists** is not retried by the next night (the tag counts as released, and a night with new merges takes the next patch). Re-run it at its tag: `gh workflow run release.yml --ref vX.Y.Z`.
 - **A new MAJOR.MINOR line** starts only on Philip's say-so, by pushing the short tag: `git tag -a v1.39 -m v1.39 origin/main && git push origin v1.39`. `version-release.yml` adds `v1.39.0` on the same commit and releases it. A hand-pushed full `vX.Y.Z` tag also releases.
 - **The tag is the version.** `release.yml` and `build-artifacts.yml` stamp it into every file that carries it (`node scripts/bump-version.mjs <version>`) before building, so nothing has to be committed first. The committed version is only what local and PR builds report, and a floor: if it is above every tag, the nightly releases exactly that.
@@ -86,6 +87,8 @@ hypergate/                         GitHub: nekko-labs/hypergate (public, MIT)
 Why: with a minor bump per PR, every PR had to reserve the next number, so PRs queued behind each other ("keep this draft until #137 lands") and a single blocked PR held up every release.
 
 The version is written in the files `scripts/bump-version.mjs` lists (root and daemon `package.json`, the daemon's `VERSION` constant, `apps/shell/Cargo.toml` + `Cargo.lock`, the plugin manifest, the marketplace entry and `server.json`). `npm run version:check` asserts they agree, and CI's stamping moves them all at once.
+
+`.github/CODEOWNERS` lists the files whose change can reach every user or every key: releases, updates, key storage, sign-in and the lockfiles. GitHub asks the owner to review a PR that touches one.
 
 New features land in `SPEC.md` with the **Release** column left as `next` until the nightly that ships them; fill it in afterwards if it matters.
 
@@ -101,6 +104,11 @@ Same as the org: spec is the product source of truth, plan is broken-down-first,
 # Part 2 — Tasks (what's built and what's next)
 
 Mirror of Part 1 §5. `[x]` = shipped per the prior plan · `[ ]` = open.
+
+## Connector search (#219)
+
+- [x] 2026-12-29, implemented in source: [Connector discovery](SPEC.md) uses read-only MCP metadata and the caller's filtered action snapshot, never a second install path. Verified permission revocation with the isolated echo server. Copy reviewed source to Nekko Agent with its offline sync script.
+- [ ] Confirm a real PostHog session and verify action coverage as providers change.
 
 ## Epic 0 — Scaffold
 - [x] **Workspace project docs** — spec/plan/tasks/README/AGENTS/memory.
@@ -612,6 +620,8 @@ Measure adoption without exporting local gateway activity. See [SPEC §3.14](SPE
 - [x] Add a separate, reversible opt-in for coarse native Manager usage; keep the browser Manager, Nekko Agent embed, daemon and CLI out of scope.
 - [x] Align app/site privacy, terms, READMEs and spec. Document what each adoption signal can and cannot show.
 - [x] Verified intercepted requests and silence before opt-in and after withdrawal, DNT/GPC and non-native exclusions; inspected desktop and mobile browser evidence.
+- [x] Record when an opted-in visitor leaves a site page, so visit length can be measured. · Added: 2026-12-28 · Done: 2026-12-28
+- [x] Send PostHog's `$pageview` and `$pageleave` with a visit ID and clean page address, so its Web analytics page works for the site. Earlier yeses are asked again. · Added: 2026-12-28 · Done: 2026-12-28
 - [ ] Verify the actual packaged Manager webview (not the simulated shell-marker browser).
 - [ ] Verify the configured PostHog destination and expected event shape for the built release surfaces before marking collection live.
 
@@ -1127,3 +1137,37 @@ Philip: move the manager footer's font attribution into new documentation, add a
 - [x] **Tests** (`apps/site/scripts/build-docs.test.mjs`, in the site's `npm test`): every page builds with no unresolved link, `llms.txt` and `sitemap.xml` are current, every page has a description of 160 characters or fewer. · Added: 2026-12-12 · Done: 2026-12-12
 - [ ] **Hermes agent icon** (`apps/web/public/marks/hermes.png`): no license or source recorded in ASSETS.md or NOTICE.txt. Find its source and license, then add it to ASSETS.md, the notices and both licenses pages, or replace it. · Added: 2026-12-12
 - [ ] **Full third-party notices in the app**: the daemon bundle inlines the MCP SDK and Zod, the manager bundles React, the shell links its crates, and the standalone daemon embeds Node.js, but no file with their license texts ships. Generate one at build time (npm license files plus `cargo about` or similar) and link it from `licenses.html`. · Added: 2026-12-12
+
+## Agents ask for a key the vault does not have
+
+`credential_request` only knew stored keys, so an agent that needed a new one asked for it in the chat. Spec: [Asking for a key the vault does not have yet](SPEC.md#310-credential-vault-shipped).
+
+- [x] **Spec**: the request, the form, what is stored and the limits. · Added: 2026-12-26 · Done: 2026-12-26
+- [x] **Core**: accept `service` or `name` + `envVar` in `credential_request`, refuse unsafe variable names, and keep new-key requests in the pending store with its limit and lifetime. · Added: 2026-12-26 · Done: 2026-12-26
+- [x] **Daemon**: the four outcomes, bringing the window forward (shared with `fileLogin`), and one route that saves and grants with a single OS prompt under lockdown. · Added: 2026-12-26 · Done: 2026-12-26
+- [x] **Manager**: the Add credential form opened by a request, with Save and allow, Save only and Dismiss. Design frames first. · Added: 2026-12-26 · Done: 2026-12-26
+- [x] **Guidance**: gateway instructions in both lockdown modes, the instruction block Hypergate writes for agents, and the docs hub pages. · Added: 2026-12-26 · Done: 2026-12-26
+- [ ] **Check in the installed app**: the window comes forward and the real OS prompt shows, on macOS and Windows. · Added: 2026-12-26
+- [ ] **Later**: key files and multi-line values, then pairs. · Added: 2026-12-26
+
+## Sign in first: not set up vs not allowed, Google by browser, one order everywhere
+
+Philip's rule: browser sign-in (OAuth) is the default way to connect anything; a CLI's or MCP server's own login is next; a pasted key is almost never asked for. Triggered by an automation that ran `hypergate run --with gmail-app-password -- python3 script.py` and got `403 not permitted` for a key that never existed. Three PRs, split by risk.
+
+- [x] **PR 1: not set up vs not allowed.** `code: not_set_up` (404) vs `not_allowed` (403) with `id` and `name` on `/api/credentials/resolve`; `hypergate run` exits 78 / 77 with the `needs-setup` / `needs-access` last line; `hypergate run --check`; the same words in `credential_env` and `credential_request`. Tests: core `credential-refusal.test.ts`, shell unit tests, `smoke:features`. · Added: 2026-12-30 · Done: 2026-12-30
+- [x] **PR 2: Gmail by browser sign-in, and `hypergate run --with gmail`.** Catalog entry (Vaizer + synced snapshot), provider profile in code (exact scope, offline, consent, no resource), Permissions switch for drafting and sending, sign-in credential row and token minting, build-time client from env. Tests: `oauth-providers.test.ts` (SDK flow against a fake Google), `signin-token.test.ts`, `smoke:signin`, `smoke:features`. Live Google sign-in not tested. · Added: 2026-12-30 · Done: 2026-12-30
+- [ ] **Register Nekko Labs' Google OAuth client** (Google Cloud Console, org nekkolabs.com, Internal audience), then add repo secrets `HYPERGATE_GOOGLE_CLIENT_ID` and `HYPERGATE_GOOGLE_CLIENT_SECRET` so releases carry it. Needs Philip. · Added: 2026-12-30
+- [x] **PR 3 (agent-facing): sign-in first** in `credential_request`, the missing-id refusal, agent instructions (block v4) and the skill. Tests: `sign-in-first.test.ts`, `smoke:features`. · Added: 2026-12-30 · Done: 2026-12-30
+- [ ] **PR 3 (manager UI): sign-in options first in the new-key form and Credentials > add, with a quiet "Use a key instead".** Design frames first (`nekko-designs/`, `../nekko-brain/nekko-designs/hypergate-new-key-request-design.html`). · Added: 2026-12-30
+- [x] **`#connect/<id>` deep link** for "Connect Gmail" buttons in other apps: `apps/web/src/lib/connect-link.ts`, tested in `apps/daemon/src/connect-link.test.ts`. · Added: 2026-12-30 · Done: 2026-12-30
+
+## The map: connect people to apps through Hypergate
+
+Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A with B's groups. · [spec](SPEC.md#34-ui-shipped)
+
+- [x] **Headline**: "Connect everything once. For Everyone." on hypergate.app. · Added: 2026-12-31 · Done: 2026-12-31
+- [x] **App access by agent**: typed method setup, shared and more restrictive MCP rules, independent key grants and scoped seven-day activity. Gateway discovery, execution and approvals use the same limits. Test coverage: `approvals.test.ts`, `store.test.ts` and isolated manager fixtures. Added and done: 2026-12-31.
+- [x] **Map, Apps, Agents and Tools**: the account rule and app model (`app-map.ts`), the layout (`map-layout.ts`), the map, the Apps list and an app's page, one Add search, missing tools reported by the app that needs them. Tests: `app-map.test.ts`, `map-layout.test.ts`, `connect-link.test.ts`. · Added: 2026-12-31 · Done: 2026-12-31
+- [x] **Rules per app**: Read, Change and Delete each Off, Ask or Allow. The gateway waits up to 50 seconds for a single-use decision. Tested in `smoke-features.mjs`. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
+- [x] **Commands ask each time**: per agent and key, Off, Ask each time or On. Both scoped handoff paths refuse if the OS cannot confirm. Native prompts still need a device check. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
+- [ ] **Several computers on one map**, and **the company map**: both need a sync service, and Philip's answers to the open questions in the company plan. · Added: 2026-12-31

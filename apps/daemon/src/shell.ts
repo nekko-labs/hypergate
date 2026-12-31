@@ -246,6 +246,10 @@ export const revealReason = (credential: string): string => `reveal the value of
 export const grantReason = (agent: string, credential: string): string =>
   `grant ${consentSafeName(agent)} access to the credential "${consentSafeName(credential)}"`;
 
+/** One prompt for one click: a key an agent asked for is stored and granted together. */
+export const saveAndGrantReason = (agent: string, credential: string): string =>
+  `save the credential "${consentSafeName(credential)}" and grant ${consentSafeName(agent)} access to it`;
+
 export const authorize = async (reason: string): Promise<AuthorizeVerdict> => {
   // Same contract as HYPERGATE_NO_KEYCHAIN: a daemon started by a test has no
   // business reaching for the developer's real hardware. Without this, running

@@ -78,6 +78,8 @@ export interface SetupContext {
   installedCommands?: string[];
   /** Curated CLI ids known to be signed in already. */
   signedInClis?: string[];
+  /** A matching remote server visible to this caller, with its own stored OAuth grant. */
+  signedInServer?: { id: string; url: string };
   /** Vault credentials, by the env var they are injected as. */
   storedCredentials?: { envVar: string; id: string }[];
   /** The curated catalog to borrow `requires` from; the daemon passes its merged one. Defaults to the bundled snapshot. */
@@ -294,7 +296,7 @@ export function planSetup(entry: RegistryEntry, ctx: SetupContext = {}): SetupPl
           ? 'Needs a one-time OAuth app, which Hypergate sets up with you.'
           : 'Opens the provider’s sign-in page; nothing to paste.',
         required: true,
-        satisfied: false,
+        satisfied: Boolean(entry.url && ctx.signedInServer?.id === entry.id && ctx.signedInServer.url === entry.url),
         url: entry.url,
       });
     }
