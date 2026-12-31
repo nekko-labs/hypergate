@@ -96,6 +96,14 @@ export class NewKeyDesk {
     const reason = agentText(args.reason, 200);
     const stored = matchingCredentials(ask, vault.list());
 
+    // An account is a selection, not a preference. Even two granted tokens
+    // can give very different answers for the same GitHub repository.
+    if (ask.service === 'github' && stored.length > 1) {
+      const choices = stored.filter(r => namesVisible() || isCredentialAllowed(scope, r.id))
+        .map(r => `${r.id}${r.profile ? ` (${r.profile})` : ''}`);
+      throw new Error('Multiple GitHub credentials match. Specify a profile or use credential_request with an exact id.' +
+        (choices.length ? ` Choices: ${choices.join(', ')}.` : ''));
+    }
     const usable = stored.find((r) => isCredentialAllowed(scope, r.id));
     if (usable) {
       return {
@@ -139,7 +147,7 @@ export class NewKeyDesk {
       return {
         filed: false,
         allowed: false,
-        message: `The user signs in to ${ask.service === 'npm' ? 'npm' : 'GitHub'} instead of pasting a key. Call login_request with service "${ask.service}".`,
+        message: `The user signs in to ${ask.service === 'npm' ? 'npm' : 'GitHub'} instead of pasting a key. Call login_request with service "${ask.service}"${ask.profile && ask.service === 'github' ? ` and profile "${ask.profile}"` : ''}.`,
       };
     }
 

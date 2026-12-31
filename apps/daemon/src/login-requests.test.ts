@@ -33,6 +33,19 @@ describe('LoginRequestStore', () => {
     expect(store.list().map((r) => `${r.agentId}/${r.service}`)).toEqual(['nekko/npm', 'nekko/github', 'claude/npm']);
   });
 
+  it('deduplicates and resolves only the requested GitHub account', () => {
+    const store = new LoginRequestStore();
+    const input = { service: 'github' as const, agentId: 'editor', agentName: 'Editor' };
+    const personal = store.file({ ...input, profile: 'personal' }).request;
+    store.file({ ...input, profile: 'personal' });
+    store.file({ ...input, profile: 'work' });
+    store.file(input);
+    expect(store.resolveService('github', 'personal')).toMatchObject([
+      { id: personal.id, serviceName: 'GitHub (personal)', attempts: 2 },
+    ]);
+    expect(store.list().map(r => r.profile)).toEqual(['work', undefined]);
+  });
+
   it('resolves every request for a service at once, and forgets old ones', () => {
     let now = 0;
     const store = new LoginRequestStore(() => now);

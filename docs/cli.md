@@ -22,6 +22,17 @@ A gateway ID points to the Add flow. A registry name like `com.posthog/mcp` goes
 
 Keep internal services private by adding a custom MCP server in the manager and granting just the agents and actions you need. To [propose a public connector](https://github.com/nekko-labs/hypergate/issues/new?template=connector.yml), provide only public documentation and needed permissions. Maintainers check publisher identity, licensing and isolated operation before publishing. No private configuration is copied into the form.
 
+## Add an app by name
+
+```sh
+hypergate add neon                       # hosted MCP with browser sign-in
+hypergate add Neon --connector mcp       # explicitly choose MCP
+hypergate add Neon --connector cli       # preview the curated CLI install
+hypergate add Neon --connector cli --run # execute the installer
+```
+
+Exact catalog IDs take precedence over case-insensitive display names. MCP is preferred; an exact curated CLI match can also be previewed by name. No fuzzy registry result is installed. `--connection` still picks a method within one MCP entry. Custom commands, images and URLs keep the positional ID. Neon uses [hosted MCP](https://neon.com/docs/ai/neon-mcp-server) and the [vendor CLI](https://neon.com/docs/reference/cli-install).
+
 ## Commands
 
 ```
@@ -36,7 +47,7 @@ list
 logs <server>
 catalog [filter]
 search <query>
-add <id> [--id ID] [--name NAME] [--connection ID] [--command CMD] [--arg ARG]... [--env KEY=VALUE]... [--secret KEY=VALUE]... [--runtime RUNTIME] [--image IMAGE] [--url URL] [--cwd DIR] [--no-start]
+add <name-or-id> [--connector mcp|cli] [--run] [--id ID] [--name NAME] [--connection ID] [--command CMD] [--arg ARG]... [--env KEY=VALUE]... [--secret KEY=VALUE]... [--runtime RUNTIME] [--image IMAGE] [--url URL] [--cwd DIR] [--no-start]
 rm <server>
 server start|stop|restart <server>
 tools [--server ID]
@@ -67,7 +78,7 @@ instructions status
 instructions install <harness>|--all
 instructions remove <harness>|--all
 run [--agent ID] [--with CRED]... [--profile NAME] -- <command> [args...]
-login <npm|github> --agent ID [--reason TEXT]
+login <npm|github> --agent ID [--profile NAME] [--reason TEXT]
 cred ls
 cred set <key> [--env VAR] [--profile NAME]
 cred update|roll <id>
@@ -135,6 +146,8 @@ Common shapes:
 - `connect <target>` creates or reuses the target's agent. For runnable CLI targets the daemon runs the client's command without a shell. Other targets print their configuration snippet.
 
 ## Credentials
+
+For two GitHub credentials, label each in Credentials (for example, `personal` and `work`). Ask with `hypergate login github --agent editor --profile personal`, or pass `profile` to `login_request` or `credential_request`. A profile is a local label, not proof of repository access. An existing token needs an agent grant; missing profiles start a separate sign-in request. Ambiguous matches require a profile or an exact credential ID. Retry after approval and use the returned ID with `hypergate run --agent editor --with ID -- gh ...`.
 
 `cred` manages the vault. Values live in the OS keychain and the CLI never prints one. See the [credential vault](hub/credentials.md) and [lockdown](hub/lockdown.md) pages.
 

@@ -579,12 +579,17 @@ pub fn start_github_login(into: Option<&str>, as_new: bool) -> Result<serde_json
 }
 
 /// Ask the person to sign a CLI in for an agent: Hypergate opens with a prompt.
-pub fn file_login(service: &str, agent: &str, reason: Option<&str>) -> Result<serde_json::Value, String> {
-    let text = send(
-        "/api/login-requests",
-        Some(&serde_json::json!({ "service": service, "agent": agent, "reason": reason })),
-        PROMPT_TIMEOUT,
-    )?;
+pub fn file_login(
+    service: &str,
+    agent: &str,
+    reason: Option<&str>,
+    profile: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let mut body = serde_json::json!({ "service": service, "agent": agent, "reason": reason });
+    if let Some(profile) = profile {
+        body["profile"] = serde_json::json!(profile);
+    }
+    let text = send("/api/login-requests", Some(&body), PROMPT_TIMEOUT)?;
     serde_json::from_str(&text).map_err(|e| format!("unexpected response from /api/login-requests: {e}"))
 }
 

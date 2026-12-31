@@ -103,6 +103,8 @@ Same as the org: spec is the product source of truth, plan is broken-down-first,
 
 # Part 2 — Tasks (what's built and what's next)
 
+- [x] **Accounts and app setup [#239](https://github.com/nekko-labs/hypergate/issues/239)**: scope GitHub requests to profiles, keep consent separate and route CLI add by name and connector. Tested with isolated prompts and CLI payloads. · 2026-12-31
+
 - [x] **Request visibility [#236](https://github.com/nekko-labs/hypergate/issues/236)**: combine the existing request queues and unfinished app connections in the top bar. Keep CLI jobs in Tools and distinguish local credential grants from provider permissions. Tested with synthetic requests in Chromium and daemon unit tests. · 2026-12-31
 
 Mirror of Part 1 §5. `[x]` = shipped per the prior plan · `[ ]` = open.
