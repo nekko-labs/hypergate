@@ -1250,6 +1250,10 @@ export interface ResolveCredentialsResponse {
 
 /** One tool call routed through the gateway. Recorded, never leaves localhost. */
 export interface UsageEvent {
+  /** Authenticated identity, never inferred from a display name. */
+  agentId?: string;
+  /** IDs only, for successful vault handoffs. Never record values or arguments. */
+  keyIds?: string[];
   /** ISO timestamp of the call. */
   at: string;
   /** Owning server id and display name (name captured at call time). */

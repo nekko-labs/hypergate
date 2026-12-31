@@ -1163,6 +1163,7 @@ Philip's rule: browser sign-in (OAuth) is the default way to connect anything; a
 Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A with B's groups. · [spec](SPEC.md#34-ui-shipped)
 
 - [x] **Headline**: "Connect everything once. For Everyone." on hypergate.app. · Added: 2026-12-31 · Done: 2026-12-31
+- [x] **App access by agent**: typed method setup, shared and more restrictive MCP rules, independent key grants and scoped seven-day activity. Gateway discovery, execution and approvals use the same limits. Test coverage: `approvals.test.ts`, `store.test.ts` and isolated manager fixtures. Added and done: 2026-12-31.
 - [x] **Map, Apps, Agents and Tools**: the account rule and app model (`app-map.ts`), the layout (`map-layout.ts`), the map, the Apps list and an app's page, one Add search, missing tools reported by the app that needs them. Tests: `app-map.test.ts`, `map-layout.test.ts`, `connect-link.test.ts`. · Added: 2026-12-31 · Done: 2026-12-31
 - [x] **Rules per app**: Read, Change and Delete each Off, Ask or Allow. The gateway waits up to 50 seconds for a single-use decision. Tested in `smoke-features.mjs`. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31
 - [x] **Commands ask each time**: per agent and key, Off, Ask each time or On. Both scoped handoff paths refuse if the OS cannot confirm. Native prompts still need a device check. · [spec](SPEC.md#34-ui-shipped) · Done: 2026-12-31

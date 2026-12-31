@@ -70,6 +70,9 @@ export const api = {
   registry: () => j<RegistryEntry[]>('/api/registry'),
   gateway: () => j<GatewayInfo>('/api/gateway'),
   analytics: () => j<AnalyticsSummary>('/api/analytics'),
+  agentEvents: (id: string, since: string) => j<import('@hypergate/shared').UsageEvent[]>(
+    `/api/usage/events?${new URLSearchParams({ agent: id, since, limit: '5000' })}`,
+  ),
   logs: (id: string) => j<{ logs: string[] }>(`/api/servers/${id}/logs`),
   add: (cfg: Partial<ManagedServerConfig> & { token?: string }) =>
     j<ServerStatus & { authUrl?: string }>('/api/servers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cfg) }),

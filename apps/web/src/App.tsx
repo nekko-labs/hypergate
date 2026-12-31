@@ -1,4 +1,4 @@
-import { APP_RULE_KINDS, APP_RULES, ruleOf, type Approval, type AppRules, type SetAppRuleRequest } from '@hypergate/shared';
+import { type Approval, type AppRules, type SetAppRuleRequest } from '@hypergate/shared';
 import { CloudSetup } from './components/CloudSetup';
 import { CloudBridge } from './components/CloudBridge';
 import { useEffect, useState, useCallback, useId, useRef, useMemo } from 'react';
@@ -730,14 +730,17 @@ export function App() {
     ...map.apps.filter((a) => a.problem).map((a) => ({ key: `app:${a.id}`, title: a.name, detail: a.status, select: `app|${a.id}`, mark: <AppMark id={a.id} name={a.name} size={30} warn /> })),
     ...map.tools.filter((t) => t.kind === 'server' && t.problem).map((t) => ({ key: `tool:${t.id}`, title: t.name, detail: t.problem!, select: `tool|${t.id}` })),
   ];
-  const serverRow = (s: ServerStatus) => (
-    <ServerRow key={s.id} s={s} agents={agents} token={gateway?.token} forceOpen={connectOpen === s.id} onChange={refresh} onToken={(server) => {
-      const entry = registry.find((e) => e.id === server.id);
-      const tokenConnection = entry && registryConnections(entry).find((connection) => connection.auth === 'token');
-      setTokenTarget({ id: server.id, name: server.name, label: entry?.tokenLabel ?? tokenConnection?.tokenLabel, url: entry?.tokenUrl ?? tokenConnection?.tokenUrl });
-    }} onOAuthApp={(server) => {
-      void api.oauthApp(server.id).then((info) => setOauthApp({ name: server.name, info, serverId: server.id }));
-    }} />
+  const requestToken = (server: ServerStatus) => {
+    const entry = registry.find((e) => e.id === server.id);
+    const tokenConnection = entry && registryConnections(entry).find((connection) => connection.auth === 'token');
+    setTokenTarget({ id: server.id, name: server.name, label: entry?.tokenLabel ?? tokenConnection?.tokenLabel, url: entry?.tokenUrl ?? tokenConnection?.tokenUrl });
+  };
+  const requestOAuthApp = (server: ServerStatus) => {
+    void api.oauthApp(server.id).then((info) => setOauthApp({ name: server.name, info, serverId: server.id }));
+  };
+  const serverRow = (s: ServerStatus, detail = false) => (
+    <ServerRow key={s.id} s={s} agents={detail ? agents.filter(a => a.kind === 'person') : agents} token={gateway?.token} forceOpen={detail || connectOpen === s.id}
+      onChange={refresh} onToken={requestToken} onOAuthApp={requestOAuthApp} />
   );
   const credentialsSection = (only?: string[]) => (
     <CredentialsSection
@@ -1045,37 +1048,15 @@ export function App() {
                   />
                 </>
               ) : view === 'apps' && shownApp ? (
-                <AppPage key={shownApp.id} map={map} app={shownApp} onBack={() => openView('apps')} onFix={() => fixApp(shownApp)} onOpenTools={() => openView('tools')}>
-                  {shownApp.serverIds.length > 0 && <section className="app-section">
-                    <h2 className="section-title">Rules for every agent</h2>
-                    <p className="small muted">MCP connections only. Allow keeps each agent’s existing limits. Ask gives you 50 seconds to review one call in Requests.</p>
-                    <div className="panel rule-panel">
-                      {rules ? APP_RULE_KINDS.map(kind => <div key={kind} className="rule-row">
-                        <div><b>{{ read: 'Read', change: 'Change', delete: 'Delete' }[kind]}</b>
-                          <div className="small muted">{{ read: 'Declared read-only', change: 'Other actions, including unlabelled ones', delete: 'Declared destructive' }[kind]}</div>
-                        </div>
-                        <div className="seg" role="group" aria-label={kind}>
-                          {APP_RULES.map(rule => {
-                            const selected = ruleOf(rules[shownApp.id], kind) === rule;
-                            return <button key={rule} disabled={!master || saving} className={selected ? 'active' : ''} aria-pressed={selected}
-                              onClick={() => void decide({ appId: shownApp.id, kind, rule })}>{{ off: 'Off', ask: 'Ask', allow: 'Allow' }[rule]}</button>;
-                          })}
-                        </div>
-                      </div>) : 'Waiting for rules…'}
-                    </div>
-                  </section>}
-                  {shownApp.credentialIds.length > 0 && <section className="app-section">
-                    <h2 className="section-title">Commands and key access</h2>
-                    {creds.filter(c => shownApp.credentialIds.includes(c.id)).map(c => <CredentialAgents key={c.id} c={c} agents={machineAgents} token={master} onChange={() => { refreshAgents(); refreshInventory(); }} />)}
-                  </section>}
-                  {shownApp.serverIds.length > 0 && (
-                    <section className="app-section">
-                      <div className="section-title">{shownApp.serverIds.length === 1 ? 'Connection' : 'Connections'}</div>
-                      <div className="panel"><div className="list">{(servers ?? []).filter((s) => shownApp.serverIds.includes(s.id)).map(serverRow)}</div></div>
-                    </section>
-                  )}
-                  <section className="app-section">{credentialsSection(shownApp.credentialIds)}</section>
-                </AppPage>
+                <AppPage key={shownApp.id} app={shownApp} onBack={() => openView('apps')} onFix={() => fixApp(shownApp)}
+                  onOpenTools={() => openView('tools')} onAgents={() => openView('agents')}
+                  agents={machineAgents} servers={(servers ?? []).filter(s => shownApp.serverIds.includes(s.id))}
+                  keys={creds.filter(c => shownApp.credentialIds.includes(c.id))} token={master}
+                  rules={rules?.[shownApp.id] ?? (rules ? {} : undefined)} saving={saving} decide={decide}
+                  onChange={() => { refreshAgents(); refreshInventory(); }} recent={stats?.recent}
+                  onSignIn={s => void authorizeServer(s, requestToken, requestOAuthApp, refresh, toast)}
+                  initialServer={connectOpen} renderServer={s => serverRow(s, true)}
+                  renderKeys={() => credentialsSection(shownApp.credentialIds)} />
               ) : view === 'apps' ? (
                 <>
                   <section id="your-apps" className="dashboard-section">
@@ -1133,7 +1114,7 @@ export function App() {
                   <section id="mcp-servers" className="dashboard-section is-short">
                     <div className="section-title">MCP servers</div>
                     {servers === null ? <div className="list-row small muted">Loading servers…</div>
-                      : toolServers.length ? <div className="panel"><div className="list">{toolServers.map(serverRow)}</div></div>
+                      : toolServers.length ? <div className="panel"><div className="list">{toolServers.map(s => serverRow(s))}</div></div>
                         : <div className="list-row small muted">None yet. Servers that sign in to something are under Apps.</div>}
                   </section>
                   <section id="cli" className="dashboard-section">
@@ -1799,6 +1780,25 @@ function LogPane({ lines }: { lines: string[] | null }) {
   return <LogConsole lines={lines} />;
 }
 
+async function authorizeServer(s: ServerStatus, onToken: (s: ServerStatus) => void, onOAuthApp: (s: ServerStatus) => void,
+  onChange: () => void, toast: ReturnType<typeof useToast>) {
+  if (s.runtime === 'remote' && s.state === 'authorizing' && s.auth === 'token') {
+    onToken(s);
+    return;
+  }
+  const popup = reserveAuthWindow();
+  const st = await api.authorize(s.id).catch(() => null);
+  openAuth(st?.authUrl, popup);
+  if (!st?.authUrl) {
+    // No URL usually means there was no client to authorize with. That is a
+    // setup step, not a failure, so offer it rather than reporting a dead end.
+    const info = await api.oauthApp(s.id).catch(() => null);
+    if (info?.requirement && !info.configured) onOAuthApp(s);
+    else toast.show(`Could not start sign-in for ${s.name}`, 'error');
+  }
+  onChange();
+}
+
 function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp }: {
   s: ServerStatus;
   /** A `#connect/<id>` link asked for this row: open it. */
@@ -1836,21 +1836,7 @@ function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp 
     onChange();
   };
   const signIn = async () => {
-    if (isRemote && s.state === 'authorizing' && s.auth === 'token') {
-      onToken(s);
-      return;
-    }
-    const popup = reserveAuthWindow();
-    const st = await api.authorize(s.id).catch(() => null);
-    openAuth(st?.authUrl, popup);
-    if (!st?.authUrl) {
-      // No URL usually means there was no client to authorize with. That is a
-      // setup step, not a failure, so offer it rather than reporting a dead end.
-      const info = await api.oauthApp(s.id).catch(() => null);
-      if (info?.requirement && !info.configured) onOAuthApp(s);
-      else toast.show(`Could not start sign-in for ${s.name}`, 'error');
-    }
-    onChange();
+    await authorizeServer(s, onToken, onOAuthApp, onChange, toast);
   };
 
   // Open rows tail the log. The list poll carries the last line for the
