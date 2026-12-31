@@ -161,6 +161,10 @@ ok('credential_env for a sign-in returns the run line, never a token');
 
 // Lockdown applies: a program has to be bound.
 await fetch(`${BASE}/api/lockdown`, { method: 'POST', headers: master, body: JSON.stringify({ enabled: true }) });
+const writer = await resolveAs({ ids: ['gmail'], program: join(DIR, 'gh'), args: ['auth', 'login'] }, agent.token);
+const denied = await writer.json();
+if (writer.status !== 403 || denied.code !== 'login_writer' || 'env' in denied) fail('login writer must be refused without returning credentials');
+ok('login writer refused at the resolve endpoint');
 const locked = await resolveAs({ ids: ['gmail'], program: join(DIR, 'curl'), args: [] }, agent.token);
 const lockedBody = await locked.json();
 if (locked.status !== 403 || lockedBody.code !== 'not_bound' || JSON.stringify(lockedBody).includes('ya29.')) fail(`lockdown should refuse an unbound program: ${locked.status} ${JSON.stringify(lockedBody)}`);

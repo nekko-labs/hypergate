@@ -713,6 +713,71 @@ const netrc: AmbientRule = {
   },
 };
 
+/** A helper that answers git with gh's login (`gh auth setup-git`) or with Hypergate's run-only helper. */
+const GH_HELPER = /(?:^|[\\/'"\s!])gh(?:\.exe)?['"]?\s+auth\s+git-credential\b/i;
+const HYPERGATE_HELPER = /(?:^|[\\/'"\s!])hypergate(?:\.exe)?['"]?\s+git-credential\b/i;
+
+/**
+ * A global git credential helper that hands git a GitHub login from outside
+ * the vault. No token sits in the file, so nothing is imported; the finding
+ * exists so a helper an agent wrote (usually by running `gh auth setup-git`)
+ * is seen and taken out, and the watcher alerts when one appears.
+ */
+const gitHelper: AmbientRule = {
+  id: 'git-credential-helper',
+  tool: 'Git credential helper',
+  verifiedFrom:
+    'https://git-scm.com/docs/git-config#FILES ($GIT_CONFIG_GLOBAL, else ~/.gitconfig and $XDG_CONFIG_HOME/git/config); https://git-scm.com/docs/gitcredentials (credential.<url>.helper, `!` runs a shell command); https://cli.github.com/manual/gh_auth_setup-git (writes `!gh auth git-credential` for github.com and gist.github.com)',
+  caveat:
+    "The helper holds no token: git gets whatever GitHub login gh has (its keyring, hosts.yml or GH_TOKEN) whenever git runs, outside Hypergate. Inside `hypergate run`, git already gets the vault's GitHub token without it.",
+  scan(ctx) {
+    const p = pathFor(ctx.platform);
+    const files = ctx.env.GIT_CONFIG_GLOBAL
+      ? [ctx.env.GIT_CONFIG_GLOBAL]
+      : [p.join(ctx.home, '.gitconfig'), p.join(xdgConfig(ctx), 'git', 'config')];
+    const out: AmbientHit[] = [];
+    for (const file of files) {
+      const text = ctx.readFile(file);
+      if (text === undefined) continue;
+      let section: string | undefined;
+      lines(text).forEach((raw) => {
+        const head = /^\s*\[\s*([^\]\s"]+)(?:\s+"([^"]*)")?\s*\]/.exec(raw);
+        if (head) {
+          section = head[2] !== undefined ? `${head[1].toLowerCase()} ${head[2]}` : head[1].toLowerCase();
+          return;
+        }
+        if (!section || !/^credential\b/.test(section)) return;
+        const m = /^\s*helper\s*=\s*(.*)$/i.exec(raw);
+        if (!m) return;
+        const value = unquote(m[1].replace(/\s[#;].*$/, ''));
+        const gh = GH_HELPER.test(value);
+        if (!gh && !HYPERGATE_HELPER.test(value)) return;
+        const url = section.startsWith('credential ')
+          ? section.slice('credential '.length)
+          : section.slice('credential.'.length) || undefined;
+        const scope = url ? `credential.${url}.helper` : 'credential.helper';
+        out.push(
+          hit({
+            rule: gitHelper,
+            location: file,
+            key: `${scope}\u0000${value}`,
+            detail: `${scope} → ${gh ? 'gh auth git-credential' : 'hypergate git-credential'}`,
+            storage: 'keyring',
+            service: 'github',
+            importable: false,
+            removal: 'manual',
+            manualStep: `Run \`git config --global --unset-all ${scope}\`. Inside \`hypergate run\`, git gets the vault's GitHub token without it.`,
+            caveat: gh
+              ? undefined
+              : "Hypergate's helper only answers inside `hypergate run`, which names it for git itself; written into git config it does nothing useful.",
+          }),
+        );
+      });
+    }
+    return out;
+  },
+};
+
 /** git-credential-store: one `https://user:secret@host` URL per line. */
 const gitCredentials: AmbientRule = {
   id: 'git-credentials',
@@ -1004,6 +1069,7 @@ export const AMBIENT_RULES: readonly AmbientRule[] = [
   supabaseToken,
   npmrc,
   gitCredentials,
+  gitHelper,
   awsCredentials,
   gcloudAdc,
   azureMsal,

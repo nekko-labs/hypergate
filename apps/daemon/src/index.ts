@@ -150,7 +150,10 @@ import {
   gatewayInstructions,
   guideForService,
   lockdownRunLine,
+  loginWriterFor,
+  loginWriterRefusal,
   normalisePrograms,
+  programName,
 } from '@hypergate/core';
 import type {
   CredentialMeta,
@@ -4036,6 +4039,18 @@ if (STDIO_MODE) {
           // `hypergate run --check`: the answer to "would this be allowed?",
           // with no value read, no program bound and nothing audited as a fetch.
           if (body.check === true) return json(res, 200, { ok: true, ids: wanted });
+        }
+        // Lockdown or not: a run that would save a login (or a global git
+        // credential helper) leaves a copy outside the vault after it ends.
+        if (typeof body.program === 'string' && body.program.trim()) {
+          const name = programName(body.program.trim());
+          const args = Array.isArray(body.args) ? body.args.filter((a): a is string => typeof a === 'string') : [];
+          const what = loginWriterFor(name, args);
+          if (what) {
+            const error = loginWriterRefusal(name, what);
+            recordLockdownRefusal('credential_env', caller, error);
+            return json(res, 403, { error, code: 'login_writer' });
+          }
         }
         if (lockdownOn()) {
           // Grants decided *which* keys this caller may have; lockdown decides
