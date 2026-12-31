@@ -15,6 +15,14 @@ Denying one server for an all-servers agent pins it to the servers that exist no
 
 Every refusal is recorded in the [audit log](audit.md).
 
+## Rules for an app
+
+Open **Apps**, then the app. Each rule applies to all its MCP connections, including calls with a master token. **Allow** keeps existing limits. **Off** hides and blocks matching actions. **Ask** holds a call for up to 50 seconds. Open **Requests** or **Needs you** on the map to inspect the tool and arguments. Deny or allow just that call. A timeout or cancellation requires a new request. Under lockdown, approval also requires OS confirmation.
+
+Hypergate relies on the server’s annotations. An explicit destructive hint counts as **Delete**, otherwise a read-only hint counts as **Read**. Everything else counts as **Change**, including unlabelled deletes. If you need to check every write, set both Change and Delete to Ask. These labels are not a guarantee of what the server does.
+
+**Commands and key access** is separate. For each agent and key, choose Off, Ask each time or On. Ask requires OS confirmation before a scoped `hypergate run` or `credential_env` hands over the key. If confirmation is unavailable, nothing is handed over. A command can do anything its account permits. Hypergate cannot control later uses of a copied key or credentials held outside it. The owner’s unscoped master access is separate. See [lockdown](lockdown.md).
+
 ## Manage agents
 
 In the manager: **Connected agents**, then an agent's row. In the terminal:

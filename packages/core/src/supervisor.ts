@@ -62,6 +62,14 @@ interface Instance {
   logs: string[];
 }
 
+/** The launcher's bare name: never its path or arguments, which can hold private values. */
+export const programOf = (c: Pick<ManagedServerConfig, 'runtime' | 'command'>): string | undefined => {
+  if (c.runtime === 'remote') return undefined;
+  if (c.runtime === 'docker') return 'docker';
+  const base = (c.command ?? '').trim().split(/[\\/]/).pop() ?? '';
+  return base.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase() || undefined;
+};
+
 const toStatus = (i: Instance): ServerStatus => ({
   id: i.config.id,
   name: i.config.name,
@@ -74,6 +82,7 @@ const toStatus = (i: Instance): ServerStatus => ({
   startedAt: i.startedAt,
   restarts: i.restarts,
   url: i.config.url,
+  program: programOf(i.config),
   lastLog: i.logs[i.logs.length - 1],
 });
 

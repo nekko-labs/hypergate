@@ -119,6 +119,7 @@ export interface UsageQuery {
   limit?: number;
   serverId?: string;
   client?: string;
+  agentId?: string;
   /** ISO timestamp; only events at or after this are returned. */
   since?: string;
 }
@@ -185,6 +186,9 @@ export const openStore = (dataDir: string): Store | undefined => {
     // Columns added after v1 shipped. ALTER TABLE ADD COLUMN is idempotent here
     // only because we check first: SQLite has no IF NOT EXISTS for columns.
     const cols = new Set((db.prepare("PRAGMA table_info(usage_events)").all() as { name: string }[]).map((c) => c.name));
+    if (!cols.has("agent_id")) db.exec("ALTER TABLE usage_events ADD COLUMN agent_id TEXT");
+    if (!cols.has("key_ids")) db.exec("ALTER TABLE usage_events ADD COLUMN key_ids TEXT");
+    db.exec('CREATE INDEX IF NOT EXISTS idx_usage_agent_at ON usage_events (agent_id, at)');
     if (!cols.has("blocked")) db.exec("ALTER TABLE usage_events ADD COLUMN blocked TEXT");
     if (!cols.has("destructive")) db.exec("ALTER TABLE usage_events ADD COLUMN destructive INTEGER");
   } catch {
@@ -200,8 +204,8 @@ export const openStore = (dataDir: string): Store | undefined => {
 
   // ── prepared statements (compiled once, reused per flush) ──────────────────
   const insEvent = db.prepare(
-    `INSERT INTO usage_events (at, server_id, server, tool, client, ok, ms, bytes_in, bytes_out, error, blocked, destructive)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO usage_events (at, server_id, server, tool, client, ok, ms, bytes_in, bytes_out, error, blocked, destructive, agent_id, key_ids)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insLog = db.prepare('INSERT INTO server_logs (at, server_id, line) VALUES (?, ?, ?)');
   const upServer = db.prepare(
@@ -259,7 +263,7 @@ export const openStore = (dataDir: string): Store | undefined => {
         db.exec('BEGIN');
         writeAggregates(snap);
         for (const e of snap.events ?? []) {
-          insEvent.run(e.at, e.serverId, e.server, e.tool, e.client, e.ok ? 1 : 0, e.ms, e.bytesIn, e.bytesOut, e.error ?? null, e.blocked ?? null, e.destructive ? 1 : null);
+          insEvent.run(e.at, e.serverId, e.server, e.tool, e.client, e.ok ? 1 : 0, e.ms, e.bytesIn, e.bytesOut, e.error ?? null, e.blocked ?? null, e.destructive ? 1 : null, e.agentId ?? null, e.keyIds ? JSON.stringify(e.keyIds) : null);
         }
         db.exec('COMMIT');
       } catch {
@@ -312,7 +316,7 @@ export const openStore = (dataDir: string): Store | undefined => {
       try {
         db.exec('BEGIN');
         for (const e of events) {
-          insEvent.run(e.at, e.serverId, e.server, e.tool, e.client, e.ok ? 1 : 0, e.ms, e.bytesIn, e.bytesOut, e.error ?? null, e.blocked ?? null, e.destructive ? 1 : null);
+          insEvent.run(e.at, e.serverId, e.server, e.tool, e.client, e.ok ? 1 : 0, e.ms, e.bytesIn, e.bytesOut, e.error ?? null, e.blocked ?? null, e.destructive ? 1 : null, e.agentId ?? null, e.keyIds ? JSON.stringify(e.keyIds) : null);
         }
         for (const l of logs) insLog.run(l.at, l.serverId, l.line);
         writeAggregates(snapshot);
@@ -368,7 +372,7 @@ export const openStore = (dataDir: string): Store | undefined => {
         // Newest `eventTail` rows, returned oldest-first to match the supervisor's ring order.
         const eventRows = db
           .prepare(
-            `SELECT at, server_id, server, tool, client, ok, ms, bytes_in, bytes_out, error, blocked, destructive
+            `SELECT at, server_id, server, tool, client, ok, ms, bytes_in, bytes_out, error, blocked, destructive, agent_id, key_ids
              FROM usage_events ORDER BY id DESC LIMIT ?`,
           )
           .all(eventTail) as EventRow[];
@@ -409,12 +413,16 @@ export const openStore = (dataDir: string): Store | undefined => {
       }
     },
 
-    events: ({ limit = 100, serverId, client, since }) => {
+    events: ({ limit = 100, serverId, client, agentId, since }) => {
       const where: string[] = [];
       const args: (string | number)[] = [];
       if (serverId) {
         where.push('server_id = ?');
         args.push(serverId);
+      }
+      if (agentId) {
+        where.push('agent_id = ?');
+        args.push(agentId);
       }
       if (client) {
         where.push('client = ?');
@@ -424,7 +432,7 @@ export const openStore = (dataDir: string): Store | undefined => {
         where.push('at >= ?');
         args.push(since);
       }
-      const sql = `SELECT at, server_id, server, tool, client, ok, ms, bytes_in, bytes_out, error, blocked, destructive FROM usage_events
+      const sql = `SELECT at, server_id, server, tool, client, ok, ms, bytes_in, bytes_out, error, blocked, destructive, agent_id, key_ids FROM usage_events
                    ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
                    ORDER BY id DESC LIMIT ?`;
       args.push(Math.min(5000, Math.max(1, limit)));
@@ -514,6 +522,8 @@ interface EventRow {
   error: string | null;
   blocked?: string | null;
   destructive?: number | null;
+  agent_id?: string | null;
+  key_ids?: string | null;
 }
 const rowToEvent = (r: EventRow): UsageEvent => ({
   at: r.at,
@@ -527,6 +537,8 @@ const rowToEvent = (r: EventRow): UsageEvent => ({
   bytesOut: r.bytes_out,
   error: r.error ?? undefined,
   ...(r.blocked === "policy" || r.blocked === "secret" ? { blocked: r.blocked } : {}),
+  ...(r.agent_id ? { agentId: r.agent_id } : {}),
+  ...(r.key_ids ? { keyIds: JSON.parse(r.key_ids) as string[] } : {}),
   ...(r.destructive === 1 ? { destructive: true } : {}),
 });
 

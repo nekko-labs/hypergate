@@ -1,4 +1,5 @@
 import Markdown from 'markdown-to-jsx';
+import { type Approval, type AppRules, type SetAppRuleRequest } from '@hypergate/shared';
 import { CloudSetup } from './components/CloudSetup';
 import { CloudBridge } from './components/CloudBridge';
 import { useEffect, useState, useCallback, useId, useRef, useMemo } from 'react';
@@ -59,11 +60,18 @@ import {
   registryConnections,
   resolveRegistryConnection,
   searchGuides,
+  buildAppMap,
+  rankAddResults,
+  serverHasAccount,
+  type MapApp,
 } from '@hypergate/shared';
 import { newKeyApi, api } from './api';
 import { AdviceNote } from './components/AdviceNote';
 import { NekkoLabsChip } from './components/NekkoLabsChip';
 import { Dialog } from './components/Dialog';
+import { MapView, type MapNeed } from './components/map/MapView';
+import { AppPage, AppsList } from './components/map/AppPage';
+import { AppMark } from './components/map/AppMark';
 import { CloseButton, DropdownChevron } from './components/DismissIcons';
 import { EmptyState } from './components/EmptyState';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -73,11 +81,12 @@ import { LockdownToggle } from './components/LockdownToggle';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { WindowButtons } from './components/WindowButtons';
 import { connectClient, inShell, onTitleBarMouseDown, shell } from './lib/shell';
-import { parseConnectHash, resolveConnectTarget } from './lib/connect-link';
+import { parseConnectHash, resolveConnectTarget, viewForHash } from './lib/connect-link';
 import { SignInPermissions } from './components/servers/SignInPermissions';
 import { OAuthAppDialog } from './components/servers/OAuthAppDialog';
 import { TokenDialog } from './components/servers/TokenDialog';
 import { AgentInstructionsBlock, InstructionsChip, InstructionsFirstOffer, harnessFor, useInstructions, type Instructions } from './components/agents/AgentInstructions';
+import { AgentMark } from './components/agents/AgentMark';
 import { useToast } from './toast';
 import { AmbientPanel } from './components/AmbientPanel';
 import { NpmLoginPanel } from './components/NpmLoginPanel';
@@ -87,16 +96,21 @@ import { LoginPrompt } from './components/LoginPrompt';
 import { NewKeyPrompt } from './components/NewKeyPrompt';
 import { AlertSettings } from './components/AlertSettings';
 import { MANAGER_VIEWS, trackManagerFeature, useManagerUsageReports, type ManagerView as View } from './manager-analytics';
-type ServerSection = 'agents' | 'mcp-servers' | 'cli' | 'credentials';
+type PageSection = 'your-apps' | 'credentials' | 'mcp-servers' | 'cli';
 type AnalyticsSection = 'overview' | 'usage-by-server' | 'callers' | 'tools' | 'security' | 'recent-calls';
 
-const SERVER_SECTIONS: { id: ServerSection; label: string }[] = [
-  { id: 'agents', label: 'Connected agents' },
-  { id: 'mcp-servers', label: 'MCP servers' },
-  { id: 'cli', label: 'CLI tools' },
-  { id: 'credentials', label: 'Credentials' },
-];
-const VIEW_LABELS: Record<View, string> = { servers: 'Servers', people: 'Team', analytics: 'Analytics', settings: 'Settings' };
+/** The pages long enough to need their own places to jump to. */
+const PAGE_SECTIONS: Partial<Record<View, { id: PageSection; label: string }[]>> = {
+  apps: [
+    { id: 'your-apps', label: 'Your apps' },
+    { id: 'credentials', label: 'Credentials' },
+  ],
+  tools: [
+    { id: 'mcp-servers', label: 'MCP servers' },
+    { id: 'cli', label: 'Commands' },
+  ],
+};
+const VIEW_LABELS: Record<View, string> = { map: 'Map', apps: 'Apps', agents: 'Agents', tools: 'Tools', people: 'Team', analytics: 'Analytics', settings: 'Settings' };
 const ANALYTICS_SECTIONS: { id: AnalyticsSection; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'usage-by-server', label: 'Usage by server' },
@@ -445,15 +459,15 @@ function sortCatalog(entries: RegistryEntry[], pop: PopularityMap): RegistryEntr
 
 export function App() {
   const toast = useToast();
-  const [view, setView] = useState<View>('servers');
+  const [view, setView] = useState<View>(() => viewForHash(window.location.hash) ?? 'map');
   const usageReports = useManagerUsageReports(view);
   const [servers, setServers] = useState<ServerStatus[] | null>(null);
   const [registry, setRegistry] = useState<RegistryEntry[]>([]);
   const [registryLoaded, setRegistryLoaded] = useState(false);
   /** Server whose row a `#connect/<id>` link asked to open; cleared once seen. */
   const [connectOpen, setConnectOpen] = useState<string | undefined>();
-  /** Catalog entry a `#connect/<id>` link points at, highlighted in the add panel. */
-  const [connectCatalog, setConnectCatalog] = useState<string | undefined>();
+  /** The app whose page is open, while on Apps. */
+  const [openApp, setOpenApp] = useState<string | undefined>();
   const [gateway, setGateway] = useState<GatewayInfo | null>(null);
   const [stats, setStats] = useState<AnalyticsSummary | null>(null);
   const [agents, setAgents] = useState<AgentClientInfo[]>([]);
@@ -461,9 +475,10 @@ export function App() {
   const [adding, setAdding] = useState<RegistryEntry | 'custom' | null>(null);
   const [tokenTarget, setTokenTarget] = useState<{ id?: string; name: string; label?: string; url?: string; entry?: RegistryEntry } | null>(null);
   const [oauthApp, setOauthApp] = useState<{ name: string; info: OAuthAppInfo; entry?: RegistryEntry; serverId?: string; hasTokenConnection?: boolean } | null>(null);
-  const [showCatalog, setShowCatalog] = useState(false);
+  /** The one Add dialog: what it opened searching for, and any entry a link points at. */
+  const [addOpen, setAddOpen] = useState<{ query?: string; focusId?: string } | null>(null);
   const [version, setVersion] = useState('');
-  const [activeSection, setActiveSection] = useState<ServerSection | AnalyticsSection>('agents');
+  const [activeSection, setActiveSection] = useState<PageSection | AnalyticsSection>('your-apps');
   const viewRef = useRef<HTMLElement>(null);
 
   const refreshAgents = useCallback(() => {
@@ -479,7 +494,34 @@ export function App() {
   const [newKeys, setNewKeys] = useState<NewKeyRequest[]>([]);
   const [openKey, setOpenKey] = useState<string | undefined>();
   const [loginOpen, setLoginOpen] = useState(false);
-  const waitingKeys = credRequests.length + newKeys.length;
+  const [rules, setRules] = useState<Record<string, AppRules>>();
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [saving, setSaving] = useState(false);
+  const master = gateway?.token;
+  const revision = useRef(0);
+  useEffect(() => {
+    if (!master) return;
+    const poll = () => {
+      const version = ++revision.current;
+      void api.approvals(master).then(r => { if (version === revision.current) setApprovals(r.approvals); }).catch(() => {});
+      void api.rules(master).then(r => { if (version === revision.current) setRules(r.rules); }).catch(() => {});
+    };
+    poll();
+    const timer = setInterval(poll, 3000);
+    window.addEventListener('focus', poll);
+    return () => { revision.current++; clearInterval(timer); window.removeEventListener('focus', poll); };
+  }, [master]);
+  const decide = async (update: SetAppRuleRequest | { id: string; approve: boolean }) => {
+    if (!master || saving) return;
+    setSaving(true);
+    try {
+      if ('approve' in update) setApprovals((await api.approvals(master, update)).approvals);
+      else setRules((await api.rules(master, update)).rules);
+      revision.current++;
+    } catch { toast.show('Could not confirm. Check the request and try again.', 'error'); }
+    finally { setSaving(false); }
+  };
+  const waitingKeys = credRequests.length + newKeys.length + approvals.length;
   useEffect(() => {
     if (!waitingKeys) setReviewing(false);
   }, [waitingKeys]);
@@ -537,6 +579,23 @@ export function App() {
   const updater = useUpdater(gateway);
   const { check: checkUpdate } = updater;
 
+  // What the map is drawn from, beyond the lists polled below.
+  const [creds, setCreds] = useState<CredentialInfo[]>([]);
+  const [clis, setClis] = useState<CliStatus[] | null>(null);
+  const refreshInventory = useCallback(() => {
+    void api.credentials().then(setCreds).catch(() => {});
+    void api.clis().then(setClis).catch(() => {});
+  }, []);
+  useEffect(() => {
+    refreshInventory();
+    window.addEventListener('focus', refreshInventory);
+    return () => window.removeEventListener('focus', refreshInventory);
+  }, [refreshInventory, view, openApp, addOpen === null, waitingKeys, servers?.length]);
+  const map = useMemo(
+    () => buildAppMap({ servers: servers ?? [], agents, credentials: creds, clis, recent: stats?.recent }),
+    [servers, agents, creds, clis, stats],
+  );
+
   // Tool update awareness: CLI and server update badges.
   // The daemon caches for 24h so calling on page load costs nothing after the
   // first time. Results are embedded in api.clis() and api.servers() too; we
@@ -546,7 +605,7 @@ export function App() {
   // A server that was just added is scrolled to when its row first exists and
   // again once it has settled (ready, errored or waiting for sign-in), so the
   // install can be watched without hunting for the row.
-  const pendingReveal = useRef<{ id: string; shown: boolean } | null>(null);
+  const pendingReveal = useRef<{ id: string; shown: boolean; led?: boolean } | null>(null);
   const revealServer = useCallback((id: string) => { pendingReveal.current = { id, shown: false }; }, []);
 
   const refresh = useCallback(async () => {
@@ -585,34 +644,49 @@ export function App() {
     const target = resolveConnectTarget(connectId, servers, registry);
     history.replaceState(null, '', window.location.pathname + window.location.search);
     setConnectId(undefined);
-    setView('servers');
     if (target.kind === 'server') {
-      setActiveSection('mcp-servers');
       setConnectOpen(target.id);
       revealServer(target.id);
       setTimeout(() => setConnectOpen(undefined), 6000);
     } else if (target.kind === 'catalog') {
-      setActiveSection('mcp-servers');
-      setShowCatalog(true);
-      setConnectCatalog(target.id);
-      setTimeout(() => setConnectCatalog(undefined), 6000);
+      setView('apps');
+      setOpenApp(undefined);
+      setAddOpen({ focusId: target.id });
     } else {
-      setActiveSection('credentials');
+      setView('apps');
+      setOpenApp(undefined);
       // The credentials link reads the hash, so hand it over in its own form.
       window.location.hash = `#credentials/${encodeURIComponent(target.id)}`;
     }
   }, [connectId, servers, registry, registryLoaded, revealServer]);
 
+  // Any other link into the manager says which page it means.
+  useEffect(() => {
+    const onHash = () => {
+      const next = viewForHash(window.location.hash);
+      if (next) { setView(next); setOpenApp(undefined); }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   useEffect(() => {
     const p = pendingReveal.current;
     const s = p && servers?.find((x) => x.id === p.id);
     if (!p || !s) return;
+    // Go to where it lives, once: the person may have moved on by the next poll.
+    if (!p.led) {
+      p.led = true;
+      const app = map.apps.find((a) => a.serverIds.includes(p.id));
+      setOpenApp(app?.id);
+      setView(app ? 'apps' : 'tools');
+    }
     const settled = s.state !== 'starting';
     if (p.shown && !settled) return;
     requestAnimationFrame(() => { revealRow(`server:${p.id}`); });
     p.shown = true;
     if (settled) pendingReveal.current = null;
-  }, [servers]);
+  }, [servers, map]);
 
   useEffect(() => {
     void checkUpdate();
@@ -630,7 +704,6 @@ export function App() {
   }, []);
 
   const running = servers?.filter((s) => s.state === 'ready').length ?? 0;
-  const tools = servers?.reduce((n, s) => n + s.tools.length, 0) ?? 0;
   /** Teammates reached over the team listener live beside agents but are listed apart. */
   const people = agents.filter((a) => a.kind === 'person');
   const machineAgents = agents.filter((a) => a.kind !== 'person');
@@ -640,14 +713,59 @@ export function App() {
   const serverUpdateCount = toolUpdates
     ? Object.keys(toolUpdates.items).filter((k) => k.startsWith('server:') && toolUpdates.items[k].updateAvailable).length
     : 0;
-  /** Bumped by the header's actions; each section opens its own adder when it changes. */
+  const updateCount = cliUpdateCount + serverUpdateCount;
+
+  const openAppPage = (id: string): void => { openView('apps'); if (id) setOpenApp(id); };
+  /** Put right what stops an app: fetch the tool it needs, or go to its sign-in. */
+  const fixApp = (a: MapApp): void => {
+    const missing = a.needs.find((n) => n.missing);
+    if (missing) setAddOpen({ query: missing.name });
+    else openAppPage(a.id);
+  };
+  const needs: MapNeed[] = [
+    ...approvals.map(q => ({ key: q.id, title: q.agentName, detail: q.appName + ': ' + q.what, onOpen: () => setReviewing(true) })),
+    ...credRequests.map((q) => ({ key: `cred:${q.id}`, title: q.agentName, detail: `Wants to use ${q.credentialName}`, onOpen: () => setReviewing(true) })),
+    ...newKeys.map((q) => ({ key: `new:${q.id}`, title: q.agentName, detail: `Needs ${q.name}`, onOpen: () => setReviewing(true) })),
+    ...serverRequests.map((q) => ({ key: `srv:${q.id}`, title: q.agentName, detail: `Wants ${q.displayName} added`, onOpen: () => openView('apps') })),
+    ...cliRequests.map((q) => ({ key: `cli:${q.id}`, title: q.agentName, detail: `Wants ${q.cliName} installed`, onOpen: () => openView('tools') })),
+    ...map.apps.filter((a) => a.problem).map((a) => ({ key: `app:${a.id}`, title: a.name, detail: a.status, select: `app|${a.id}`, mark: <AppMark id={a.id} name={a.name} size={30} warn /> })),
+    ...map.tools.filter((t) => t.kind === 'server' && t.problem).map((t) => ({ key: `tool:${t.id}`, title: t.name, detail: t.problem!, select: `tool|${t.id}` })),
+  ];
+  const requestToken = (server: ServerStatus) => {
+    const entry = registry.find((e) => e.id === server.id);
+    const tokenConnection = entry && registryConnections(entry).find((connection) => connection.auth === 'token');
+    setTokenTarget({ id: server.id, name: server.name, label: entry?.tokenLabel ?? tokenConnection?.tokenLabel, url: entry?.tokenUrl ?? tokenConnection?.tokenUrl });
+  };
+  const requestOAuthApp = (server: ServerStatus) => {
+    void api.oauthApp(server.id).then((info) => setOauthApp({ name: server.name, info, serverId: server.id }));
+  };
+  const serverRow = (s: ServerStatus, detail = false) => (
+    <ServerRow key={s.id} s={s} agents={detail ? agents.filter(a => a.kind === 'person') : agents} token={gateway?.token} forceOpen={detail || connectOpen === s.id}
+      onChange={refresh} onToken={requestToken} onOAuthApp={requestOAuthApp} />
+  );
+  const credentialsSection = (only?: string[]) => (
+    <CredentialsSection
+      only={only}
+      agents={agents}
+      token={gateway?.token}
+      onAgentsChange={() => { refreshAgents(); refreshInventory(); }}
+      authorize={authorize}
+      requests={credRequests}
+      newKeys={newKeys}
+      onAddKey={setOpenKey}
+      onRequestsChange={refreshCredRequests}
+    />
+  );
+  const addButton = <button className="btn btn-primary" onClick={() => setAddOpen({})}>Add</button>;
+  const shownApp = view === 'apps' ? map.apps.find((a) => a.id === openApp) : undefined;
+  const toolServers = (servers ?? []).filter((s) => !serverHasAccount(s, creds));
 
   // One-click OAuth remains for providers that support it. Token-auth entries
   // take the small credential dialog instead, because the token never belongs
   // in the persisted server config or an API response.
   const quickAddOAuth = useCallback(async (e: RegistryEntry, hasTokenConnection = false) => {
     const popup = reserveAuthWindow();
-    setShowCatalog(false);
+    setAddOpen(null);
     setAdding(null);
     try {
       const status = await api.add({
@@ -696,7 +814,7 @@ export function App() {
     if (!e.oauthApp) { void quickAddOAuth(e, hasTokenConnection); return; }
     const info = await api.oauthApp(e.id).catch(() => null);
     if (info && !info.configured) {
-      setShowCatalog(false);
+      setAddOpen(null);
       setAdding(null);
       setOauthApp({ name: e.name, info, entry: e, hasTokenConnection });
       return;
@@ -711,7 +829,7 @@ export function App() {
     }
     if (e !== 'custom' && e.runtime === 'remote' && e.auth === 'oauth') { void startOAuth(e, hasTokenConnection); return; }
     if (e !== 'custom' && e.runtime === 'remote' && e.auth === 'token') {
-      setShowCatalog(false);
+      setAddOpen(null);
       setAdding(null);
       setTokenTarget({ name: e.name, label: e.tokenLabel, url: e.tokenUrl, entry: e });
       return;
@@ -729,9 +847,7 @@ export function App() {
     const prefer = advice.prefer;
     if (!prefer) return;
     if (prefer.kind === 'cli') {
-      setActiveSection('cli');
-      document.getElementById('cli')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      toast.show(`${prefer.name} is a command-line tool — find it under Command-line tools`, 'info');
+      setAddOpen({ query: prefer.name });
       return;
     }
     const entry = prefer.entryId ? registry.find((e) => e.id === prefer.entryId) : undefined;
@@ -744,10 +860,11 @@ export function App() {
 
   const openView = useCallback((next: View) => {
     setView(next);
+    setOpenApp(undefined);
     requestAnimationFrame(() => viewRef.current?.scrollTo({ top: 0 }));
   }, []);
 
-  const scrollToSection = useCallback((id: ServerSection | AnalyticsSection) => {
+  const scrollToSection = useCallback((id: PageSection | AnalyticsSection) => {
     document.getElementById(id)?.scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       block: 'start',
@@ -757,17 +874,15 @@ export function App() {
   useEffect(() => {
     const root = viewRef.current;
     if (!root) return;
-    const sectionDefs = view === 'servers'
-      ? SERVER_SECTIONS
-      : view === 'analytics'
-        ? ANALYTICS_SECTIONS.filter(({ id }) => Boolean(stats?.totalCalls) || id === 'overview' || id === 'security')
-        : [];
+    const sectionDefs = view === 'analytics'
+      ? ANALYTICS_SECTIONS.filter(({ id }) => Boolean(stats?.totalCalls) || id === 'overview' || id === 'security')
+      : PAGE_SECTIONS[view] ?? [];
     const sections = sectionDefs.map(({ id }) => document.getElementById(id)).filter((section): section is HTMLElement => !!section);
     const update = () => {
       const marker = root.getBoundingClientRect().top + Math.min(180, root.clientHeight * 0.28);
-      let current = sections[0]?.id as ServerSection | AnalyticsSection | undefined;
+      let current = sections[0]?.id as PageSection | AnalyticsSection | undefined;
       for (const section of sections) {
-        if (section.getBoundingClientRect().top <= marker) current = section.id as ServerSection | AnalyticsSection;
+        if (section.getBoundingClientRect().top <= marker) current = section.id as PageSection | AnalyticsSection;
       }
       if (current) setActiveSection(current);
     };
@@ -779,7 +894,7 @@ export function App() {
       root.removeEventListener('scroll', update);
       resize.disconnect();
     };
-  }, [view, agents.length, servers?.length, showCatalog, adding, stats]);
+  }, [view, openApp, agents.length, servers?.length, stats]);
 
   return (
     <div className={inShell ? `app app-shell app-${shell!.platform}` : 'app'}>
@@ -807,8 +922,8 @@ export function App() {
             <button
               type="button"
               className="btn sm request-review"
-              title="Review pending credential requests"
-              aria-label={`Review pending credential requests: ${waitingKeys}`}
+              title="Review pending requests"
+              aria-label={`Review pending requests: ${waitingKeys}`}
               onClick={() => setReviewing(true)}
             >
               <span className="n-badge">{waitingKeys}</span>
@@ -827,18 +942,28 @@ export function App() {
       {reviewing && waitingKeys > 0 && (
         <dialog
           className="request-dialog"
-          aria-label="Credential requests"
+          aria-label="Requests"
           ref={(node) => { if (node && !node.open) node.showModal(); }}
           onClose={() => setReviewing(false)}
         >
           <form method="dialog" className="row between">
-            <strong>Credential requests</strong>
+            <strong>Requests</strong>
             <button className="btn sm" autoFocus>Close</button>
           </form>
-          <PendingRequests requests={credRequests} newKeys={newKeys} onAddKey={setOpenKey} token={gateway?.token} onChange={() => {
+          {approvals.map(q => <section className="panel rule-review" key={q.id}>
+            <b>{q.agentName} wants to {q.kind} in {q.appName}</b>
+            <p className="mono">{q.what}</p>
+            <pre>{q.detail}</pre>
+            <p className="small muted">Only this call. Expires after 50 seconds.</p>
+            <div className="row wrap-gap">
+              <button className="btn" disabled={saving || !master} onClick={() => void decide({ id: q.id, approve: false })}>Deny</button>
+              <button className="btn btn-primary" disabled={saving || !master} onClick={() => void decide({ id: q.id, approve: true })}>Allow once</button>
+            </div>
+          </section>)}
+          {(credRequests.length + newKeys.length > 0) && <PendingRequests requests={credRequests} newKeys={newKeys} onAddKey={setOpenKey} token={gateway?.token} onChange={() => {
             refreshCredRequests();
             refreshAgents();
-          }} />
+          }} />}
         </dialog>
       )}
       <div className="app-main">
@@ -855,11 +980,15 @@ export function App() {
                   <NavIcon view={item} />
                   <span className="nav-label">{VIEW_LABELS[item]}</span>
                   {item === 'analytics' && stats && stats.totalCalls > 0 && <span className="n-badge">{fmtNum(stats.totalCalls)}</span>}
+                  {item === 'apps' && waitingKeys + serverRequests.length > 0 && <span className="n-badge" title="Agents waiting for an answer">{waitingKeys + serverRequests.length}</span>}
+                  {item === 'tools' && (cliRequests.length > 0
+                    ? <span className="n-badge" title="Agents waiting for a tool to be installed">{cliRequests.length}</span>
+                    : updateCount > 0 && <span className="n-badge" title={`${updateCount} update${updateCount === 1 ? '' : 's'} available`}>{updateCount}</span>)}
                   {item === 'people' && people.length > 0 && <span className="n-badge">{people.length}</span>}
                 </button>
-                {item === 'servers' && view === 'servers' && (
-                  <div className="section-nav" aria-label="Servers sections">
-                    {SERVER_SECTIONS.map((section) => (
+                {view === item && !openApp && PAGE_SECTIONS[item] && (
+                  <div className="section-nav" aria-label={`${VIEW_LABELS[item]} sections`}>
+                    {PAGE_SECTIONS[item].map((section) => (
                       <button
                         key={section.id}
                         className={activeSection === section.id ? 'active' : ''}
@@ -869,29 +998,7 @@ export function App() {
                         {section.label}
                         {/* Keep the section count in sync with the top bar. */}
                         {section.id === 'credentials' && waitingKeys > 0 && (
-                          <span className="n-badge" title="Agents waiting for credential access">
-                            {waitingKeys}
-                          </span>
-                        )}
-                        {section.id === 'mcp-servers' && serverRequests.length > 0 && (
-                          <span className="n-badge" title="Agents waiting for a server to be added">
-                            {serverRequests.length}
-                          </span>
-                        )}
-                        {section.id === 'mcp-servers' && serverUpdateCount > 0 && serverRequests.length === 0 && (
-                          <span className="n-badge" title={`${serverUpdateCount} server update${serverUpdateCount === 1 ? '' : 's'} available`}>
-                            {serverUpdateCount}
-                          </span>
-                        )}
-                        {section.id === 'cli' && cliRequests.length > 0 && (
-                          <span className="n-badge" title="Agents waiting for a tool to be installed">
-                            {cliRequests.length}
-                          </span>
-                        )}
-                        {section.id === 'cli' && cliUpdateCount > 0 && cliRequests.length === 0 && (
-                          <span className="n-badge" title={`${cliUpdateCount} CLI update${cliUpdateCount === 1 ? '' : 's'} available`}>
-                            {cliUpdateCount}
-                          </span>
+                          <span className="n-badge" title="Agents waiting for credential access">{waitingKeys}</span>
                         )}
                       </button>
                     ))}
@@ -922,163 +1029,98 @@ export function App() {
             </div>
           )}
 
-          <main ref={viewRef} className={`view ${view === 'servers' ? 'servers-view' : view === 'settings' ? 'settings-view' : view === 'people' ? 'people-view' : ''}`}>
+          <main ref={viewRef} className={`view ${view === 'apps' || view === 'tools' || view === 'agents' ? 'servers-view' : `${view}-view`}`}>
             <ErrorBoundary key={view} surface={`${view} view`}>
-              {view === 'servers' ? (
+              {view === 'map' ? (
                 <>
-                <div className="pagehead pagehead-actions">
-                  <div className="pagehead-copy">
-                    <h1>Gateway</h1>
-                    <div className="summary">
-                      <b>{machineAgents.length}</b> agent{machineAgents.length === 1 ? '' : 's'}<span className="sep">·</span>
-                      <b>{people.length}</b> {people.length === 1 ? 'person' : 'people'}<span className="sep">·</span>
-                      <b>{running}</b> server{running === 1 ? '' : 's'} running<span className="sep">·</span>
-                      <b>{tools}</b> tools
-                    </div>
-                  </div>
-                  <div className="pagehead-meta">
-                    {gateway && <GatewayBar gateway={gateway} />}
-                  </div>
-                </div>
-
-                <UpdatesSection
-                  servers={servers}
-                  token={gateway?.token}
-                  toolUpdates={toolUpdates}
-                  onFinished={() => { void refresh(); void api.checkToolUpdates().then(setToolUpdates).catch(() => {}); }}
-                />
-
-                <section id="agents" className="dashboard-section">
-                  <ConnectedAgents agents={machineAgents} servers={servers ?? []} onChange={refreshAgents} />
-                </section>
-
-                <section id="mcp-servers" className="dashboard-section">
-                  <div className="section-title">
-                    MCP servers
-                    <span className="rt">
-                      <button className={`btn sm ${showCatalog ? '' : 'btn-accent'}`} onClick={() => { setShowCatalog((v) => !v); setAdding(null); }}>
-                        {showCatalog ? 'Close' : '+ Add server'}
-                      </button>
-                    </span>
-                  </div>
-
-                  {serverRequests.length > 0 && (
-                    <div className="panel" style={{ marginBottom: 10 }}>
-                      <div className="list">
-                        {serverRequests.map((r) => (
-                          <ServerRequestRow
-                            key={r.id}
-                            r={r}
-                            token={gateway?.token}
-                            onAnswered={() => { refreshServerRequests(); void refresh(); }}
-                          />
-                        ))}
+                  <h1 className="sr-only">Map</h1>
+                  <MapView
+                    rules={rules}
+                    map={map}
+                    needs={needs}
+                    updates={updateCount}
+                    loading={servers === null}
+                    onAdd={() => setAddOpen({})}
+                    onOpenApp={openAppPage}
+                    onOpenAgents={() => openView('agents')}
+                    onOpenTools={() => openView('tools')}
+                    onOpenTeam={() => openView('people')}
+                    onFix={fixApp}
+                  />
+                </>
+              ) : view === 'apps' && shownApp ? (
+                <AppPage key={shownApp.id} app={shownApp} onBack={() => openView('apps')} onFix={() => fixApp(shownApp)}
+                  onOpenTools={() => openView('tools')} onAgents={() => openView('agents')}
+                  agents={machineAgents} servers={(servers ?? []).filter(s => shownApp.serverIds.includes(s.id))}
+                  keys={creds.filter(c => shownApp.credentialIds.includes(c.id))} token={master}
+                  rules={rules?.[shownApp.id] ?? (rules ? {} : undefined)} saving={saving} decide={decide}
+                  onChange={() => { refreshAgents(); refreshInventory(); }} recent={stats?.recent}
+                  onSignIn={s => void authorizeServer(s, requestToken, requestOAuthApp, refresh, toast)}
+                  initialServer={connectOpen} renderServer={s => serverRow(s, true)}
+                  renderKeys={() => credentialsSection(shownApp.credentialIds)} />
+              ) : view === 'apps' ? (
+                <>
+                  <section id="your-apps" className="dashboard-section">
+                    <div className="pagebar"><h1>Apps</h1>{addButton}</div>
+                    {serverRequests.length > 0 && (
+                      <div className="panel" style={{ marginBottom: 10 }}>
+                        <div className="list">
+                          {serverRequests.map((r) => (
+                            <ServerRequestRow
+                              key={r.id}
+                              r={r}
+                              token={gateway?.token}
+                              onAnswered={() => { refreshServerRequests(); void refresh(); }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {servers === null ? (
+                      <EmptyState glyph="🐈" title="Loading apps…" loading>Talking to the daemon.</EmptyState>
+                    ) : map.apps.length === 0 ? (
+                      <EmptyState glyph="🐈" title="No apps yet." action={<button className="btn btn-primary" onClick={() => setAddOpen({})}>Add your first app</button>}>
+                        Sign in once and every agent you allow can use it.
+                      </EmptyState>
+                    ) : <AppsList map={map} onOpen={setOpenApp} />}
+                  </section>
+                  <section id="credentials" className="dashboard-section">{credentialsSection()}</section>
+                </>
+              ) : view === 'agents' ? (
+                <>
+                  <div className="pagehead pagehead-actions">
+                    <div className="pagehead-copy">
+                      <h1>Agents</h1>
+                      <div className="summary">
+                        <b>{machineAgents.length}</b> agent{machineAgents.length === 1 ? '' : 's'}<span className="sep">·</span>
+                        <b>{running}</b> server{running === 1 ? '' : 's'} running
                       </div>
                     </div>
-                  )}
-
-                  {servers === null && !showCatalog ? (
-                    <EmptyState glyph="🐈" title="Loading servers…" loading>
-                      Talking to the daemon.
-                    </EmptyState>
-                  ) : servers?.length === 0 && !showCatalog ? (
-                    <EmptyState
-                      glyph="🐈"
-                      title="No servers yet."
-                      action={<button className="btn btn-primary" onClick={() => setShowCatalog(true)}>+ Add your first server</button>}
-                    >
-                      Add one. Its tools join the gateway instantly.
-                    </EmptyState>
-                  ) : servers && servers.length > 0 ? (
-                    <div className="panel"><div className="list">
-                      {servers.map((s) => <ServerRow key={s.id} s={s} agents={agents} token={gateway?.token} forceOpen={connectOpen === s.id} onChange={refresh} onToken={(server) => {
-                        const entry = registry.find((e) => e.id === server.id);
-                        const tokenConnection = entry && registryConnections(entry).find((connection) => connection.auth === 'token');
-                        setTokenTarget({ id: server.id, name: server.name, label: entry?.tokenLabel ?? tokenConnection?.tokenLabel, url: entry?.tokenUrl ?? tokenConnection?.tokenUrl });
-                      }} onOAuthApp={(server) => {
-                        void api.oauthApp(server.id).then((info) => setOauthApp({ name: server.name, info, serverId: server.id }));
-                      }} />)}
-                    </div></div>
-                  ) : null}
-
-                  {showCatalog && <AddCatalog curated={registry} onPick={handlePick} onPrefer={preferInstead} focusId={connectCatalog} />}
-
-                  {adding && (
-                    <AddServer
-                      entry={adding === 'custom' ? null : adding}
-                      token={gateway?.token}
-                      onClose={() => setAdding(null)}
-                      onAdded={(id) => { setAdding(null); setShowCatalog(false); revealServer(id); void refresh(); }}
-                    />
-                  )}
-                  {oauthApp && (
-                    <OAuthAppDialog
-                      name={oauthApp.name}
-                      info={oauthApp.info}
-                      token={gateway?.token}
-                      onClose={() => setOauthApp(null)}
-                      onSaved={() => {
-                        const pending = oauthApp;
-                        setOauthApp(null);
-                        toast.show(`${pending.name} sign-in is set up`, 'success');
-                        // Straight on to the thing the user was trying to do: add
-                        // the server, or retry the sign-in of one already added.
-                        if (pending.entry) void quickAddOAuth(pending.entry, pending.hasTokenConnection);
-                        else if (pending.serverId) {
-                          const popup = reserveAuthWindow();
-                          void api.authorize(pending.serverId).then(
-                            (st) => { openAuth(st.authUrl, popup); void refresh(); },
-                            () => { openAuth(undefined, popup); toast.show(`Could not start sign-in for ${pending.name}`, 'error'); },
-                          );
-                        }
-                      }}
-                    />
-                  )}
-                  {tokenTarget && (
-                    <TokenDialog
-                      name={tokenTarget.name}
-                      label={tokenTarget.label}
-                      url={tokenTarget.url}
-                      onClose={() => setTokenTarget(null)}
-                      onSubmit={async (token) => {
-                        if (tokenTarget.id) {
-                          const status = await api.setToken(tokenTarget.id, token);
-                          if (status.state === 'authorizing') throw new Error('token rejected');
-                          toast.show(`Connected ${tokenTarget.name}`, 'success');
-                        } else if (tokenTarget.entry) {
-                          const e = tokenTarget.entry;
-                          const status = await api.add({
-                            id: e.id, name: e.name, runtime: 'remote', command: '',
-                            url: e.url, transport: e.transport ?? 'http', auth: 'token', token, enabled: true,
-                          });
-                          if (status.state === 'authorizing') throw new Error(status.error ?? 'token rejected');
-                          trackManagerFeature('server_added');
-                          revealServer(e.id);
-                          toast.show(`Connected ${e.name}`, 'success');
-                        }
-                        setTokenTarget(null);
-                        void refresh();
-                      }}
-                    />
-                  )}
-                </section>
-
-                <section id="cli" className="dashboard-section">
-                  <CliSection token={gateway?.token} requests={cliRequests} onRequestsChange={refreshCliRequests} />
-                </section>
-
-                <section id="credentials" className="dashboard-section">
-                  <CredentialsSection
-                    agents={agents}
+                    <div className="pagehead-meta">{gateway && <GatewayBar gateway={gateway} />}</div>
+                  </div>
+                  <section id="agents" className="dashboard-section">
+                    <ConnectedAgents agents={machineAgents} servers={servers ?? []} onChange={refreshAgents} />
+                  </section>
+                </>
+              ) : view === 'tools' ? (
+                <>
+                  <div className="pagebar"><h1>Tools</h1>{addButton}</div>
+                  <p className="small muted pagebar-sub">Programs and MCP servers on this computer. Anything you sign in to is under Apps.</p>
+                  <UpdatesSection
+                    servers={servers}
                     token={gateway?.token}
-                    onAgentsChange={refreshAgents}
-                    authorize={authorize}
-                    requests={credRequests}
-                    newKeys={newKeys}
-                    onAddKey={setOpenKey}
-                    onRequestsChange={refreshCredRequests}
+                    toolUpdates={toolUpdates}
+                    onFinished={() => { void refresh(); refreshInventory(); void api.checkToolUpdates().then(setToolUpdates).catch(() => {}); }}
                   />
-                </section>
+                  <section id="mcp-servers" className="dashboard-section is-short">
+                    <div className="section-title">MCP servers</div>
+                    {servers === null ? <div className="list-row small muted">Loading servers…</div>
+                      : toolServers.length ? <div className="panel"><div className="list">{toolServers.map(s => serverRow(s))}</div></div>
+                        : <div className="list-row small muted">None yet. Servers that sign in to something are under Apps.</div>}
+                  </section>
+                  <section id="cli" className="dashboard-section">
+                    <CliSection key={clis === null ? 'loading' : 'ready'} token={gateway?.token} requests={cliRequests} onRequestsChange={refreshCliRequests} />
+                  </section>
                 </>
               ) : view === 'people' ? (
                 <>
@@ -1099,6 +1141,73 @@ export function App() {
           </main>
         </div>
       </div>
+
+      {addOpen && (
+        <AddDialog
+          curated={registry}
+          installed={(servers ?? []).map((s) => s.id)}
+          token={gateway?.token}
+          query={addOpen.query}
+          focusId={addOpen.focusId}
+          adding={adding}
+          onPick={handlePick}
+          onPrefer={preferInstead}
+          onBack={() => setAdding(null)}
+          onClose={() => { setAdding(null); setAddOpen(null); }}
+          onAdded={(id) => { setAdding(null); setAddOpen(null); revealServer(id); void refresh(); }}
+          onCliDone={refreshInventory}
+        />
+      )}
+      {oauthApp && (
+        <OAuthAppDialog
+          name={oauthApp.name}
+          info={oauthApp.info}
+          token={gateway?.token}
+          onClose={() => setOauthApp(null)}
+          onSaved={() => {
+            const pending = oauthApp;
+            setOauthApp(null);
+            toast.show(`${pending.name} sign-in is set up`, 'success');
+            // Straight on to the thing the user was trying to do: add
+            // the server, or retry the sign-in of one already added.
+            if (pending.entry) void quickAddOAuth(pending.entry, pending.hasTokenConnection);
+            else if (pending.serverId) {
+              const popup = reserveAuthWindow();
+              void api.authorize(pending.serverId).then(
+                (st) => { openAuth(st.authUrl, popup); void refresh(); },
+                () => { openAuth(undefined, popup); toast.show(`Could not start sign-in for ${pending.name}`, 'error'); },
+              );
+            }
+          }}
+        />
+      )}
+      {tokenTarget && (
+        <TokenDialog
+          name={tokenTarget.name}
+          label={tokenTarget.label}
+          url={tokenTarget.url}
+          onClose={() => setTokenTarget(null)}
+          onSubmit={async (token) => {
+            if (tokenTarget.id) {
+              const status = await api.setToken(tokenTarget.id, token);
+              if (status.state === 'authorizing') throw new Error('token rejected');
+              toast.show(`Connected ${tokenTarget.name}`, 'success');
+            } else if (tokenTarget.entry) {
+              const e = tokenTarget.entry;
+              const status = await api.add({
+                id: e.id, name: e.name, runtime: 'remote', command: '',
+                url: e.url, transport: e.transport ?? 'http', auth: 'token', token, enabled: true,
+              });
+              if (status.state === 'authorizing') throw new Error(status.error ?? 'token rejected');
+              trackManagerFeature('server_added');
+              revealServer(e.id);
+              toast.show(`Connected ${e.name}`, 'success');
+            }
+            setTokenTarget(null);
+            void refresh();
+          }}
+        />
+      )}
 
       {/* Outside `.app-main`, so the rule and its two ends reach the window's
           edges instead of stopping at the 1080px reading column. It is a rail
@@ -1216,8 +1325,17 @@ function Heart() {
 }
 
 function NavIcon({ view }: { view: View }) {
-  if (view === 'servers') {
-    return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.5h12v4H4zM4 11.5h12v4H4z" /><path d="M6.5 6.5h.01M6.5 13.5h.01" /></svg>;
+  if (view === 'map') {
+    return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.75" /><circle cx="3.75" cy="5" r="1.25" /><circle cx="3.75" cy="15" r="1.25" /><circle cx="16.25" cy="5" r="1.25" /><circle cx="16.25" cy="15" r="1.25" /><path d="M4.8 5.8 7.8 8.200M4.8 14.200l3-2.400M15.2 5.800l-3 2.400M15.2 14.200l-3-2.4" /></svg>;
+  }
+  if (view === 'apps') {
+    return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="3.5" width="5" height="5" rx="1.3" /><rect x="11.5" y="3.5" width="5" height="5" rx="1.3" /><rect x="3.5" y="11.5" width="5" height="5" rx="1.3" /><rect x="11.5" y="11.5" width="5" height="5" rx="1.3" /></svg>;
+  }
+  if (view === 'agents') {
+    return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="6.5" width="13" height="9.5" rx="2.5" /><path d="M10 6.500V3.500M7.5 10.500v1.500M12.5 10.500v1.5" /></svg>;
+  }
+  if (view === 'tools') {
+    return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2" /><path d="m5.8 8 2.4 2-2.4 2M10.5 12.500h3.5" /></svg>;
   }
   if (view === 'analytics') {
     return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15.5V11m6 4.5v-11m6 11V8" /></svg>;
@@ -1667,6 +1785,25 @@ function LogPane({ lines }: { lines: string[] | null }) {
   return <LogConsole lines={lines} />;
 }
 
+async function authorizeServer(s: ServerStatus, onToken: (s: ServerStatus) => void, onOAuthApp: (s: ServerStatus) => void,
+  onChange: () => void, toast: ReturnType<typeof useToast>) {
+  if (s.runtime === 'remote' && s.state === 'authorizing' && s.auth === 'token') {
+    onToken(s);
+    return;
+  }
+  const popup = reserveAuthWindow();
+  const st = await api.authorize(s.id).catch(() => null);
+  openAuth(st?.authUrl, popup);
+  if (!st?.authUrl) {
+    // No URL usually means there was no client to authorize with. That is a
+    // setup step, not a failure, so offer it rather than reporting a dead end.
+    const info = await api.oauthApp(s.id).catch(() => null);
+    if (info?.requirement && !info.configured) onOAuthApp(s);
+    else toast.show(`Could not start sign-in for ${s.name}`, 'error');
+  }
+  onChange();
+}
+
 function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp }: {
   s: ServerStatus;
   /** A `#connect/<id>` link asked for this row: open it. */
@@ -1704,21 +1841,7 @@ function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp 
     onChange();
   };
   const signIn = async () => {
-    if (isRemote && s.state === 'authorizing' && s.auth === 'token') {
-      onToken(s);
-      return;
-    }
-    const popup = reserveAuthWindow();
-    const st = await api.authorize(s.id).catch(() => null);
-    openAuth(st?.authUrl, popup);
-    if (!st?.authUrl) {
-      // No URL usually means there was no client to authorize with. That is a
-      // setup step, not a failure, so offer it rather than reporting a dead end.
-      const info = await api.oauthApp(s.id).catch(() => null);
-      if (info?.requirement && !info.configured) onOAuthApp(s);
-      else toast.show(`Could not start sign-in for ${s.name}`, 'error');
-    }
-    onChange();
+    await authorizeServer(s, onToken, onOAuthApp, onChange, toast);
   };
 
   // Open rows tail the log. The list poll carries the last line for the
@@ -1964,7 +2087,9 @@ function ServerAgents({ server, agents, onChange }: { server: ServerStatus; agen
  * the API, so every row shows metadata + a masked hint. Rolling and deleting
  * live here; per-agent grants mirror the per-server switches.
  */
-function CredentialsSection({ agents, token, onAgentsChange, authorize, requests, newKeys, onAddKey, onRequestsChange }: {
+function CredentialsSection({ only, agents, token, onAgentsChange, authorize, requests, newKeys, onAddKey, onRequestsChange }: {
+  /** On an app's own page: just these keys, without the vault's settings. */
+  only?: string[];
   agents: AgentClientInfo[];
   /** Master gateway token — required for every vault mutation. */
   token?: string;
@@ -1992,13 +2117,14 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
   // user a URL, and landing on the page with fifty rows and no idea which one
   // was meant would waste the whole mechanism.
   const focusId = useCredentialDeepLink();
+  const shown = only ? creds?.filter((c) => only.includes(c.id)) : creds;
 
   return (
     <>
       <div className="section-title">
-        Credentials
+        {only ? 'Keys' : 'Credentials'}
         <span className="rt">
-          {creds && creds.length > 0 && (
+          {!only && creds && creds.length > 0 && (
             <span className="small muted" style={{ marginRight: 8 }}>
               {creds.length} stored · {creds[0].storage === 'keychain' ? 'OS keychain' : 'file store'}
             </span>
@@ -2006,6 +2132,7 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
           <button className="btn sm btn-primary" onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : '+ Add credential'}</button>
         </span>
       </div>
+      {!only && <>
       <p className="small muted section-sub">
         API keys and access tokens for the CLIs and MCP servers your agents use, kept in the OS keychain instead of
         config files. Grant each agent only the keys it needs; an allowed agent runs its commands through{' '}
@@ -2019,18 +2146,19 @@ function CredentialsSection({ agents, token, onAgentsChange, authorize, requests
       <AmbientPanel token={token} onImported={load} />
       {creds && <GithubLoginPanel token={token} creds={creds} onStored={load} />}
       {creds && <NpmLoginPanel token={token} creds={creds} onStored={load} />}
-      {adding && <AddCredentialPanel guides={guides} creds={creds ?? []} token={token} onAdded={() => { setAdding(false); load(); }} />}
+      </>}
+      {adding && <AddCredentialPanel guides={guides} creds={creds ?? []} token={token} onAdded={() => { setAdding(false); load(); onAgentsChange(); }} />}
       <div className="list">
-        {!creds ? (
+        {!shown ? (
           <div className="list-row small muted">Loading credentials…</div>
-        ) : creds.length === 0 ? (
+        ) : shown.length === 0 ? (
           !adding && (
             <div className="list-row small muted">
-              No credentials stored yet. Add one and this machine's keys stop living in config files.
+              {only ? 'No key stored for this app.' : "No credentials stored yet. Add one and this machine's keys stop living in config files."}
             </div>
           )
         ) : (
-          creds.map((c) => (
+          shown.map((c) => (
             <CredentialRow
               key={c.id}
               c={c}
@@ -2576,12 +2704,12 @@ function CredentialAgents({ c, agents, token, onChange }: {
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const flip = async (agent: AgentClientInfo, allowed: boolean) => {
+  const flip = async (agent: AgentClientInfo, allowed: boolean, ask = false) => {
     if (!token) return;
     setBusy(agent.id);
     setErr(null);
     try {
-      await api.setAgentCredential(agent.id, c.id, allowed, token);
+      await api.setAgentCredential(agent.id, c.id, allowed, token, ask);
     } catch {
       setErr(`Could not change ${agent.name}'s access to ${c.name}.`);
     }
@@ -2591,8 +2719,7 @@ function CredentialAgents({ c, agents, token, onChange }: {
   return (
     <div className="perm-panel">
       <div className="small muted">
-        Which connected agents may fetch <b>{c.name}</b>. Keys are deny-by-default: a new agent gets none until you
-        flip it on here, and every fetch (and refusal) shows up in Analytics.
+        <b>{c.name}</b>. A command can do anything this key permits. Ask each time requires OS confirmation for every key handoff, not for later uses of a copy.
       </div>
       {agents.map((a) => {
         const on = a.credentials === '*' || (a.credentials ?? []).includes(c.id);
@@ -2603,16 +2730,13 @@ function CredentialAgents({ c, agents, token, onChange }: {
               <span className="setting-label">{a.name}</span>
               {a.credentials === '*' && <span className="chip chip-accent">all credentials</span>}
             </div>
-            <button
-              role="switch"
-              aria-checked={on}
-              aria-label={`${a.name} may fetch ${c.name}`}
-              className={`toggle ${on ? 'on' : ''}`}
-              disabled={busy === a.id || !token}
-              onClick={() => void flip(a, !on)}
-            >
-              <span className="knob" />
-            </button>
+            <div className="seg" role="group" aria-label={a.name + ' access to ' + c.name}>
+              {['Off', 'Ask each time', 'On'].map((label, i) => {
+                const selected = i === (!on ? 0 : a.askCredentials?.includes(c.id) ? 1 : 2);
+                return <button key={label} className={selected ? 'active' : ''} aria-pressed={selected} disabled={!!busy || !token}
+                  onClick={() => void flip(a, i !== 0, i === 1)}>{label}</button>;
+              })}
+            </div>
           </div>
         );
       })}
@@ -3529,7 +3653,7 @@ function AnalyticsView({ stats, servers, registry }: { stats: AnalyticsSummary |
   );
 }
 
-function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | null; token?: string; onClose: () => void; onAdded: (id: string) => void }) {
+function AddServer({ entry, token, onAdded }: { entry: RegistryEntry | null; token?: string; onAdded: (id: string) => void }) {
   const reveal = useRevealOnMount<HTMLElement>();
   const [runtime, setRuntime] = useState<RuntimeKind>(entry?.runtime ?? 'process');
   const [name, setName] = useState(entry?.name ?? '');
@@ -3622,7 +3746,6 @@ function AddServer({ entry, token, onClose, onAdded }: { entry: RegistryEntry | 
     <section className="panel panel-scroll" style={{ marginTop: 14, padding: 18 }} ref={reveal}>
       <div className="row between">
         <b>{entry ? `Add ${entry.name}` : 'Add a custom server'}</b>
-        <CloseButton label="Close server setup" onClick={onClose} />
       </div>
       {entry && <p className="small muted" style={{ margin: '6px 0 0' }}>{entry.description}</p>}
 
@@ -3733,8 +3856,10 @@ function CatalogRow({
   onPick,
   onPrefer,
   highlight,
+  added = false,
 }: {
   e: RegistryEntry;
+  added?: boolean;
   onPick: (e: RegistryEntry, hasTokenConnection?: boolean) => void;
   onPrefer?: (advice: Advice) => void;
   /** A `#connect/<id>` link points here. */
@@ -3800,8 +3925,8 @@ function CatalogRow({
         </div>
         <div className="row">
           {e.homepage && <a className="small muted" href={e.homepage} target="_blank" rel="noreferrer">docs</a>}
-          <button className="btn btn-catalog-add" onClick={() => onPick(selected, registryConnections(e).some((connection) => connection.auth === 'token'))} disabled={!runnable} title={runnable ? '' : selected.note ?? 'Not locally runnable'}>
-            Add
+          <button className="btn btn-catalog-add" onClick={() => onPick(selected, registryConnections(e).some((connection) => connection.auth === 'token'))} disabled={!runnable || added} title={runnable ? '' : selected.note ?? 'Not locally runnable'}>
+            {added ? 'Added' : 'Add'}
           </button>
         </div>
       </div>
@@ -3809,98 +3934,141 @@ function CatalogRow({
   );
 }
 
-/** The "+ Add server" area: search the official MCP registry, or pick from the curated list. */
-function AddCatalog({ curated, onPick, onPrefer, focusId }: {
+/**
+ * One search for everything that can be added. An app and a tool are asked for
+ * the same way, by name, so the person never has to know which list it is in.
+ */
+function AddDialog({ curated, installed, token, query = '', focusId, adding, onPick, onPrefer, onBack, onClose, onAdded, onCliDone }: {
   curated: RegistryEntry[];
+  /** Ids already set up here, so their rows say so instead of offering a second. */
+  installed: string[];
+  token?: string;
+  query?: string;
   /** A `#connect/<id>` link points at this entry: scroll to it and mark it. */
   focusId?: string;
+  /** The entry being filled in, when it needs more than one click. */
+  adding: RegistryEntry | 'custom' | null;
   onPick: (e: RegistryEntry | 'custom', hasTokenConnection?: boolean) => void;
   onPrefer?: (advice: Advice) => void;
+  onBack: () => void;
+  onClose: () => void;
+  onAdded: (id: string) => void;
+  onCliDone: () => void;
 }) {
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(query);
+  useEffect(() => { setQ(query); }, [query]);
   const [results, setResults] = useState<RegistryEntry[] | null>(null);
+  const [cliResults, setCliResults] = useState<CliCatalogEntry[] | null>(null);
+  const [cliCatalog, setCliCatalog] = useState<CliCatalogEntry[]>([]);
   const [searching, setSearching] = useState(false);
+  // Bumped when an install finishes, so the row that changed says so.
+  const [jobTick, setJobTick] = useState(0);
   const seq = useRef(0);
-  const reveal = useRevealOnMount<HTMLDivElement>();
   const searchInput = useRef<HTMLInputElement>(null);
-  // Opening Add is a request to search, so the cursor goes in the box.
-  useEffect(() => { searchInput.current?.focus({ preventScroll: true }); }, []);
+  // Opening Add is a request to search, so the cursor goes in the box. After the
+  // dialog's own focus, which runs once this has mounted.
+  useEffect(() => {
+    if (adding) return;
+    const t = setTimeout(() => searchInput.current?.focus({ preventScroll: true }), 0);
+    return () => clearTimeout(t);
+  }, [adding]);
 
-  // Popularity is fetched here — i.e. only when the catalog is opened — so the
-  // daemon never reaches out on boot. The recommended set shows first instantly
+  // Popularity is fetched here, only when the dialog is opened, so the daemon
+  // never reaches out on boot. The recommended set shows first instantly
   // (authored order); the rest re-sort by popularity once it arrives.
   const [pop, setPop] = useState<PopularityMap>({});
   useEffect(() => { void api.popularity().then(setPop).catch(() => {}); }, []);
+  useEffect(() => { void api.cliCatalog().then(setCliCatalog).catch(() => {}); }, [jobTick]);
   const sortedCurated = useMemo(() => sortCatalog(curated, pop), [curated, pop]);
 
+  const lastQuery = useRef('');
   useEffect(() => {
-    const query = q.trim();
+    const text = q.trim();
     // Bump first: a request still in flight for the old query must not bring the
     // list back after it was cleared.
     const mine = ++seq.current;
-    if (!query) {
-      setResults(null);
+    // A finished install re-asks the same words; keep the rows (and the log
+    // under one of them) on screen while it does.
+    if (lastQuery.current !== text) { setResults(null); setCliResults(null); }
+    lastQuery.current = text;
+    if (!text) {
       setSearching(false);
       return;
     }
     setSearching(true);
     const t = setTimeout(() => {
-      void api
-        .searchRegistry(query)
-        .then((r) => { if (mine === seq.current) setResults(r); })
-        .catch(() => { if (mine === seq.current) setResults([]); })
-        .finally(() => { if (mine === seq.current) setSearching(false); });
+      const live = <T,>(set: (v: T) => void) => (v: T) => { if (mine === seq.current) set(v); };
+      void Promise.allSettled([
+        api.searchRegistry(text).catch(() => []).then(live(setResults)),
+        api.searchClis(text).catch(() => []).then(live(setCliResults)),
+      ]).then(() => { if (mine === seq.current) setSearching(false); });
     }, 300);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, jobTick]);
 
-  const searchingLive = q.trim().length > 0;
-  const visibleResults = useMemo(
-    () => visibleSearchResults(q, results ? rankSearchResults(sortCatalog(mergeCatalogSearch(sortedCurated, results, q), pop)) : null),
+  const onJobDone = useCallback(() => { setJobTick((n) => n + 1); onCliDone(); }, [onCliDone]);
+  const text = q.trim();
+  const found = useMemo(
+    () => visibleSearchResults(q, results ? rankSearchResults(sortCatalog(mergeCatalogSearch(sortedCurated, results, q), pop)) : null) ?? [],
     [q, results, sortedCurated, pop],
   );
+  const ranked = useMemo(() => rankAddResults(text, found, cliResults ?? []), [text, found, cliResults]);
+  const row = (e: RegistryEntry) => (
+    <CatalogRow key={`s:${e.id}`} e={e} added={installed.includes(e.id)} onPick={onPick} onPrefer={onPrefer} highlight={focusId === e.id} />
+  );
+  const missing = cliCatalog.filter((c) => !c.installed);
+
   return (
-    <>
-      <div className="section-title">Add a server</div>
-      <div className="panel" ref={reveal}>
-        <div className="catalog-search">
-          <span className="cs-ic">🔎</span>
-          <input
-            ref={searchInput}
-            aria-label="Search the MCP registry"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search the official MCP registry (github, postgres, slack…)"
-          />
-          {searching && <span className="small muted">searching…</span>}
-          {q && <button className="btn sm btn-ghost" onClick={() => { setQ(''); searchInput.current?.focus(); }}>Clear</button>}
-        </div>
-        <div className="list">
-          {searchingLive ? (
-            visibleResults && visibleResults.length > 0 ? (
-              visibleResults.map((e) => <CatalogRow key={e.id} e={e} onPick={onPick} onPrefer={onPrefer} />)
-            ) : !searching ? (
-              <div className="list-row small muted">No servers found in the registry for “{q.trim()}”.</div>
+    <Dialog title="Add an app or a tool" onClose={onClose} width={760}>
+      {adding ? (
+        <>
+          <button className="btn sm btn-ghost" onClick={onBack}>Back to search</button>
+          <AddServer entry={adding === 'custom' ? null : adding} token={token} onAdded={onAdded} />
+        </>
+      ) : (
+        <>
+          <div className="catalog-search">
+            <span className="cs-ic" aria-hidden="true">🔎</span>
+            <input
+              ref={searchInput}
+              aria-label="Search apps and tools"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search apps and tools (github, slack, uv…)"
+            />
+            {searching && <span className="small muted" role="status">searching…</span>}
+            {q && <button className="btn sm btn-ghost" onClick={() => { setQ(''); searchInput.current?.focus(); }}>Clear</button>}
+          </div>
+          <div className="add-list">
+            {text ? (
+              ranked.length > 0 ? (
+                <div className="list">{ranked.map((m) => (m.kind === 'server'
+                  ? row(found.find((e) => e.id === m.id)!)
+                  : <CliInstallRow key={`c:${m.id}`} c={cliResults!.find((c) => c.id === m.id)!} token={token} onJobDone={onJobDone} />))}</div>
+              ) : (
+                <div className="list-row small muted">{searching ? 'Searching…' : `Nothing called “${text}”.`}</div>
+              )
             ) : (
-              <div className="list-row small muted">Searching the MCP registry…</div>
-            )
-          ) : (
-            <>
-              {sortedCurated.map((e) => <CatalogRow key={e.id} e={e} onPick={onPick} onPrefer={onPrefer} highlight={focusId === e.id} />)}
+              <>
+                <div className="list">{sortedCurated.map(row)}</div>
+                {missing.length > 0 && <><h3>Tools for this computer</h3><div className="list">{missing.map((c) => <CliInstallRow key={c.id} c={c} token={token} onJobDone={onJobDone} />)}</div></>}
+              </>
+            )}
+            {!searching && (
               <div className="list-row">
                 <div className="row between wrap-gap">
                   <div style={{ flex: 1, minWidth: 200 }}>
-                    <span className="server-name">Custom server</span>
-                    <div className="small muted" style={{ marginTop: 3 }}>Any stdio MCP server, by command (local) or image (Docker).</div>
+                    <span className="server-name">Something else</span>
+                    <div className="small muted" style={{ marginTop: 3 }}>Any MCP server, by command (local) or image (Docker).</div>
                   </div>
-                  <button className="btn btn-primary" onClick={() => onPick('custom')}>+ Configure</button>
+                  <button className="btn" onClick={() => onPick('custom')}>Configure</button>
                 </div>
               </div>
-            </>
-          )}
-        </div>
-      </div>
-    </>
+            )}
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 
@@ -3914,130 +4082,6 @@ const METHOD_LABEL: Record<string, string> = {
   manual: 'In-app setup',
   guide: 'Setup guide',
 };
-
-/**
- * A client's own logo, redrawn as geometry rather than a picture of one.
- *
- * Each mark keeps the viewBox the brand drew it in. Normalising every logo to
- * 24×24 would mean re-fitting curves by hand, and a lobster squashed by 4% is a
- * worse likeness than one that simply scales. `fill` uses the even-odd rule so a
- * subpath sitting inside another (OpenClaw's eyes) knocks a hole through the
- * silhouette instead of painting over it, which is what keeps these single-
- * colour: the tile tints the whole mark with the brand's colour, and holes read
- * as detail at 21px where a second fill colour would just read as mud.
- */
-type BrandMark = {
-  box: string;
-  fill?: string[];
-  /** Shapes the brand draws as a line, with its width in the box's own units. */
-  stroke?: { d: string; width: number }[];
-  /** Logos that are artwork, not geometry, where the file is the only option. */
-  img?: string;
-};
-
-const AGENT_BRAND: Record<string, BrandMark> = {
-  'nekko-agent': { box: '', img: '/marks/nekko-agent-mark-white.svg' },
-  // Antigravity's arch, lifted out of its wordmark lockup.
-  antigravity: {
-    box: '9 18 93 80',
-    fill: [
-      'M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z',
-    ],
-  },
-  // Likewise cropped to the glyph: Devin's 425×425 artboard is mostly margin.
-  devin: {
-    box: '70 49 287 329',
-    fill: [
-      'M70 159.333V91.3471C70 88.3592 71.594 85.5983 74.1816 84.1044L133.043 50.1205C135.631 48.6265 138.819 48.6265 141.407 50.1205L200.269 84.1044C202.856 85.5983 204.45 88.3592 204.45 91.3471V126.068C204.708 137.606 210.806 148.734 221.531 154.926C232.256 161.117 244.942 160.834 255.063 155.289L285.132 137.929C287.719 136.435 290.907 136.435 293.495 137.929L352.357 171.913C354.944 173.406 356.538 176.167 356.538 179.155V247.123C356.538 250.111 354.944 252.872 352.357 254.366L293.495 288.35C290.907 289.844 287.719 289.844 285.132 288.35L255.306 271.13C245.146 265.456 232.344 265.117 221.534 271.358C210.809 277.55 204.711 288.678 204.453 300.215V334.926C204.453 337.914 202.859 340.675 200.271 342.169L141.41 376.153C138.822 377.647 135.634 377.647 133.046 376.153L74.1845 342.169C71.5969 340.675 70.0028 337.914 70.0028 334.926V266.959C70.0029 263.971 71.5969 261.21 74.1845 259.716L133.046 225.732C135.634 224.238 138.822 224.238 141.41 225.732L171.547 243.132C181.656 248.638 194.306 248.906 205.005 242.729C215.815 236.488 221.922 225.231 222.088 213.595C221.83 202.057 215.732 189.737 205.008 183.545C194.283 177.353 181.597 177.636 171.476 183.181L141.269 200.72C138.67 202.229 135.461 202.228 132.864 200.716L74.1576 166.562C71.5835 165.065 70 162.311 70 159.333Z',
-    ],
-  },
-  // Hermes has no icon mark of its own. Nous Research's portrait is the logo,
-  // and it is an engraving, not a shape, so ship the artwork; see styles.css
-  // for how it survives a dark tile.
-  hermes: { box: '', img: '/marks/hermes.png' },
-  'deepseek-harness': { box: '', img: '/marks/deepseek-harness.svg' },
-  herdr: { box: '', img: '/marks/herdr.svg' },
-  orca: { box: '', img: '/marks/orca.svg' },
-  // The OpenClaw lobster: body (eyes punched out), both claws, both antennae.
-  openclaw: {
-    box: '0 0 120 120',
-    fill: [
-      // Body and eyes are one path on purpose: `evenodd` only knocks a hole
-      // through subpaths of the *same* path, and without the eyes the lobster
-      // is just a blob at this size. The claws stay separate because they
-      // overlap the body, where merging would punch holes instead.
-      'M60 10 C30 10 15 35 15 55 C15 75 30 95 45 100 L45 110 L55 110 L55 100 C55 100 60 102 65 100 L65 110 L75 110 L75 100 C90 95 105 75 105 55 C105 35 90 10 60 10Z'
-        + 'M51 35a6 6 0 0 1-12 0a6 6 0 0 1 12 0Z'
-        + 'M81 35a6 6 0 0 1-12 0a6 6 0 0 1 12 0Z',
-      'M20 45 C5 40 0 50 5 60 C10 70 20 65 25 55 C28 48 25 45 20 45Z',
-      'M100 45 C115 40 120 50 115 60 C110 70 100 65 95 55 C92 48 95 45 100 45Z',
-    ],
-    stroke: [
-      { d: 'M45 15 Q35 5 30 8', width: 5 },
-      { d: 'M75 15 Q85 5 90 8', width: 5 },
-    ],
-  },
-  warp: {
-    box: '0 0 268 214',
-    fill: [
-      'M136.68 0.549481C136.758 0.227082 137.046 0 137.378 0H237.714C254.047 0 267.288 13.6823 267.288 30.5603V149.206C267.288 166.084 254.047 179.766 237.714 179.766H94.234C93.7688 179.766 93.4263 179.331 93.5357 178.879L136.68 0.549481Z',
-      'M110.392 34.9425C110.5 34.4908 110.158 34.0565 109.693 34.0565H29.3224C13.1281 34.0565 0 47.7388 0 64.6167V183.262C0 200.14 13.1281 213.823 29.3224 213.823H128.797C129.129 213.823 129.418 213.595 129.495 213.272L133.162 197.984C133.271 197.533 132.928 197.098 132.464 197.098H72.4064C71.9418 197.098 71.5994 196.664 71.7078 196.212L110.392 34.9425Z',
-    ],
-  },
-  'claude-code': { box: '0 0 24 24', fill: ['m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z'] },
-  cursor: { box: '0 0 24 24', fill: ['M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23'] },
-  'gemini-cli': { box: '0 0 24 24', fill: ['M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81'] },
-  vscode: { box: '0 0 24 24', fill: ['M23.15 2.587 18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z'] },
-};
-
-/**
- * An agent created before the catalog existed carries a name but no target id,
- * so its name is the only handle left to find its logo by.
- */
-const AGENT_ID_BY_NAME: Record<string, string> = {
-  'Nekko Agent': 'nekko-agent',
-  'Claude Code': 'claude-code',
-  Antigravity: 'antigravity',
-  Cursor: 'cursor',
-  'DeepSeek Harness': 'deepseek-harness',
-  Devin: 'devin',
-  'Gemini CLI': 'gemini-cli',
-  Hermes: 'hermes',
-  '.mcp.json': 'mcp-json',
-  Odysseus: 'odysseus',
-  OpenClaw: 'openclaw',
-  Orca: 'orca',
-  'VS Code': 'vscode',
-  Warp: 'warp',
-};
-
-function AgentMark({ id, name, small = false }: { id?: string; name?: string; small?: boolean }) {
-  const resolved = id ?? AGENT_ID_BY_NAME[name ?? ''];
-  const className = `ag-mark ag-mark-${resolved ?? 'custom'} ${small ? 'small' : ''}`;
-  const brand = resolved ? AGENT_BRAND[resolved] : undefined;
-  if (resolved === 'nekko-agent') return (
-    <span className={className} aria-hidden="true">
-      <img className="ag-nekko-dark" src={brand?.img} alt="" />
-      <img className="ag-nekko-light" src="/marks/nekko-agent-mark-plum.svg" alt="" />
-    </span>
-  );
-  if (brand?.img) return <span className={className} aria-hidden="true"><img src={brand.img} alt="" /></span>;
-  if (brand) {
-    return (
-      <span className={className} aria-hidden="true">
-        <svg viewBox={brand.box}>
-          {brand.fill?.map((d) => <path key={d} d={d} fillRule="evenodd" />)}
-          {brand.stroke?.map((s) => <path key={s.d} className="ag-stroke" d={s.d} strokeWidth={s.width} />)}
-        </svg>
-      </span>
-    );
-  }
-  // No logo of its own: the portable file and Odysseus fall back to a
-  // letterform, and anything we don't recognise to the "+" tile.
-  if (resolved === 'mcp-json') return <span className={className} aria-hidden="true"><span className="ag-glyph">{'{ }'}</span></span>;
-  if (resolved === 'odysseus') return <span className={className} aria-hidden="true"><span className="ag-glyph">O</span></span>;
-  return <span className={className} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></span>;
-}
 
 /**
  * The agent catalog: which harness are you connecting?
