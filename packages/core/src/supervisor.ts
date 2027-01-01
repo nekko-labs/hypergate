@@ -55,6 +55,7 @@ interface Instance {
   client?: Client;
   transport?: Transport;
   state: ServerState;
+  step?: ServerStatus['step'];
   tools: ToolInfo[];
   error?: string;
   startedAt?: string;
@@ -76,6 +77,7 @@ const toStatus = (i: Instance): ServerStatus => ({
   runtime: i.config.runtime,
   auth: i.config.runtime === 'remote' ? i.config.auth : undefined,
   state: i.state,
+  step: i.state === 'starting' ? i.step : undefined,
   tools: i.tools.map((t) => t.name),
   toolDetails: i.tools,
   error: i.error,
@@ -402,12 +404,14 @@ export class Supervisor {
     if (inst.state === 'ready' || inst.state === 'starting') return toStatus(inst);
 
     inst.state = 'starting';
+    inst.step = 'connecting';
     inst.error = undefined;
     try {
       const transport =
         config.runtime === 'remote' ? this.remoteTransport(config, inst) : this.stdioTransport(config, inst);
       const client = new Client({ name: 'hypergate', version: '0.1.0' }, { capabilities: {} });
       await client.connect(transport);
+      inst.step = 'tools';
       const { tools } = await client.listTools();
       inst.client = client;
       inst.transport = transport;

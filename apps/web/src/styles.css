@@ -35,6 +35,7 @@ code, .mono, pre, input.mono, textarea { font-family: var(--font-m); }
    scroll their own list instead. Resizing the window therefore re-sizes
    the lists rather than lengthening the page. */
 .app { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.app > [hidden] { display: none; }
 .app-main {
   flex: 1; min-height: 0; display: grid; grid-template-columns: 188px minmax(0, 1fr);
   width: 100%; max-width: 1360px; margin: 0 auto;

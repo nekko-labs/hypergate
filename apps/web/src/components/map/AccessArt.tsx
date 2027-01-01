@@ -27,17 +27,17 @@ export function AccessGate() {
   const id = useId();
   return <svg className="access-gate" viewBox="-320 -110 640 220" aria-hidden="true" fill="none">
     <defs>
-      <linearGradient id={id}><stop stopColor="var(--violet)" stopOpacity="0" /><stop offset=".43" stopColor="var(--accent)" />
-        <stop offset=".58" stopColor="var(--cyan)" /><stop offset="1" stopColor="var(--cyan)" stopOpacity=".08" /></linearGradient>
+      <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="45" x2="330"><stop stopColor="var(--cyan)" /><stop offset="1" stopColor="var(--cyan)" stopOpacity=".08" /></linearGradient>
+      <linearGradient id={id+'l'} gradientUnits="userSpaceOnUse" x1="-310" x2="-45"><stop stopColor="var(--violet)" stopOpacity="0" /><stop offset="1" stopColor="var(--accent)" /></linearGradient>
       <linearGradient id={id+'r'} x1=".22" x2=".82" y1="0" y2="1"><stop stopColor="var(--violet-deep)" />
         <stop offset=".3" stopColor="var(--accent)" /><stop offset=".95" stopColor="var(--cyan)" /></linearGradient>
     </defs>
-    {Array.from({length: 25}, (_, i) => {
+    {['left', 'right'].map(side => <g className={'aa-gate-' + side} key={side}>{Array.from({length: 25}, (_, i) => {
       const y = i - 12, a = Math.sin(i * 1.8) * 9;
-      return <path key={i} d={`M-310 ${-y*2.7}C-180 ${a-y*1.4} -165 ${y*4.3} -45 ${y*.96} M45 ${y*.96}C145 ${-y*4.2} 191 ${a+y*1.7} 330 ${y*.68}`}
-        stroke={`url(#${id})`} opacity={i % 6 ? .22 : .74} />;
-    })}
-    <g stroke={`url(#${id}r)`}>
+      return <path key={i} d={side === 'left' ? `M-310 ${-y*2.7}C-180 ${a-y*1.4} -165 ${y*4.3} -45 ${y*.96}` : `M45 ${y*.96}C145 ${-y*4.2} 191 ${a+y*1.7} 330 ${y*.68}`}
+        stroke={`url(#${side === 'left' ? id + 'l' : id})`} opacity={i % 6 ? .22 : .74} />;
+    })}</g>)}
+    <g className="aa-gate-ring" stroke={`url(#${id}r)`}>
       <circle r="41" strokeWidth="13" opacity=".7" style={{filter: 'blur(6px)'}} /><circle r="41" strokeWidth="4" />
       {Array.from({length: 21}, (_, i) => <ellipse key={i} rx={46 + i%9} ry="39" opacity=".23" transform={`rotate(${i*19})`} />)}
       <circle r="39" stroke="white" opacity=".65" />

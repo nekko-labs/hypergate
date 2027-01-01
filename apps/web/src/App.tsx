@@ -82,6 +82,8 @@ import { UpdatesSection } from './components/UpdatesSection';
 import { LockdownToggle } from './components/LockdownToggle';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { WindowButtons } from './components/WindowButtons';
+import { GateMark } from './components/GateMark';
+import { ManagerStage } from './components/connect/ManagerStage';
 import { connectClient, inShell, onTitleBarMouseDown, shell } from './lib/shell';
 import { parseConnectHash, resolveConnectTarget, viewForHash } from './lib/connect-link';
 import { SignInPermissions } from './components/servers/SignInPermissions';
@@ -607,6 +609,11 @@ export function App() {
   const pendingReveal = useRef<{ id: string; shown: boolean; led?: boolean } | null>(null);
   const revealServer = useCallback((id: string) => { pendingReveal.current = { id, shown: false }; }, []);
 
+  /** A browser sign-in under way, shown over the page that started it. */
+  const [stage, setStage] = useState<{ serverId: string; authUrl?: string }>();
+  const [reviewRules, setReviewRules] = useState(false);
+  const closeStage = useCallback(() => setStage(undefined), []);
+
   const refresh = useCallback(async () => {
     try {
       const [s, a, c] = await Promise.all([api.servers(), api.analytics().catch(() => null), api.clients().catch(() => null)]);
@@ -614,10 +621,13 @@ export function App() {
       if (a) setStats(a);
       if (c) setAgents(c);
       setOffline(false);
+      // The browser tab brought this window forward to show one app.
+      const target = inShell ? (await api.openTarget().catch(() => null))?.serverId : undefined;
+      if (target) { setStage(undefined); revealServer(target); setServers([...s]); }
     } catch {
       setOffline(true);
     }
-  }, []);
+  }, [revealServer]);
 
   useEffect(() => {
     void refresh();
@@ -752,7 +762,7 @@ export function App() {
   };
   const serverRow = (s: ServerStatus, detail = false) => (
     <ServerRow key={s.id} s={s} agents={detail ? agents.filter(a => a.kind === 'person') : agents} token={gateway?.token} forceOpen={detail || connectOpen === s.id}
-      onChange={refresh} onToken={requestToken} onOAuthApp={requestOAuthApp} />
+      onChange={refresh} onToken={requestToken} onOAuthApp={requestOAuthApp} onSignInStarted={setStage} />
   );
   const credentialsSection = (only?: string[]) => (
     <CredentialsSection
@@ -796,13 +806,14 @@ export function App() {
       openAuth(status.authUrl, popup);
       revealServer(e.id);
       trackManagerFeature('server_added');
-      toast.show(`Added ${e.name} — finish signing in to connect`, 'success');
+      setStage({ serverId: e.id, authUrl: status.authUrl });
     } catch {
       const existing = servers?.find((server) => server.id === e.id);
       if (existing?.auth === 'oauth') {
         const status = await api.authorize(e.id).catch(() => null);
         openAuth(status?.authUrl, popup);
-        if (!status?.authUrl) toast.show(`Could not start sign-in for ${e.name}`, 'error');
+        if (status?.authUrl) setStage({ serverId: e.id, authUrl: status.authUrl });
+        else toast.show(`Could not start sign-in for ${e.name}`, 'error');
       } else if (existing) {
         openAuth(undefined, popup);
         toast.show(`${e.name} is already added. Remove it first to switch connection methods.`, 'error');
@@ -870,6 +881,7 @@ export function App() {
   }, [handlePick, registry, toast]);
 
   const openView = useCallback((next: View) => {
+    setReviewRules(false);
     setView(next);
     setOpenApp(undefined);
     requestAnimationFrame(() => viewRef.current?.scrollTo({ top: 0 }));
@@ -999,7 +1011,19 @@ export function App() {
           </section>}
         </dialog>
       )}
-      <div className="app-main">
+      {stage && <ManagerStage key={stage.serverId + (stage.authUrl ?? '')} serverId={stage.serverId} onClose={closeStage} onChange={refresh}
+        onReopen={() => openAuth(stage.authUrl)}
+        onSignIn={() => {
+          const s = servers?.find((x) => x.id === stage.serverId);
+          if (s) void authorizeServer(s, requestToken, requestOAuthApp, refresh, toast, setStage);
+        }}
+        onReview={() => {
+          const app = map.apps.find((a) => a.serverIds.includes(stage.serverId));
+          if (app) openAppPage(app.id);
+          setReviewRules(true);
+          closeStage();
+        }} />}
+      <div className="app-main" hidden={!!stage}>
         <aside className="side-rail">
           <nav className="nav" aria-label="Primary navigation">
             {MANAGER_VIEWS.map((item) => (
@@ -1083,13 +1107,13 @@ export function App() {
                   />
                 </>
               ) : view === 'apps' && shownApp ? (
-                <AppPage key={shownApp.id} app={shownApp} onBack={() => openView('apps')} onFix={() => fixApp(shownApp)}
+                <AppPage key={shownApp.id + (reviewRules ? ':rules' : '')} initialRules={reviewRules} app={shownApp} onBack={() => openView('apps')} onFix={() => fixApp(shownApp)}
                   onOpenTools={() => openView('tools')} onAgents={() => openView('agents')}
                   agents={machineAgents} servers={(servers ?? []).filter(s => shownApp.serverIds.includes(s.id))}
                   keys={creds.filter(c => shownApp.credentialIds.includes(c.id))} token={master}
                   rules={rules?.[shownApp.id] ?? (rules ? {} : undefined)} saving={saving} decide={decide}
                   onChange={() => { refreshAgents(); refreshInventory(); }} recent={stats?.recent}
-                  onSignIn={s => void authorizeServer(s, requestToken, requestOAuthApp, refresh, toast)}
+                  onSignIn={s => void authorizeServer(s, requestToken, requestOAuthApp, refresh, toast, setStage)}
                   initialServer={connectOpen} renderServer={s => serverRow(s, true)}
                   renderKeys={() => credentialsSection(shownApp.credentialIds)} />
               ) : view === 'apps' ? (
@@ -1208,7 +1232,7 @@ export function App() {
             else if (pending.serverId) {
               const popup = reserveAuthWindow();
               void api.authorize(pending.serverId).then(
-                (st) => { openAuth(st.authUrl, popup); void refresh(); },
+                (st) => { openAuth(st.authUrl, popup); if (st.authUrl) setStage({ serverId: st.id, authUrl: st.authUrl }); void refresh(); },
                 () => { openAuth(undefined, popup); toast.show(`Could not start sign-in for ${pending.name}`, 'error'); },
               );
             }
@@ -1246,7 +1270,7 @@ export function App() {
       {/* Outside `.app-main`, so the rule and its two ends reach the window's
           edges instead of stopping at the 1080px reading column. It is a rail
           the whole window sits on, the mirror of the top bar. */}
-      <div className="footer">
+      <div className="footer" hidden={!!stage}>
         <div className="footer-in">
           <span>
             Local-first · MIT · made with <Heart /> by Nekko Labs Community
@@ -1378,30 +1402,6 @@ function NavIcon({ view }: { view: View }) {
     return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.5" cy="7" r="2.75" /><path d="M2.5 16c.4-2.8 2.4-4.5 5-4.5s4.6 1.7 5 4.5" /><path d="M12.5 4.6a2.6 2.6 0 0 1 0 4.9M14.5 11.8c1.6.6 2.7 2 3 4.2" /></svg>;
   }
   return <svg className="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3" /><path d="M10 2.5v2m0 11v2m7.5-7.5h-2m-11 0h-2m12.8-5.3-1.4 1.4M6.1 13.9l-1.4 1.4m10.6 0-1.4-1.4M6.1 6.1 4.7 4.7" /></svg>;
-}
-
-/**
- * The gate, turning.
- *
- * The marketing site draws this as a liquid ring in a WebGL shader; a 28px
- * mark in a topbar cannot justify a GL context, so it is rebuilt out of the
- * thing that actually carries the look: a hollow conic sweep from violet
- * through cyan to ice, its edges feathered by the mask so the ring falls off
- * into light instead of ending on an outline. The masked conic gradient lets the
- * *colour* travel around the portal instead of rotating a static shape, and a
- * second sweep drifts the other way behind it as the bloom. The halo sits
- * outside the mask, where the glow can spill.
- *
- * The animation stops under `prefers-reduced-motion` (styles.css), which is
- * the same courtesy the site's shader extends by freezing its clock.
- */
-function GateMark() {
-  return (
-    <span className="gate-wrap" aria-hidden="true">
-      <span className="gate-halo" />
-      <span className="gate-mark gate-ring" />
-    </span>
-  );
 }
 
 /** The official GitHub mark — the one footer link that needs no label. */
@@ -1819,7 +1819,7 @@ function LogPane({ lines }: { lines: string[] | null }) {
 }
 
 async function authorizeServer(s: ServerStatus, onToken: (s: ServerStatus) => void, onOAuthApp: (s: ServerStatus) => void,
-  onChange: () => void, toast: ReturnType<typeof useToast>) {
+  onChange: () => void, toast: ReturnType<typeof useToast>, onStarted: (stage: { serverId: string; authUrl?: string }) => void) {
   if (s.runtime === 'remote' && s.state === 'authorizing' && s.auth === 'token') {
     onToken(s);
     return;
@@ -1827,7 +1827,9 @@ async function authorizeServer(s: ServerStatus, onToken: (s: ServerStatus) => vo
   const popup = reserveAuthWindow();
   const st = await api.authorize(s.id).catch(() => null);
   openAuth(st?.authUrl, popup);
-  if (!st?.authUrl) {
+  // A grant that still works connects at once, with no page to open.
+  if (st?.authUrl || st?.state === 'ready') onStarted({ serverId: s.id, authUrl: st.authUrl });
+  else {
     // No URL usually means there was no client to authorize with. That is a
     // setup step, not a failure, so offer it rather than reporting a dead end.
     const info = await api.oauthApp(s.id).catch(() => null);
@@ -1837,7 +1839,7 @@ async function authorizeServer(s: ServerStatus, onToken: (s: ServerStatus) => vo
   onChange();
 }
 
-function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp }: {
+function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp, onSignInStarted }: {
   s: ServerStatus;
   /** A `#connect/<id>` link asked for this row: open it. */
   forceOpen?: boolean;
@@ -1847,6 +1849,7 @@ function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp 
   onToken: (server: ServerStatus) => void;
   /** Open the one-time OAuth app setup for a provider that needs one. */
   onOAuthApp: (server: ServerStatus) => void;
+  onSignInStarted: (stage: { serverId: string; authUrl?: string }) => void;
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
@@ -1874,7 +1877,7 @@ function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp 
     onChange();
   };
   const signIn = async () => {
-    await authorizeServer(s, onToken, onOAuthApp, onChange, toast);
+    await authorizeServer(s, onToken, onOAuthApp, onChange, toast, onSignInStarted);
   };
 
   // Open rows tail the log. The list poll carries the last line for the
@@ -1927,7 +1930,7 @@ function ServerRow({ s, agents, token, forceOpen, onChange, onToken, onOAuthApp 
         <>
           {authorizing && (
             <p className="small muted row-note">
-              {s.auth === 'token' ? <>Paste a new token to reconnect {s.name}.</> : <>Waiting for sign-in. Click <b>Sign in</b> to open {s.name}'s login in a new window — it connects automatically once you authorize.</>}
+              {s.auth === 'token' ? <>Paste a new token to reconnect {s.name}.</> : <>Waiting for sign-in. Click <b>Sign in</b> to open {s.name} in your browser.</>}
             </p>
           )}
           {s.error && !authorizing && <p className="small row-note" style={{ color: 'var(--danger)' }}>{s.error}</p>}
