@@ -41,7 +41,7 @@ export function newestTag(tags) {
  * The release before `tag`, among the full tags in its history (the same commit
  * included, so a new line started on a commit a nightly already shipped finds
  * that nightly and its notes come out empty, not a repeat of older ones).
- * With `published`, a tag whose release was never approved is skipped, so its
+ * With `published`, a tag whose release never published is skipped, so its
  * changes are not missing from the notes of the release that carries them.
  */
 export function previousTag(tag, mergedTags, published) {
