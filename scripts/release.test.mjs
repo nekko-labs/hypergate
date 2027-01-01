@@ -74,17 +74,16 @@ test('the previous release counts tags on the same commit, so a new line on a sh
   assert.equal(previousTag('v1.0.0', ['v1.0.0']), null);
 });
 
-test('a release nobody approved does not swallow its notes', () => {
-  // v1.38.3 was tagged and never approved: v1.38.4 lists what it held too.
+test('a release that never published does not swallow its notes', () => {
+  // v1.38.3 was tagged but its release failed: v1.38.4 lists what it held too.
   assert.equal(previousTag('v1.38.4', ['v1.38.2', 'v1.38.3', 'v1.38.4'], ['v1.38.1', 'v1.38.2']), 'v1.38.2');
 });
 
-test('nothing is built or published before a person approves the release', () => {
+test('a release runs without an approval, and publishes only what was built', () => {
   const release = workflow('release.yml');
   const job = (name) => new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z]+:\\n|$)`).exec(release)[1];
-  assert.match(job('ready'), /required_reviewers/);
-  assert.match(job('approve'), /needs: ready[\s\S]*environment: release/);
-  assert.match(job('build'), /needs: approve/);
+  assert.doesNotMatch(release, /^\s*environment:/m);
+  assert.doesNotMatch(job('build'), /needs:/);
   assert.match(job('publish'), /needs: build/);
   assert.match(job('registry'), /needs: publish/);
 });
