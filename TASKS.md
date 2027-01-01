@@ -1205,3 +1205,7 @@ Design: `nekko-designs/hypergate-map-design-v2.html` in nekko-brain, direction A
 ## MCP security and Docker comparison guides
 
 - [x] Expand the existing Docker comparison and Claude Code and credential guides; add a defensive checklist and local two-client proof. · [spec](SPEC.md#317-mcp-security-and-docker-comparison-guides) · Added and done: 2027-01-01
+
+## Homepage headline clipping
+
+- [x] Give the blue “MCP gateway” line room to paint descenders without shifting the headline or subhead. Matched Chromium captures at desktop and mobile widths and site checks passed. [Issue #246](https://github.com/nekko-labs/hypergate/issues/246) · [spec](SPEC.md#37-marketing-site-shipped) · Added and done: 2027-01-01
