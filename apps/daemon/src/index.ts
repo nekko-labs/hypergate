@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { projectSetup } from './cloud-setup.ts';
 import { catalogFromEnv } from './catalog.ts';
 import { Approvals, commandConsent } from './approvals.ts';
+import { hostOf, knownAppForServer, type OpenManagerResponse, type SignInProgress } from '@hypergate/shared';
 import { APP_RULES, changeRule, appIdForServer, ruleOf, toolRuleKind, type SetAppRuleRequest } from '@hypergate/shared';
 import type { GatewayRules } from '@hypergate/core';
 import { directoryTool, searchConnectors, toolAllowed, NS } from '@hypergate/core';
@@ -136,6 +137,7 @@ import {
   type NpmCommand,
 } from './npm-login.ts';
 import { raiseManager } from './raise.ts';
+import { OpenTarget, SignIns } from './signins.ts';
 import { createAmbientService } from './ambient-service.ts';
 import { hostname, userInfo } from 'node:os';
 import * as shell from './shell.ts';
@@ -1206,6 +1208,8 @@ const needsAuth = (cfg: ManagedServerConfig): boolean =>
 // used, and cache the answer in the grant blob so it is one call per sign-in,
 // not one per poll.
 const K_ACCOUNT = 'account';
+/** Set by the first sign-in that works and kept after it ends. */
+const K_SIGNED_IN_BEFORE = 'signedInBefore';
 
 /** Servers we've already asked the network about, so a miss costs one attempt. */
 const accountProbed = new Set<string>();
@@ -2472,9 +2476,10 @@ const withAccounts = (list: ServerStatus[]): ServerStatus[] =>
     if (!cfg || cfg.runtime !== 'remote' || cfg.auth === 'none') return s;
     const effective = { ...s, auth: usesOAuth(cfg) ? 'oauth' : cfg.auth };
     const signedIn = makeProvider(cfg).hasTokens();
-    if (!signedIn) return effective;
+    const signedInBefore = signedIn || !!secretStore(cfg.id).load(K_SIGNED_IN_BEFORE) || !!cachedAccount(cfg.id);
+    if (!signedIn) return { ...effective, signedInBefore };
     const account = accountFromGrant(cfg);
-    if (account) return { ...effective, signedIn, account };
+    if (account) return { ...effective, signedIn, signedInBefore, account };
     // Nothing free to show. Ask the provider once, in the background.
     if (!accountProbed.has(cfg.id)) {
       accountProbed.add(cfg.id);
@@ -2490,7 +2495,7 @@ const withAccounts = (list: ServerStatus[]): ServerStatus[] =>
           /* an unidentifiable account is not an error */
         });
     }
-    return { ...effective, signedIn };
+    return { ...effective, signedIn, signedInBefore };
   });
 
 /**
@@ -2742,6 +2747,7 @@ const commitServer = async (cfg: ManagedServerConfig): Promise<ServerStatus> => 
       return statusFor(cfg) as ServerStatus;
     }
     supervisor.markAuthorizing(cfg);
+    signIns.set(cfg.id, 'waiting');
     return { ...statusFor(cfg), authUrl: result.authUrl, error: result.error } as ServerStatus;
   }
 
@@ -2750,6 +2756,39 @@ const commitServer = async (cfg: ManagedServerConfig): Promise<ServerStatus> => 
   }
   if (cfg.enabled) await supervisor.start(cfg);
   return (statusFor(cfg) ?? { id: cfg.id, state: 'stopped' }) as ServerStatus;
+};
+
+/** Progress of the sign-ins under way, read by the connecting page. */
+const signIns = new SignIns();
+const openTarget = new OpenTarget();
+
+/** Second half of a browser sign-in: trade the code for a grant, then connect. */
+const finishSignIn = async (cfg: ManagedServerConfig, code: string): Promise<void> => {
+  const result = await runOAuth(cfg, code);
+  if (!result.authorized) {
+    signIns.set(cfg.id, 'failed', result.error ?? 'The sign-in did not finish.');
+    return;
+  }
+  // A fresh grant may be a different person; the old label must not stick.
+  forgetAccount(cfg.id);
+  signinTokens.forget(cfg.id);
+  secretStore(cfg.id).save(K_SIGNED_IN_BEFORE, '1');
+  const live = servers.find((s) => s.id === cfg.id);
+  if (!live) return;
+  // A re-consent for a permission has finished: what was asked for is now in force.
+  const asked = pendingPermissions(live.id);
+  if (asked) {
+    live.permissions = asked;
+    secretStore(live.id).remove(K_PENDING_PERMISSIONS);
+  }
+  syncSigninCredential(live);
+  live.enabled = true;
+  saveConfig(servers);
+  // `start` marks the server as starting before it first waits, so the page
+  // never sees a gap between the sign-in and the connection.
+  const started = supervisor.start(live);
+  signIns.set(live.id, 'signed-in');
+  await started;
 };
 
 /** Find the managed remote server whose live OAuth flow used this CSRF `state`. */
@@ -3085,22 +3124,6 @@ if (STDIO_MODE) {
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
   };
-  // A minimal self-contained result page shown in the OAuth popup after sign-in.
-  const oauthPage = (res: ServerResponse, ok: boolean, message: string): void => {
-    const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-    res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hypergate · ${ok ? 'Connected' : 'Sign-in failed'}</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:#0f1117;color:#e7e9ee}
-.card{max-width:420px;padding:32px 34px;border-radius:16px;background:#171a23;border:1px solid #262b38;text-align:center}
-.mark{display:block;width:62px;height:62px;margin:0 auto 14px}.h{font-size:19px;font-weight:600;margin:0 0 6px;color:#a5f3fc}
-.m{color:#aab0be}.ok{color:#34d399}.err{color:#f87171}</style></head>
-<body><div class="card"><img class="mark" src="/favicon.svg" alt="">
-<div class="h">${ok ? 'Connected' : 'Sign-in failed'}</div>
-<p class="m ${ok ? 'ok' : 'err'}">${esc(message)}</p>
-<p class="m">This window can be closed.</p></div>
-<script>setTimeout(function(){window.close()}, ${ok ? 1500 : 6000})</script></body></html>`);
-  };
   const readBody = (req: IncomingMessage): Promise<string> =>
     new Promise((resolve) => {
       let data = '';
@@ -3411,29 +3434,27 @@ if (STDIO_MODE) {
       const code = url.searchParams.get('code');
       const state = url.searchParams.get('state');
       const oauthErr = url.searchParams.get('error');
-      if (oauthErr) return oauthPage(res, false, `Authorization was denied (${oauthErr}).`);
-      if (!code || !state) return oauthPage(res, false, 'Missing authorization code or state.');
-      const cfg = serverForState(state);
-      if (!cfg) return oauthPage(res, false, 'Unknown or expired authorization request. Try adding the server again.');
-      const result = await runOAuth(cfg, code);
-      if (!result.authorized) return oauthPage(res, false, `Could not complete sign-in: ${result.error ?? 'unknown error'}`);
-      // A fresh grant may be a different person; the old label must not stick.
-      forgetAccount(cfg.id);
-      signinTokens.forget(cfg.id);
-      const live = servers.find((s) => s.id === cfg.id);
-      if (live) {
-        // A re-consent for a permission has finished: what was asked for is now in force.
-        const asked = pendingPermissions(live.id);
-        if (asked) {
-          live.permissions = asked;
-          secretStore(live.id).remove(K_PENDING_PERMISSIONS);
-        }
-        syncSigninCredential(live);
-        live.enabled = true;
-        saveConfig(servers);
-        await supervisor.start(live);
+      const cfg = state ? serverForState(state) : undefined;
+      // The page is the manager's own, so this only says which sign-in to show.
+      // Redirecting also takes the code out of the address bar and the history.
+      const show = (id = ''): void => {
+        res.writeHead(302, { Location: `/?signin=${encodeURIComponent(id)}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+        res.end();
+      };
+      if (!cfg) return show();
+      if (oauthErr) {
+        if (oauthErr === 'access_denied') signIns.set(cfg.id, 'denied');
+        else signIns.set(cfg.id, 'failed', url.searchParams.get('error_description') ?? oauthErr);
+        return show(cfg.id);
       }
-      return oauthPage(res, true, `${cfg.name} is connected. You can close this tab and return to Hypergate.`);
+      if (!code) {
+        signIns.set(cfg.id, 'failed', 'The sign-in page sent no authorization code.');
+        return show(cfg.id);
+      }
+      // Answer first and finish behind it, so the page can show each step.
+      signIns.set(cfg.id, 'signing-in');
+      void finishSignIn(cfg, code).catch((e) => signIns.set(cfg.id, 'failed', e instanceof Error ? e.message : String(e)));
+      return show(cfg.id);
     }
 
     if (pathname === '/health')
@@ -3669,6 +3690,7 @@ if (STDIO_MODE) {
       try {
         // Adds exactly the entry the user was shown, not a fresh resolve: the
         // point of storing it was that the approval means *this* version.
+        signIns.askedBy(request.entry.id, request.agentName);
         const status = await commitServer(serverConfigFromEntry(request.entry));
         // Resolved only once the add succeeded, so a failure leaves the request
         // answerable rather than silently eaten.
@@ -5016,6 +5038,7 @@ if (STDIO_MODE) {
       const id = rmM[1];
       await supervisor.remove(id);
       deleteOAuth(id);
+      signIns.forget(id);
       signinTokens.forget(id);
       const signinRow = vault.forSignin(id);
       if (signinRow) removeCredential(signinRow.id);
@@ -5052,12 +5075,50 @@ if (STDIO_MODE) {
         syncSigninCredential(cfg);
         cfg.enabled = true;
         saveConfig(servers);
+        signIns.set(cfg.id, 'signed-in');
         await supervisor.start(cfg);
         return json(res, 200, statusFor(cfg));
       }
       supervisor.markAuthorizing(cfg);
+      signIns.set(cfg.id, 'waiting');
       return json(res, 200, { ...statusFor(cfg), authUrl: result.authUrl, error: result.error } as ServerStatus);
     }
+
+    // ── the connecting page: how a sign-in is going, and the way back here ────
+    const signInM = /^\/api\/servers\/([^/]+)\/signin$/.exec(pathname);
+    if (signInM && req.method === 'GET') {
+      const cfg = servers.find((s) => s.id === signInM[1]);
+      const status = cfg && statusFor(cfg);
+      if (!cfg || !status) return json(res, 404, { error: 'not_found' });
+      const [full] = withAccounts([status]);
+      const known = knownAppForServer(full);
+      const progress: SignInProgress = {
+        serverId: cfg.id,
+        appId: known?.id ?? `server:${cfg.id}`,
+        name: known?.name ?? cfg.name,
+        ...signIns.phase(full),
+        ready: full.state === 'ready',
+        host: hostOf(cfg.url),
+        account: full.account?.label,
+        tools: full.tools.length,
+        agents: clients
+          .filter((a) => a.kind !== 'person' && (a.servers === '*' || a.servers.includes(cfg.id)))
+          .map((a) => ({ id: a.id, name: a.name, target: a.target })),
+        askedBy: signIns.askedBy(cfg.id),
+      };
+      return json(res, 200, progress);
+    }
+    // The browser tab asks for the window; the window then asks what to show.
+    if (pathname === '/api/open' && req.method === 'POST') {
+      try {
+        const { serverId } = JSON.parse(await readBody(req)) as { serverId?: unknown };
+        if (typeof serverId === 'string' && servers.some((s) => s.id === serverId)) openTarget.set(serverId);
+      } catch {
+        return json(res, 400, { error: 'invalid_json' });
+      }
+      return json(res, 200, { opened: await raiseManager({ port: PORT, shellBin: shell.shellBin }) } satisfies OpenManagerResponse);
+    }
+    if (pathname === '/api/open' && req.method === 'GET') return json(res, 200, { serverId: openTarget.take() });
 
     // ── optional permissions of a sign-in (Gmail: drafts and sending) ─────────
     // Off until the person turns one on. Turning it on, or off, asks the provider

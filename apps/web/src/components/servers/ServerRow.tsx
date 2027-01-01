@@ -75,7 +75,7 @@ export function ServerRow({ s, onChange, onToken }: { s: ServerStatus; onChange:
       </div>
       {authorizing && (
         <p className="small muted" style={{ margin: '8px 0 0' }}>
-          {s.auth === 'token' ? <>Paste a new token to reconnect {s.name}.</> : <>Waiting for sign-in. Click <b>Sign in</b> to open {s.name}'s login in a new window — it connects automatically once you authorize.</>}
+          {s.auth === 'token' ? <>Paste a new token to reconnect {s.name}.</> : <>Waiting for sign-in. Click <b>Sign in</b> to open {s.name} in your browser.</>}
         </p>
       )}
       {s.error && !authorizing && <p className="small" style={{ color: 'var(--danger)', margin: '8px 0 0' }}>{s.error}</p>}

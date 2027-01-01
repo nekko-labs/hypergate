@@ -38,6 +38,8 @@ import type {
   InstructionsStatusResponse,
   InstructionsWriteResponse,
   ToolUpdatesInfo,
+  SignInProgress,
+  OpenManagerResponse,
 } from '@hypergate/shared';
 import type { SaveNewKeyRequest, SaveNewKeyResponse, GithubLoginStatus, LoginRequestsResponse, NpmLoginStatus, LockdownStatus, SetLockdownResponse, InsightsResponse, SetAgentToolsRequest, TeamInfo, TeamSettings, CloudBridgeInfo, CloudBridgeSettings } from '@hypergate/shared';
 
@@ -95,6 +97,9 @@ export const api = {
     if (!res.ok) throw new Error(out.error ?? `the daemon answered ${res.status}`);
     return out;
   },
+  signIn: (id: string) => j<SignInProgress>(`/api/servers/${encodeURIComponent(id)}/signin`),
+  openManager: (serverId: string) => j<OpenManagerResponse>('/api/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ serverId }) }),
+  openTarget: () => j<{ serverId?: string }>('/api/open'),
   authorize: (id: string) => j<ServerStatus>(`/api/servers/${id}/authorize`, { method: 'POST' }),
   // Remote bearer auth: the token is sent only in this request body and is never
   // returned by the daemon or included in ManagedServerConfig.

@@ -192,6 +192,8 @@ export interface ServerStatus {
    * inspector. Additive to `tools` (names) so existing consumers keep working.
    */
   toolDetails?: ToolInfo[];
+  /** How far a start has got, while state === 'starting'. */
+  step?: 'connecting' | 'tools';
   /** Last error message, if state === 'errored'. */
   error?: string;
   /**
@@ -230,6 +232,8 @@ export interface ServerStatus {
    * `account` alone cannot.
    */
   signedIn?: boolean;
+  /** It has been signed in to before, so a new sign-in is a return and not a first visit. */
+  signedInBefore?: boolean;
   /** Latest stable version available from the server's registry, when known. */
   latestVersion?: string;
   /**
@@ -239,6 +243,34 @@ export interface ServerStatus {
    */
   updateAvailable?: boolean;
 }
+
+/**
+ * Where a browser sign-in has got to. `failed` is the sign-in itself not
+ * finishing; `unreachable` is a good sign-in to a server that does not answer.
+ */
+export type SignInPhase = 'waiting' | 'signing-in' | 'connecting' | 'tools' | 'connected' | 'denied' | 'failed' | 'unreachable';
+
+/** `GET /api/servers/:id/signin`: what the full-screen connecting page shows. */
+export interface SignInProgress {
+  serverId: string;
+  /** The app's id on the map, for its logo. */
+  appId: string;
+  name: string;
+  phase: SignInPhase;
+  error?: string;
+  /** The server is running now, whatever became of this sign-in. */
+  ready: boolean;
+  host?: string;
+  account?: string;
+  tools: number;
+  /** Agents allowed to use it. */
+  agents: { id: string; name: string; target?: string }[];
+  /** The agent whose request led here. */
+  askedBy?: string;
+}
+
+/** `POST /api/open`: whether the manager window came forward. */
+export interface OpenManagerResponse { opened: 'window' | 'started' | 'none' }
 
 /** A curated/known server users can add in one click. */
 export interface RegistryEntry {

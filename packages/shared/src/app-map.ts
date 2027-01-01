@@ -193,7 +193,7 @@ export interface AppMapInput {
   now?: number;
 }
 
-const hostOf = (url: string | undefined): string => {
+export const hostOf = (url: string | undefined): string => {
   try { return url ? new URL(url).hostname : ''; } catch { return ''; }
 };
 const onHost = (host: string, domain: string): boolean => host === domain || host.endsWith(`.${domain}`);

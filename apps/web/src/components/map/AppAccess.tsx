@@ -7,6 +7,7 @@ import { AgentMark } from '../agents/AgentMark';
 import { AppMark } from './AppMark';
 import { AccessGate, Icon } from './AccessArt';
 import { AgentDetails } from './AgentDetails';
+import { SignedOut } from './SignedOut';
 import './app-access.css';
 
 export interface AccessProps {
@@ -26,6 +27,8 @@ export interface AccessProps {
   onAgents: () => void;
   onSignIn: (server: ServerStatus) => void;
   initialServer?: string;
+  /** Land on the shared rules rather than the first agent. */
+  initialRules?: boolean;
   renderServer: (s: ServerStatus) => ReactNode;
   renderKeys: () => ReactNode;
 }
@@ -43,12 +46,45 @@ function host(server: ServerStatus) {
   try { return new URL(server.url ?? '').hostname || server.name; } catch { return server.name; }
 }
 
-/** Method setup is separate from access. Reuse the existing server and vault controls. */
-function Methods(p: AccessProps) {
+/** Every way in, named by type. Opening one shows the existing server and vault controls. */
+export function Methods({ p, calm = false }: { p: AccessProps; calm?: boolean }) {
   const { app, servers, keys } = p;
-  const [open, setOpen] = useState(p.initialServer ? 'mcp:' + p.initialServer : '');
+  const [open, setOpen] = useState(p.initialServer && !calm ? 'mcp:' + p.initialServer : '');
   const selected = servers.find(s => open === 'mcp:' + s.id);
   const toggle = (id: string) => setOpen(open === id ? '' : id);
+  return <>
+    <div className="aa-methods">
+      {servers.map(s => {
+        const id = 'mcp:' + s.id;
+        const need = app.ways.find(w => w.kind === 'mcp' && w.serverId === s.id);
+        const runtime = need?.kind === 'mcp' ? need.need : undefined;
+        const signedOut = s.state === 'authorizing';
+        return <div className="aa-method" key={id}>
+          <button aria-expanded={open === id} onClick={() => toggle(id)}>
+            <Icon name="mcp" size={22} /><span><b>MCP server{servers.length > 1 && ` · ${s.name}`}</b>
+            <small>{host(s)}{runtime && ` · ${runtime.name}`}</small></span>
+            {(calm || !signedOut) && !runtime?.missing && <span className="aa-state" data-status={s.state === 'ready' ? 'ok' : s.state === 'errored' || signedOut ? 'warn' : 'off'}>
+              {signedOut ? s.auth === 'token' ? 'Needs a key' : 'Signed out' : s.state[0].toUpperCase() + s.state.slice(1)}</span>}
+            <Icon name={open === id ? 'down' : 'right'} /></button>
+          {runtime?.missing ? <button className="btn btn-primary sm" onClick={p.onFix}>Get {runtime.name}</button>
+            : signedOut && !calm && <button className="btn btn-primary sm" onClick={() => p.onSignIn(s)}>{s.auth === 'token' ? 'Enter token' : 'Sign in'}</button>}
+        </div>;
+      })}
+      {app.ways.map(w => w.kind === 'command' && <div className="aa-method" key={w.cliId}>
+        <button onClick={p.onOpenTools}><Icon name="cli" size={22} /><span><b>CLI · {w.command}</b><small>{w.version || 'On this computer'}</small></span>
+          <span className="aa-state" data-status={w.updateAvailable ? 'warn' : 'ok'}>{w.updateAvailable ? 'Update' : 'Installed'}</span><Icon name="right" /></button>
+      </div>)}
+      {keys.length > 0 && <div className="aa-method"><button aria-expanded={open === 'keys'} onClick={() => toggle('keys')}>
+        <Icon name="key" size={22} /><span><b>{keys.every(c => c.signin) ? 'Sign-in' : 'API key'}{keys.length > 1 ? `s · ${keys.length}` : ''}</b>
+          <small>{keys.map(c => c.name).join(', ')}</small></span><Icon name={open === 'keys' ? 'down' : 'right'} /></button></div>}
+    </div>
+    {selected && <div className="panel aa-setup"><div className="list">{p.renderServer(selected)}</div></div>}
+    {open === 'keys' && <div className="aa-setup">{p.renderKeys()}</div>}
+  </>;
+}
+
+function Banner(p: AccessProps) {
+  const { app } = p;
   return <>
     <button type="button" className="aa-link" onClick={p.onBack}><Icon name="back" />All apps</button>
     <div className="aa-banner">
@@ -57,33 +93,17 @@ function Methods(p: AccessProps) {
           {app.status}{app.account && app.account !== app.status ? ` · ${app.account}` : ''}</span></div>
       </div>
       <AccessGate />
-      <div className="aa-methods">
-        {servers.map(s => {
-          const id = 'mcp:' + s.id;
-          const need = app.ways.find(w => w.kind === 'mcp' && w.serverId === s.id);
-          const runtime = need?.kind === 'mcp' ? need.need : undefined;
-          return <div className="aa-method" key={id}>
-            <button aria-expanded={open === id} onClick={() => toggle(id)}>
-              <Icon name="mcp" size={22} /><span><b>MCP server{servers.length > 1 && ` · ${s.name}`}</b>
-              <small>{host(s)}{runtime && ` · ${runtime.name}`}</small></span>
-              {s.state !== 'authorizing' && !runtime?.missing && <span className="aa-state" data-status={s.state === 'ready' ? 'ok' : s.state === 'errored' ? 'warn' : 'off'}>{s.state}</span>}
-              <Icon name={open === id ? 'down' : 'right'} /></button>
-            {runtime?.missing ? <button className="btn btn-primary sm" onClick={p.onFix}>Get {runtime.name}</button>
-              : s.state === 'authorizing' && <button className="btn btn-primary sm" onClick={() => p.onSignIn(s)}>{s.auth === 'token' ? 'Enter token' : 'Sign in'}</button>}
-          </div>;
-        })}
-        {app.ways.map(w => w.kind === 'command' && <div className="aa-method" key={w.cliId}>
-          <button onClick={p.onOpenTools}><Icon name="cli" size={22} /><span><b>CLI · {w.command}</b><small>{w.version || 'On this computer'}</small></span>
-            <span className="aa-state" data-status={w.updateAvailable ? 'warn' : 'ok'}>{w.updateAvailable ? 'Update' : 'Installed'}</span><Icon name="right" /></button>
-        </div>)}
-        {keys.length > 0 && <div className="aa-method"><button aria-expanded={open === 'keys'} onClick={() => toggle('keys')}>
-          <Icon name="key" size={22} /><span><b>{keys.every(c => c.signin) ? 'Sign-in' : 'API key'}{keys.length > 1 ? `s · ${keys.length}` : ''}</b>
-            <small>{keys.map(c => c.name).join(', ')}</small></span><Icon name={open === 'keys' ? 'down' : 'right'} /></button></div>}
-      </div>
+      <Methods p={p} />
     </div>
-    {selected && <div className="panel aa-setup"><div className="list">{p.renderServer(selected)}</div></div>}
-    {open === 'keys' && <div className="aa-setup">{p.renderKeys()}</div>}
   </>;
+}
+
+/** Signed out is one job. The full page is one press away, and is back once it is done. */
+export function AppPage(p: AccessProps) {
+  const [open, setOpen] = useState<'agents' | 'rules' | undefined>(p.initialRules ? 'rules' : undefined);
+  const need = p.servers.find(s => s.state === 'authorizing');
+  if (need && !open && p.app.problem === 'sign-in') return <SignedOut p={p} server={need} onOpen={setOpen} />;
+  return <AppDetails {...p} initialRules={open === 'rules'} />;
 }
 
 function Rules({ p, agent }: { p: AccessProps; agent?: AgentClientInfo }) {
@@ -117,12 +137,12 @@ function Rules({ p, agent }: { p: AccessProps; agent?: AgentClientInfo }) {
   </>;
 }
 
-export function AppPage(p: AccessProps) {
+function AppDetails(p: AccessProps) {
   const { app, agents, servers, keys, rules } = p;
   const mcp = servers.length > 0;
   const cli = app.ways.some(w => w.kind === 'command');
-  const [id, setId] = useState<string | null>(agents[0]?.id ?? null);
-  const [focus, setFocus] = useState(false);
+  const [id, setId] = useState<string | null>(p.initialRules && mcp ? null : agents[0]?.id ?? null);
+  const [focus, setFocus] = useState(!!p.initialRules);
   const [addingKey, setAddingKey] = useState(false);
   const [showKey, setShowKey] = useState(!mcp);
   const [busy, setBusy] = useState(false);
@@ -170,7 +190,7 @@ export function AppPage(p: AccessProps) {
     </>}
   </>;
   return <div className={'app-access' + (focus ? ' inspecting' : '')}>
-    <Methods {...p} />
+    <Banner {...p} />
     {confirm && <div className="aa-confirm" role="alert">
       <b>Turn off {confirm.server.name} for {confirm.agent.name}?</b>
       <p>This agent currently uses all servers. It will keep its other current servers but won’t automatically get new ones.</p>

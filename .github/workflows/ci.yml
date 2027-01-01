@@ -50,6 +50,7 @@ jobs:
       - run: npm run smoke:http
       - run: npm run smoke:features
       - run: npm run smoke:signin
+      - run: npm run smoke:connect
       - run: npm run smoke:ambient
       - run: npm run smoke:claims
 
