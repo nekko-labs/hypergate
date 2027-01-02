@@ -760,8 +760,8 @@ export function App() {
   const requestOAuthApp = (server: ServerStatus) => {
     void api.oauthApp(server.id).then((info) => setOauthApp({ name: server.name, info, serverId: server.id }));
   };
-  const serverRow = (s: ServerStatus, detail = false) => (
-    <ServerRow key={s.id} s={s} agents={detail ? agents.filter(a => a.kind === 'person') : agents} token={gateway?.token} forceOpen={detail || connectOpen === s.id}
+  const serverRow = (s: ServerStatus) => (
+    <ServerRow key={s.id} s={s} agents={agents} token={gateway?.token} forceOpen={connectOpen === s.id}
       onChange={refresh} onToken={requestToken} onOAuthApp={requestOAuthApp} onSignInStarted={setStage} />
   );
   const credentialsSection = (only?: string[]) => (
@@ -1114,7 +1114,9 @@ export function App() {
                   rules={rules?.[shownApp.id] ?? (rules ? {} : undefined)} saving={saving} decide={decide}
                   onChange={() => { refreshAgents(); refreshInventory(); }} recent={stats?.recent}
                   onSignIn={s => void authorizeServer(s, requestToken, requestOAuthApp, refresh, toast, setStage)}
-                  initialServer={connectOpen} renderServer={s => serverRow(s, true)}
+                  initialServer={connectOpen} onRemoved={() => { void refresh(); refreshInventory(); }}
+                  renderPermissions={s => <SignInPermissions s={s} token={gateway?.token} auth={{ reserve: reserveAuthWindow, open: openAuth }} onChange={refresh} />}
+                  renderKey={c => <CredentialSettings c={c} token={gateway?.token} authorize={authorize} onChange={refreshInventory} />}
                   renderKeys={() => credentialsSection(shownApp.credentialIds)} />
               ) : view === 'apps' ? (
                 <>
@@ -2450,30 +2452,26 @@ function CredentialProfile({ c, token, onChange }: { c: CredentialInfo; token?: 
   );
 }
 
-function CredentialRow({ c, guides, agents, token, authorize, highlight, onChange }: {
+/** One stored key: replace, place, reveal and bind it. Shared by the vault's rows and an app's page. */
+function CredentialSettings({ c, guide: known, token, authorize, onChange }: {
   c: CredentialInfo;
-  guides: CredentialGuideInfo[];
-  agents: AgentClientInfo[];
+  /** The provider's guide, when the caller has it already. */
+  guide?: CredentialGuideInfo;
   token?: string;
   authorize?: AuthorizeCapability;
-  /** Briefly mark this row: a deep link sent the user here to find it. */
-  highlight?: boolean;
   onChange: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [armed, setArmed] = useState(false);
   const [rollValue, setRollValue] = useState('');
   const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<CredentialGuideInfo>();
   const toast = useToast();
-  const guide = c.service ? guides.find((g) => g.service === c.service) : undefined;
-  const rollUrl = guide?.manageUrl ?? guide?.createUrl;
-  const allowedBy = c.usedBy.agents.length;
-
-  // A deep link means "this is the one": open it, so the agent switches the
-  // user came to flip are already on screen.
+  const guide = known ?? found;
   useEffect(() => {
-    if (highlight) setOpen(true);
-  }, [highlight]);
+    if (known || !c.service) return;
+    let live = true;
+    void api.credentialGuides().then((all) => { if (live) setFound(all.find((g) => g.service === c.service)); }).catch(() => {});
+    return () => { live = false; };
+  }, [known, c.service]);
 
   const roll = async () => {
     if (!token || !rollValue.trim()) return;
@@ -2493,6 +2491,65 @@ function CredentialRow({ c, guides, agents, token, authorize, highlight, onChang
     }
     setBusy(false);
   };
+
+  return (
+    <>
+      <Block label={<>Replace the value {guide && <span className="dl-note">make the new key at the provider first, then revoke the old one there</span>}</>}>
+        <div className="row wrap-gap" style={{ gap: 8, alignItems: 'center' }}>
+          {guide && <GuideHint g={{ ...guide, storedId: c.id }} />}
+          <input
+            type="password"
+            className="mono"
+            style={{ flex: 1, minWidth: 200 }}
+            placeholder="Paste the new value"
+            value={rollValue}
+            onChange={(e) => setRollValue(e.target.value)}
+            autoComplete="off"
+          />
+          <button className="btn sm btn-primary" disabled={!token || !rollValue.trim() || busy} onClick={() => void roll()}>
+            {busy ? 'Replacing…' : 'Replace'}
+          </button>
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>
+          Same id, grants and references. Servers using it restart onto the new value; agents pick it up on their next fetch.
+          From a terminal: <span className="mono">hypergate cred update {c.id}</span>
+        </div>
+      </Block>
+      <Block label={<>Profile <span className="dl-note">the account it belongs to, when you have more than one for a service</span></>}>
+        <CredentialProfile key={c.profile ?? ''} c={c} token={token} onChange={onChange} />
+      </Block>
+      <Block label={<>Reveal the value <span className="dl-note">asks the OS to confirm it is you</span></>}>
+        <RevealValue c={c} token={token} authorize={authorize} />
+      </Block>
+      <Block label={<>Programs <span className="dl-note">under lockdown, hypergate run injects this key only into these</span></>}>
+        <CredentialPrograms c={c} />
+      </Block>
+    </>
+  );
+}
+
+function CredentialRow({ c, guides, agents, token, authorize, highlight, onChange }: {
+  c: CredentialInfo;
+  guides: CredentialGuideInfo[];
+  agents: AgentClientInfo[];
+  token?: string;
+  authorize?: AuthorizeCapability;
+  /** Briefly mark this row: a deep link sent the user here to find it. */
+  highlight?: boolean;
+  onChange: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [armed, setArmed] = useState(false);
+  const toast = useToast();
+  const guide = c.service ? guides.find((g) => g.service === c.service) : undefined;
+  const rollUrl = guide?.manageUrl ?? guide?.createUrl;
+  const allowedBy = c.usedBy.agents.length;
+
+  // A deep link means "this is the one": open it, so the agent switches the
+  // user came to flip are already on screen.
+  useEffect(() => {
+    if (highlight) setOpen(true);
+  }, [highlight]);
 
   return (
     <ExpandRow
@@ -2571,36 +2628,7 @@ function CredentialRow({ c, guides, agents, token, authorize, highlight, onChang
         )
       }
     >
-      <Block label={<>Replace the value {guide && <span className="dl-note">make the new key at the provider first, then revoke the old one there</span>}</>}>
-        <div className="row wrap-gap" style={{ gap: 8, alignItems: 'center' }}>
-          {guide && <GuideHint g={{ ...guide, storedId: c.id }} />}
-          <input
-            type="password"
-            className="mono"
-            style={{ flex: 1, minWidth: 200 }}
-            placeholder="Paste the new value"
-            value={rollValue}
-            onChange={(e) => setRollValue(e.target.value)}
-            autoComplete="off"
-          />
-          <button className="btn sm btn-primary" disabled={!token || !rollValue.trim() || busy} onClick={() => void roll()}>
-            {busy ? 'Replacing…' : 'Replace'}
-          </button>
-        </div>
-        <div className="small muted" style={{ marginTop: 6 }}>
-          Same id, grants and references. Servers using it restart onto the new value; agents pick it up on their next fetch.
-          From a terminal: <span className="mono">hypergate cred update {c.id}</span>
-        </div>
-      </Block>
-      <Block label={<>Profile <span className="dl-note">the account it belongs to, when you have more than one for a service</span></>}>
-        <CredentialProfile key={c.profile ?? ''} c={c} token={token} onChange={onChange} />
-      </Block>
-      <Block label={<>Reveal the value <span className="dl-note">asks the OS to confirm it is you</span></>}>
-        <RevealValue c={c} token={token} authorize={authorize} />
-      </Block>
-      <Block label={<>Programs <span className="dl-note">under lockdown, hypergate run injects this key only into these</span></>}>
-        <CredentialPrograms c={c} />
-      </Block>
+      <CredentialSettings c={c} guide={guide} token={token} authorize={authorize} onChange={onChange} />
       {agents.length > 0 && (
         <Block label={<>Agents <span className="dl-count">{allowedBy}/{agents.length}</span></>}>
           <CredentialAgents c={c} agents={agents} token={token} onChange={onChange} />
