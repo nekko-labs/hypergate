@@ -2,8 +2,9 @@ import { APP_RULE_KINDS, ruleOf, type ServerStatus } from '@hypergate/shared';
 import { AgentMark } from '../agents/AgentMark';
 import { nameList } from '../connect/ConnectStage';
 import { AccessGate, Icon } from './AccessArt';
-import { Methods, type AccessProps } from './AppAccess';
+import type { AccessProps } from './AppAccess';
 import { AppMark } from './AppMark';
+import { AppTop, Connections } from './Connections';
 
 const KIND = { read: 'Read', change: 'Change', delete: 'Delete' };
 const RULE = { allow: 'Allow', ask: 'Ask', off: 'Off' };
@@ -21,7 +22,7 @@ export function SignedOut({ p, server, onOpen }: { p: AccessProps; server: Serve
   const works = command?.kind === 'command' ? <>The <b>{command.command}</b> command still works.</> : other ? <>{other.name} still works.</> : null;
   const which = p.servers.length > 1 ? server.name : app.name;
   return <div className="app-access">
-    <button type="button" className="aa-link" onClick={p.onBack}><Icon name="back" />All apps</button>
+    <AppTop p={p} />
     <div className="aa-topline"><AppMark id={app.id} name={app.name} size={44} /><h2>{app.name}</h2></div>
     <section className={'aa-again' + (works ? ' part' : '')}>
       <AccessGate />
@@ -34,7 +35,7 @@ export function SignedOut({ p, server, onOpen }: { p: AccessProps; server: Serve
       </div>
     </section>
     <div className="aa-calm">
-      <section><h2>Connections</h2><Methods p={p} calm /></section>
+      <section><h2>Connections</h2><Connections p={p} calm /></section>
       <section><h2>{pasted ? 'After you add it' : 'After you sign in'}</h2>
         <div className="aa-line">
           {users.length > 0 && <span className="aa-faces">{users.slice(0, 3).map(a => <AgentMark key={a.id} id={a.target} name={a.name} />)}</span>}

@@ -11,6 +11,14 @@ The manager opens on a **Map**: your agents on one side, Hypergate in the middle
 
 When a tool is missing, the app that needs it says so. AWS shows "Needs uv", with a button that finds it.
 
+## Remove an app or a connection
+
+Open the app and choose **Remove app**. Hypergate lists what will go before it removes anything: each MCP server with its saved sign-in, and each stored key. A command such as `gh` stays installed.
+
+To remove one way in and keep the rest, open it under the app's connections and choose **Remove connection** or **Remove key**. To stop using a connection without signing out, turn off **Use this connection**.
+
+Removing a sign-in deletes it from this computer. To end the access at the provider too, remove Hypergate in that account's settings.
+
 ## Add a server
 
 In the manager, **Add** searches apps and tools together.

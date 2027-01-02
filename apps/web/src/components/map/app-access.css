@@ -13,15 +13,43 @@
 .app-access :where(.aa-link,.aa-brand,.aa-method,.aa-method>button:first-child,.aa-state,.aa-heading,.aa-member,.aa-member>button:first-child,.aa-parent,.aa-who,.aa-line,.aa-action,.aa-tabs,.aa-foot,.aa-foot span,.aa-choice,.aa-spark,.aa-scope,.aa-totals,.aa-days) { display: flex; align-items: center; gap: 12px; }
 .app-access :is(.aa-heading,.aa-line,.aa-foot,.aa-days) { justify-content: space-between; }
 .app-access button.aa-link { color: var(--signal); font-weight: 550; font-size: 13px; gap: 6px; min-height: 29px; }
-.app-access > button.aa-link { color: var(--ink-2); }
+.aa-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.app-access .aa-top button.aa-link { color: var(--ink-2); }
+.app-access button.aa-link.aa-remove { color: var(--aa-muted); }
+.app-access button.aa-link.aa-remove:hover { color: var(--danger); }
 .app-access button.aa-link:hover { color: var(--ink); }
-.aa-banner { position: relative; isolation: isolate; display: grid; grid-template-columns: 1fr clamp(300px,34%,405px); gap: 20px; align-items: center; min-height: 136px; padding: 10px 0 22px; border-bottom: 1px solid var(--line); }
-.aa-brand { gap: 16px; }
+.aa-banner { position: relative; isolation: isolate; display: grid; grid-template-columns: 1fr clamp(300px,34%,405px); gap: 20px; align-items: start; min-height: 136px; padding: 24px 0 22px; border-bottom: 1px solid var(--line); }
+.aa-brand { gap: 16px; min-height: 74px; }
 .aa-brand .aa-state { margin-top: 5px; font-size: 14px; color: var(--ink-2); }
-.access-gate { position: absolute; left: 44%; top: calc(50% - 6px); transform: translate(-50%,-50%); width: 58%; max-height: 220px; z-index: -1; pointer-events: none; background: radial-gradient(ellipse closest-side, var(--accent-soft), transparent); }
+.access-gate { position: absolute; left: 44%; top: 61px; transform: translate(-50%,-50%); width: 58%; max-height: 220px; z-index: -1; pointer-events: none; background: radial-gradient(ellipse closest-side, var(--accent-soft), transparent); }
 .aa-methods,.aa-detail,.aa-parent,.aa-confirm { border: 1px solid var(--line); border-radius: 17px; background: var(--card); }
 .aa-method { min-height: 74px; padding: 12px 16px; }
-.aa-method + .aa-method { border-top: 1px solid var(--line); }
+.aa-conn + .aa-conn { border-top: 1px solid var(--line); }
+.aa-method [aria-expanded] > svg:last-child { transition: transform .2s ease; }
+.aa-method [aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+/* Opened in place, hung from the row's text so it reads as part of it. */
+.aa-open { padding: 0 16px 14px 66px; }
+.aa-open .aa-line { min-height: 0; padding: 11px 0; }
+.aa-open :is(.aa-line,.aa-more) b { font-size: 13.5px; font-weight: 550; }
+.aa-open .aa-line small { font-size: 12px; margin-top: 2px; }
+.app-access button.aa-more { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; border-bottom: 1px solid var(--line); }
+.aa-more b { flex: 1; }
+.app-access .aa-more small { margin: 0; }
+.aa-more svg { color: var(--ink-3); }
+.aa-more:hover b { color: var(--signal); }
+.aa-open .aa-foot { padding-top: 10px; }
+.aa-open .aa-grants { margin: 0; }
+.aa-grants:not(:empty) { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.aa-error { margin: 0; padding: 4px 0 10px; color: var(--danger); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+/* Dialogs sit outside the page, so these carry their own type. */
+.aa-tools { max-height: min(64vh,620px); overflow-y: auto; }
+.aa-going { list-style: none; margin: 6px 0 0; padding: 0; }
+.aa-going li { display: flex; gap: 12px; padding: 10px 0; }
+.aa-going svg { flex: none; margin-top: 1px; color: var(--ink-3); }
+.aa-going div { min-width: 0; overflow-wrap: anywhere; }
+.aa-going b { display: block; font-size: 14px; font-weight: 600; }
+.aa-going small { color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+.aa-after { margin: 8px 0 16px; color: var(--ink-2); font-size: 13px; line-height: 1.6; }
 .aa-method > button:first-child,.aa-member > button:first-child { flex: 1; }
 .aa-method > button:first-child > svg:first-child { padding: 8px; width: 38px; height: 38px; background: var(--card-3); border-radius: 11px; color: var(--ink-2); }
 .aa-method button:first-child:hover b { color: var(--signal); }
@@ -131,20 +159,26 @@
   .aa-member>svg { display: none; }
   .aa-choice,.aa-method .btn,.aa-line .seg button { min-height: 39px; }
   .aa-banner { grid-template-columns: 1fr; gap: 16px; padding: 12px 0 18px; }
-  .access-gate { width: 45%; left: 77%; top: 40px; max-height: 120px; }
+  .access-gate { width: 45%; left: 77%; top: 50px; max-height: 120px; }
+  .aa-brand { min-height: 0; }
   .aa-brand .app-mark { max-width: 50px; max-height: 50px; }
   .aa-brand h1 { font-size: 26px; }
   .aa-brand>div { max-width: 55%; }
   .aa-method { min-height: 66px; padding: 10px; }
+  .aa-open { padding: 0 10px 12px 56px; }
+  .app-access button.aa-more,.aa-open .aa-foot .aa-link { min-height: 44px; }
   .aa-method>button:first-child { gap: 8px; }
   .aa-parent small { font-size: 11.5px; }
   .aa-parent>svg { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { .aa-method [aria-expanded] > svg:last-child { transition: none; } }
 @container access (max-width: 335px) {
   .access-gate,.aa-parent .aa-shield,.aa-method button:first-child>svg:first-child { display: none; }
   .aa-brand>div { max-width: none; }
   .aa-detail { padding-inline: 10px; }
   .aa-member { padding-inline: 7px; }
+  .aa-methods .aa-open { padding-left: 10px; }
+  .aa-calm .aa-methods .aa-open { padding-left: 0; }
   .aa-line { gap: 7px; }
 }
 
@@ -168,6 +202,8 @@
 .aa-calm h2 { font-size: 16px; letter-spacing: -.01em; color: var(--ink-2); margin-bottom: 8px; }
 .aa-calm .aa-methods { border: 0; border-radius: 0; background: none; }
 .aa-calm .aa-method { padding: 12px 0; min-height: 68px; }
+.aa-calm .aa-open { padding: 0 0 14px 50px; }
+.aa-calm .aa-open .aa-line { justify-content: space-between; }
 .aa-calm .aa-line { justify-content: flex-start; }
 .aa-calm .aa-line > div { flex: 1; }
 .aa-calm .aa-line > .aa-faces { flex: none; display: flex; gap: 5px; }

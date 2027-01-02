@@ -6,6 +6,7 @@ import { useToast } from '../../toast';
 import { AgentMark } from '../agents/AgentMark';
 import { AppMark } from './AppMark';
 import { AccessGate, Icon } from './AccessArt';
+import { AppTop, Connections, host } from './Connections';
 import { AgentDetails } from './AgentDetails';
 import { SignedOut } from './SignedOut';
 import './app-access.css';
@@ -29,7 +30,13 @@ export interface AccessProps {
   initialServer?: string;
   /** Land on the shared rules rather than the first agent. */
   initialRules?: boolean;
-  renderServer: (s: ServerStatus) => ReactNode;
+  /** Something was removed: read everything again. */
+  onRemoved: () => void;
+  /** What a browser sign-in may do beyond the least it needs. */
+  renderPermissions: (s: ServerStatus) => ReactNode;
+  /** One stored key's settings. */
+  renderKey: (c: CredentialInfo) => ReactNode;
+  /** Store a key for an app that has none. */
   renderKeys: () => ReactNode;
 }
 
@@ -41,59 +48,17 @@ const granted = (a: AgentClientInfo, id: string) => a.servers === '*' || a.serve
 const keyLevel = (a: AgentClientInfo, id: string) => a.kind === 'remote' || !(a.credentials === '*' || a.credentials?.includes(id))
   ? 0 : a.askCredentials?.includes(id) ? 1 : 2;
 
-function host(server: ServerStatus) {
-  if (server.runtime !== 'remote') return server.name;
-  try { return new URL(server.url ?? '').hostname || server.name; } catch { return server.name; }
-}
-
-/** Every way in, named by type. Opening one shows the existing server and vault controls. */
-export function Methods({ p, calm = false }: { p: AccessProps; calm?: boolean }) {
-  const { app, servers, keys } = p;
-  const [open, setOpen] = useState(p.initialServer && !calm ? 'mcp:' + p.initialServer : '');
-  const selected = servers.find(s => open === 'mcp:' + s.id);
-  const toggle = (id: string) => setOpen(open === id ? '' : id);
-  return <>
-    <div className="aa-methods">
-      {servers.map(s => {
-        const id = 'mcp:' + s.id;
-        const need = app.ways.find(w => w.kind === 'mcp' && w.serverId === s.id);
-        const runtime = need?.kind === 'mcp' ? need.need : undefined;
-        const signedOut = s.state === 'authorizing';
-        return <div className="aa-method" key={id}>
-          <button aria-expanded={open === id} onClick={() => toggle(id)}>
-            <Icon name="mcp" size={22} /><span><b>MCP server{servers.length > 1 && ` · ${s.name}`}</b>
-            <small>{host(s)}{runtime && ` · ${runtime.name}`}</small></span>
-            {(calm || !signedOut) && !runtime?.missing && <span className="aa-state" data-status={s.state === 'ready' ? 'ok' : s.state === 'errored' || signedOut ? 'warn' : 'off'}>
-              {signedOut ? s.auth === 'token' ? 'Needs a key' : 'Signed out' : s.state[0].toUpperCase() + s.state.slice(1)}</span>}
-            <Icon name={open === id ? 'down' : 'right'} /></button>
-          {runtime?.missing ? <button className="btn btn-primary sm" onClick={p.onFix}>Get {runtime.name}</button>
-            : signedOut && !calm && <button className="btn btn-primary sm" onClick={() => p.onSignIn(s)}>{s.auth === 'token' ? 'Enter token' : 'Sign in'}</button>}
-        </div>;
-      })}
-      {app.ways.map(w => w.kind === 'command' && <div className="aa-method" key={w.cliId}>
-        <button onClick={p.onOpenTools}><Icon name="cli" size={22} /><span><b>CLI · {w.command}</b><small>{w.version || 'On this computer'}</small></span>
-          <span className="aa-state" data-status={w.updateAvailable ? 'warn' : 'ok'}>{w.updateAvailable ? 'Update' : 'Installed'}</span><Icon name="right" /></button>
-      </div>)}
-      {keys.length > 0 && <div className="aa-method"><button aria-expanded={open === 'keys'} onClick={() => toggle('keys')}>
-        <Icon name="key" size={22} /><span><b>{keys.every(c => c.signin) ? 'Sign-in' : 'API key'}{keys.length > 1 ? `s · ${keys.length}` : ''}</b>
-          <small>{keys.map(c => c.name).join(', ')}</small></span><Icon name={open === 'keys' ? 'down' : 'right'} /></button></div>}
-    </div>
-    {selected && <div className="panel aa-setup"><div className="list">{p.renderServer(selected)}</div></div>}
-    {open === 'keys' && <div className="aa-setup">{p.renderKeys()}</div>}
-  </>;
-}
-
 function Banner(p: AccessProps) {
   const { app } = p;
   return <>
-    <button type="button" className="aa-link" onClick={p.onBack}><Icon name="back" />All apps</button>
+    <AppTop p={p} />
     <div className="aa-banner">
       <div className="aa-brand"><AppMark id={app.id} name={app.name} size={64} />
         <div><h1>{app.name}</h1><span className="aa-state" data-status={app.problem ? 'warn' : app.off ? 'off' : 'ok'}>
           {app.status}{app.account && app.account !== app.status ? ` · ${app.account}` : ''}</span></div>
       </div>
       <AccessGate />
-      <Methods p={p} />
+      <Connections p={p} />
     </div>
   </>;
 }
@@ -230,7 +195,7 @@ function AppDetails(p: AccessProps) {
       </section>}
     </div>
     {!keys.length && <details className="aa-add" onToggle={e => setAddingKey(e.currentTarget.open)}>
-      <summary>Manage keys</summary>{addingKey && p.renderKeys()}
+      <summary>Add a key</summary>{addingKey && p.renderKeys()}
     </details>}
   </div>;
 }
