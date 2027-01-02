@@ -7,6 +7,8 @@ import { fmtRel } from '../../lib/format';
 import { AgentMark, hasAgentMark } from '../agents/AgentMark';
 import { AppMark } from './AppMark';
 
+/** The widest the diagram is laid out; a bigger board scales it up. */
+const WIDEST = 1400;
 const GROUP_LABELS = Object.fromEntries(APP_GROUPS.map((g) => [g.id, g.label]));
 
 /** Something waiting for the person: an app that stopped, or an agent that asked. */
@@ -42,7 +44,8 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
 } & MapActions) {
   const asks = (id: string) => Object.values(rules?.[id] ?? {}).includes('ask');
   const [sel, setSel] = useState<string | null>(null);
-  const [open, setOpen] = useState(true);
+  // Details starts open wherever it does not cover the map.
+  const [open, setOpen] = useState(() => !window.matchMedia('(min-width: 720.02px) and (max-width: 1040px)').matches);
   const toggle = useRef<HTMLButtonElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -78,12 +81,13 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
   const place = kind === 'place' ? map.places.find((p) => p.id === id) : undefined;
   const chosen = app || agent || tool || place ? sel : null;
 
-  const lay = useMemo(() => (box.w ? layoutMap(map, box.w, GROUP_LABELS) : null), [map, box.w]);
+  const lay = useMemo(() => (box.w ? layoutMap(map, Math.min(box.w, WIDEST), GROUP_LABELS) : null), [map, box.w]);
   const lit = useMemo(() => litBy(map, chosen), [map, chosen]);
 
   // The wide map fits itself to the board and can then be dragged and zoomed.
   // The tall one is as long as it needs to be and scrolls with the page.
-  const fit = lay && !lay.tall && box.h ? Math.max(0.6, Math.min(1, box.h / lay.height)) : 1;
+  // Past WIDEST it grows to fill a big window instead of stretching its lines.
+  const fit = lay && !lay.tall && box.h ? Math.max(0.6, Math.min(1.4, box.w / lay.width, box.h / lay.height)) : 1;
   const [move, setMove] = useState<{ z: number; x: number; y: number } | null>(null);
   const home = { z: fit, x: lay && !lay.tall ? (box.w - lay.width * fit) / 2 : 0, y: lay && !lay.tall ? Math.max(0, (box.h - lay.height * fit) / 2) : 0 };
   const view = move ?? home;
@@ -104,7 +108,8 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
       dismiss();
       const r = el.getBoundingClientRect();
       const shift = parseFloat(getComputedStyle(el.querySelector('.map-world') ?? el).translate) || 0;
-      zoomRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left - parseFloat(getComputedStyle(el).paddingLeft) - shift, e.clientY - r.top);
+      const pad = getComputedStyle(el);
+      zoomRef.current(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - r.left - parseFloat(pad.paddingLeft) - shift, e.clientY - r.top - parseFloat(pad.paddingTop));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -119,7 +124,7 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
     requestAnimationFrame(() => {
       const details = panel.current;
       const page = details?.closest('.map-view');
-      if (!details || !page || !window.matchMedia('(max-width: 1040px)').matches) return;
+      if (!details || !page || !window.matchMedia('(max-width: 720px)').matches) return;
       const rect = details.getBoundingClientRect();
       const viewport = page.getBoundingClientRect();
       page.scrollTop += Math.max(0, Math.min(rect.top - viewport.top, rect.bottom - viewport.bottom));
@@ -136,7 +141,7 @@ export function MapView({ map, needs, updates, loading, rules, ...act }: {
   const empty = !loading && map.apps.length === 0;
   const shared = { map, choose: setSel, agentSub };
   return (
-    <div className={`map${open ? '' : ' details-closed'}`} onKeyDown={(e) => {
+    <div className={`map${open ? '' : ' details-closed'}${open && app ? ' shows-app' : ''}`} onKeyDown={(e) => {
       if (e.key !== 'Escape' || !open) return;
       e.stopPropagation();
       if (panel.current?.contains(e.target as Node)) toggle.current?.focus();
