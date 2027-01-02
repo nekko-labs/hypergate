@@ -7,7 +7,7 @@
    rail; its content box leaves room for the rail when fitting the diagram. */
 .app-main:has(.map-view) {
   --rail-space: 72px;
-  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); max-width: 1640px;
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); max-width: none;
 }
 .app-main:has(.map-view) .side-rail {
   grid-area: 1 / 1; place-self: start; z-index: 1; margin: 24px 0 0 12px;
@@ -22,7 +22,7 @@
 .app-main:has(.map-view) .n-badge { position: absolute; right: 0; top: -4px; background: var(--paper-2); }
 .wrap:has(> .map-view) { grid-area: 1 / 1; max-width: none; padding-left: 0; }
 .wrap:has(> .map-view) .banner { margin-left: var(--rail-space); }
-.map { --drawer: 296px; overflow: clip; flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 20px; min-height: 460px; padding-bottom: 10px; }
+.map { overflow: clip; flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 20px; min-height: 460px; padding-bottom: 10px; }
 .map-board {
   position: relative; overflow: hidden; min-width: 0; border-radius: var(--r-xl); cursor: grab; touch-action: pan-y;
   background: radial-gradient(circle at center, var(--card-2) 1px, transparent 1.3px) 0 0 / 26px 26px;
@@ -113,11 +113,45 @@
 .map-board.is-tall .map-zoom { bottom: -42px; }
 .map-panel, .map-world { transition: translate .24s ease; }
 .details-closed .map-panel { translate: 105% 0; }
+
+/* The map is the window: it runs edge to edge, under the title bar and the
+   footer, and everything else floats over it. The board's padding is the part
+   those cover, so Fit keeps the diagram clear of them. */
+@media (width > 720px) {
+  .app:has(.map-view) { --bar: 64px; --map-top: var(--bar); --map-bottom: 52px; --drawer: 276px; --drawer-space: 300px; position: relative; }
+  .app.app-shell:has(.map-view) { --bar: calc(var(--titlebar-h) + 4px); }
+  .app:has(.map-view):has(.wrap > .banner) { --map-top: calc(var(--bar) + 72px); }
+  .app-main:has(.map-view) { position: absolute; inset: 0; }
+  .app-main:has(.map-view) .side-rail { margin: calc(var(--map-top) + 8px) 0 0 12px; max-height: calc(100% - var(--map-top) - var(--map-bottom) - 56px); }
+  .wrap:has(> .map-view) { position: relative; padding: 0; }
+  .wrap:has(> .map-view) .banner { position: absolute; z-index: 2; top: calc(var(--bar) + 8px); left: 12px; right: 12px; margin: 0; }
+  .view.map-view { padding: 0; overflow: hidden; }
+  .map { position: relative; display: block; flex: 1; min-height: 0; padding: 0; }
+  .map-board { height: 100%; border-radius: 0; padding: var(--map-top) 12px var(--map-bottom) var(--rail-space); }
+  .map-view .map-world { top: var(--map-top); }
+  .map-view .map-zoom { left: 12px; bottom: var(--map-bottom); box-shadow: var(--shadow); }
+  .map-panel {
+    position: absolute; top: calc(var(--map-top) + 8px); right: 12px; width: var(--drawer);
+    max-height: calc(100% - var(--map-top) - var(--map-bottom) - 8px); box-shadow: var(--shadow);
+  }
+  .details-closed .map-panel { translate: calc(100% + 24px) 0; }
+  /* The bars have no edge of their own here, and the map can be dragged beneath the footer. */
+  .app:has(.map-view) .topbar-in, .app:has(.map-view) .footer-in { max-width: none; }
+  .app:has(.map-view) .footer { position: relative; z-index: 1; margin-top: auto; border-top-color: transparent; pointer-events: none; }
+  .app:has(.map-view) .footer :is(a, button) { pointer-events: auto; }
+}
+/* The top bar takes a second row here when something needs review (styles.css). */
+@media (720px < width <= 820px) {
+  .app.app:has(.map-view):has(.request-review) { --bar: 76px; }
+}
+/* Room for the diagram and Details side by side: closing Details centres it again. */
 @media (width > 1040px) {
-  .map-board { grid-area: 1 / 1 / 2 / -1; padding-right: var(--drawer); clip-path: inset(0 var(--drawer) 0 0); transition: clip-path .24s ease; }
-  .map-panel { grid-area: 1 / 2; position: relative; min-height: 0; }
-  .details-closed .map-board { clip-path: inset(0); }
-  .details-closed .map-world { translate: calc(var(--drawer) / 2) 0; }
+  .map-board { padding-right: var(--drawer-space); }
+  .details-closed .map-world { translate: calc((var(--drawer-space) - 12px) / 2) 0; }
+}
+/* No room for both: Details lies over the map, which slides along to keep a chosen app in sight. */
+@media (720px < width <= 1040px) {
+  .map.shows-app .map-world { translate: calc(-1 * var(--drawer-space) + 12px) 0; }
 }
 
 /* the side panel */
@@ -165,7 +199,7 @@
 .add-list { max-height: min(56vh, 520px); overflow-y: auto; margin-top: 10px; }
 .add-list h3 { margin: 14px 0 2px 15px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 
-@media (max-width: 1040px) {
+@media (max-width: 720px) {
   .map { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .map-board:not(.is-tall) { height: max(420px, calc(100dvh - 320px)); }
   .map-panel { overflow: visible; margin-left: var(--rail-space); transition: translate .24s ease, display .24s allow-discrete; }
@@ -179,7 +213,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .map-mote { display: none; }
-  .map-panel, .map-world, .map-board, .map-link, .map-node, .map-box, .map-pill { transition: none; }
+  .map-panel, .map-world, .map-link, .map-node, .map-box, .map-pill { transition: none; }
 }
 
 .upd-section.dashboard-section { min-height: 0; padding: 0 0 26px; }
